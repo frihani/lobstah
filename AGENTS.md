@@ -10,7 +10,7 @@ This repository is a from-scratch Rust rewrite. It is in early development: only
 ## Tech stack
 
 Rust 2024 edition. The toolchain is pinned to 1.100.0 in `rust-toolchain.toml`. Cargo workspace
-with four crates. No async runtime. `unsafe_code` is forbidden. There are no dependencies yet.
+with five crates. No async runtime. `unsafe_code` is forbidden. The only dependency is `serde_json`, used by the acceptance suite.
 Planned: `rustix`, `signal-hook`, `serde`, `serde_json`, `rusqlite` (bundled), `ureq` (rustls).
 Add a crate only in the change that uses it. Cargo fails the build on an unused one.
 
@@ -22,6 +22,7 @@ make vuln       # cargo deny check, skipped when cargo-deny is not installed
 make ci         # check, then vuln
 make build      # release binary in target/release/
 make install    # cargo install --locked --path crates/lobstah
+LOBSTAH_BIN=<path to binary> make acceptance   # black-box suite, one test at a time
 cargo run -p lobstah -- --version
 ```
 
@@ -35,6 +36,7 @@ Cargo rejects a use of a crate that is not a declared dependency, so the compile
 | `lobstah-domain` | Task identity and state rules. No dependencies. `no_std`, so no IO. | `task` lifecycle exists |
 | `lobstah-app` | Use cases and the port traits that adapters implement. Depends on `lobstah-domain` only. | empty |
 | `lobstah-adapters` | SQLite store, tmux, Claude launcher, Telegram, service text. | `service` exists, rest empty |
+| `lobstah-acceptance` | Black-box suite. Runs any `lobstah` binary in a sandbox. Not part of the layers. See its README. | stage 1: daemon, CLI, socket |
 | `lobstah` | Binary and surfaces: `daemon`, `rpc`, `cli`, `hooks`, `runtime`, plus `output` and `paths`. | `--help`, `--version`, `paths`, `output` |
 
 Surface roles:

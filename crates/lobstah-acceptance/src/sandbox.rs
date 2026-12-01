@@ -1,0 +1,309 @@
+use crate::error::{HarnessError, refuse};
+use std::fs::{self, File};
+use std::os::unix::fs::symlink;
+use std::path::{Component, Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+/// The only environment variables a spawned process receives.
+pub const ENV_KEYS: [&str; 14] = [
+    "HOME",
+    "XDG_CONFIG_HOME",
+    "XDG_STATE_HOME",
+    "LOBSTAH_CONFIG_DIR",
+    "LOBSTAH_STATE_DIR",
+    "LOBSTAH_WORKSPACE_ROOT",
+    "LOBSTAH_TASKS_ROOT",
+    "LOBSTAH_TELEGRAM_TOKEN_FILE",
+    "LOBSTAH_TELEGRAM_ENABLED",
+    "LOBSTAH_TMUX_SOCKET",
+    "TMUX_TMPDIR",
+    "TMPDIR",
+    "LOBSTAH_CLAUDE_PATH",
+    "PATH",
+];
+
+/// Subcommands the harness never runs.
+pub const FORBIDDEN_SUBCOMMANDS: [&str; 6] = ["setup", "restart", "doctor", "lead", "run", "ensure"];
+
+/// Longest socket path the harness accepts, in bytes.
+pub const MAX_SOCKET_BYTES: usize = 100;
+
+const NON_PATH_KEYS: [&str; 2] = ["LOBSTAH_TELEGRAM_ENABLED", "LOBSTAH_TMUX_SOCKET"];
+const CLI_TIMEOUT: Duration = Duration::from_secs(20);
+
+/// Result of one CLI run.
+#[derive(Debug)]
+pub struct Output {
+    pub status: Option<i32>,
+    pub stdout: String,
+    pub stderr: String,
+}
+
+/// A fresh temp directory tree plus the isolated environment for one daemon.
+#[derive(Debug)]
+pub struct Sandbox {
+    root: PathBuf,
+    bin: PathBuf,
+    env: Vec<(String, String)>,
+    socket: PathBuf,
+    pub(crate) ready: AtomicBool,
+    pub(crate) next_id: AtomicU64,
+    files: AtomicUsize,
+}
+
+impl Sandbox {
+    /// Create a sandbox under `base`. The real home comes from the caller's `HOME`.
+    pub fn create(base: &Path, bin: &Path) -> Result<Self, HarnessError> {
+        let home = std::env::var_os("HOME").map(PathBuf::from);
+        let live = std::env::var_os("LOBSTAH_SOCKET").map(PathBuf::from);
+        let Some(home) = home else {
+            return refuse("caller HOME is not set, cannot tell the real home");
+        };
+        Self::create_with(base, bin, &home, live.as_deref())
+    }
+
+    /// Same as `create`, with the real home and the live socket given.
+    pub fn create_with(
+        base: &Path,
+        bin: &Path,
+        real_home: &Path,
+        live_socket: Option<&Path>,
+    ) -> Result<Self, HarnessError> {
+        if !base.is_absolute() || !bin.is_absolute() || !real_home.is_absolute() {
+            return refuse("base, binary and real home must be absolute paths");
+        }
+        let base = resolve(base)?;
+        if base == Path::new("/") {
+            return refuse("the sandbox base must not be the filesystem root");
+        }
+        if base.starts_with("/tmp") {
+            return refuse("the sandbox base must not be under /tmp");
+        }
+        let home = fs::canonicalize(real_home).unwrap_or_else(|_| real_home.to_path_buf());
+        if base == home || base.starts_with(home.join(".lobstah")) || base.starts_with(real_home.join(".lobstah")) {
+            return refuse("the sandbox base is the real home or a live directory");
+        }
+        fs::create_dir_all(&base)?;
+        let root = base.join(unique_name());
+        fs::create_dir(&root)?;
+        if let Err(e) = build_root(&root) {
+            // Do not leave a half-built root behind.
+            let _ = fs::remove_dir_all(&root);
+            return Err(e);
+        }
+        let sub = |n: &str| root.join(n);
+        let tmux_name = format!("acc-{}", root.file_name().and_then(|n| n.to_str()).unwrap_or("x"));
+        let p = |n: &str| sub(n).to_string_lossy().into_owned();
+        let env: Vec<(String, String)> = [
+            ("HOME", p("h")),
+            ("XDG_CONFIG_HOME", p("c")),
+            ("XDG_STATE_HOME", p("s")),
+            ("LOBSTAH_CONFIG_DIR", p("c")),
+            ("LOBSTAH_STATE_DIR", p("s")),
+            ("LOBSTAH_WORKSPACE_ROOT", p("w")),
+            ("LOBSTAH_TASKS_ROOT", p("k")),
+            ("LOBSTAH_TELEGRAM_TOKEN_FILE", p("c/token")),
+            ("LOBSTAH_TELEGRAM_ENABLED", "false".to_owned()),
+            ("LOBSTAH_TMUX_SOCKET", tmux_name),
+            ("TMUX_TMPDIR", p("t")),
+            ("TMPDIR", p("t")),
+            ("LOBSTAH_CLAUDE_PATH", p("c/claude")),
+            ("PATH", p("p")),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_owned(), v))
+        .collect();
+        let made = Self {
+            socket: sub("s").join("lobstah.sock"),
+            root: root.clone(),
+            bin: bin.to_path_buf(),
+            env,
+            ready: AtomicBool::new(false),
+            next_id: AtomicU64::new(1),
+            files: AtomicUsize::new(0),
+        };
+        // On refusal `made` drops here and removes the fresh root.
+        validate_env(&made.env, &root, real_home, live_socket)?;
+        Ok(made)
+    }
+
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    pub fn socket(&self) -> &Path {
+        &self.socket
+    }
+
+    pub fn env(&self) -> &[(String, String)] {
+        &self.env
+    }
+
+    pub fn path_dir(&self) -> PathBuf {
+        self.root.join("p")
+    }
+
+    /// Run the CLI and wait up to 20 seconds. The daemon must be ready first.
+    pub fn cli(&self, args: &[&str]) -> Result<Output, HarnessError> {
+        check_forbidden(args)?;
+        let first = args.first().copied().unwrap_or("");
+        if !["daemon", "version"].contains(&first) {
+            if !self.ready.load(Ordering::SeqCst) {
+                return refuse("not ready: no daemon has answered daemon.ping");
+            }
+            if self.rpc("daemon.ping", &serde_json::json!({})).is_err() {
+                self.ready.store(false, Ordering::SeqCst);
+                return refuse("not ready: the daemon no longer answers daemon.ping");
+            }
+        }
+        let n = self.files.fetch_add(1, Ordering::SeqCst);
+        let (op, ep) = (self.root.join(format!("out{n}")), self.root.join(format!("err{n}")));
+        let child = self.spawn(args, Stdio::from(File::create(&op)?), Stdio::from(File::create(&ep)?))?;
+        let status = wait_for(child, CLI_TIMEOUT)?;
+        let text = |p: &Path| fs::read(p).map(|b| String::from_utf8_lossy(&b).into_owned());
+        Ok(Output { status, stdout: text(&op)?, stderr: text(&ep)? })
+    }
+
+    pub(crate) fn log_files(&self, name: &str) -> Result<(File, File), HarnessError> {
+        let n = self.files.fetch_add(1, Ordering::SeqCst);
+        let mk = |s: &str| File::create(self.root.join(format!("{name}{n}.{s}")));
+        Ok((mk("out")?, mk("err")?))
+    }
+
+    /// The one place the binary under test is started.
+    pub(crate) fn spawn(&self, args: &[&str], out: Stdio, err: Stdio) -> Result<Child, HarnessError> {
+        let real_home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+        validate_env(&self.env, &self.root, &real_home, None)?;
+        check_forbidden(args)?;
+        Command::new(&self.bin)
+            .args(args)
+            .env_clear()
+            .envs(self.env.iter().map(|(k, v)| (k, v)))
+            .current_dir(self.root.join("w"))
+            .stdin(Stdio::null())
+            .stdout(out)
+            .stderr(err)
+            .spawn()
+            .map_err(HarnessError::from)
+    }
+}
+
+impl Drop for Sandbox {
+    fn drop(&mut self) {
+        // Only remove a directory this value created and validated.
+        if self.root.join("h").is_dir() {
+            let _ = fs::remove_dir_all(&self.root);
+        }
+    }
+}
+
+fn build_root(root: &Path) -> Result<(), HarnessError> {
+    for n in ["h", "c", "s", "t", "w", "k", "p"] {
+        fs::create_dir(root.join(n))?;
+    }
+    for tool in ["tmux", "git"] {
+        let real = find_tool(tool)?;
+        symlink(real, root.join("p").join(tool))?;
+    }
+    Ok(())
+}
+
+/// Resolve symlinks in the longest existing part of `path`, then append the rest.
+fn resolve(path: &Path) -> Result<PathBuf, HarnessError> {
+    if path.components().any(|c| c == Component::ParentDir) {
+        return refuse("the sandbox base must not contain ..");
+    }
+    let Some(existing) = path.ancestors().find(|a| a.symlink_metadata().is_ok()) else {
+        return refuse("the sandbox base has no existing parent");
+    };
+    let rest = path.strip_prefix(existing).unwrap_or(Path::new(""));
+    Ok(fs::canonicalize(existing)?.join(rest))
+}
+
+/// Refuse a forbidden subcommand anywhere in the arguments.
+fn check_forbidden(args: &[&str]) -> Result<(), HarnessError> {
+    match args.iter().find(|a| FORBIDDEN_SUBCOMMANDS.contains(a)) {
+        Some(a) => refuse(format!("forbidden: the harness never runs {a}")),
+        None => Ok(()),
+    }
+}
+
+/// Wait for a child up to `limit`, then kill it.
+pub(crate) fn wait_for(child: Child, limit: Duration) -> Result<Option<i32>, HarnessError> {
+    let mut child = child; // no-mut: Child::try_wait needs &mut
+    let start = Instant::now();
+    loop {
+        if let Some(st) = child.try_wait()? {
+            return Ok(st.code());
+        }
+        if start.elapsed() > limit {
+            let _ = child.kill();
+            let _ = child.wait();
+            return refuse("a process timed out and was killed");
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+fn unique_name() -> String {
+    let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    format!("{:08x}", (nanos ^ u128::from(std::process::id()).rotate_left(17)) & 0xffff_ffff)
+}
+
+fn find_tool(name: &str) -> Result<PathBuf, HarnessError> {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    std::env::split_paths(&path)
+        .map(|d| d.join(name))
+        .find_map(|c| fs::canonicalize(&c).ok().filter(|r| r.is_file()))
+        .map_or_else(|| refuse(format!("{name} not found on the caller PATH")), Ok)
+}
+
+/// Check an environment list against the isolation rules.
+pub fn validate_env(
+    env: &[(String, String)],
+    root: &Path,
+    real_home: &Path,
+    live_socket: Option<&Path>,
+) -> Result<(), HarnessError> {
+    let get = |k: &str| env.iter().find(|(key, _)| key == k).map(|(_, v)| v.as_str());
+    for key in ENV_KEYS {
+        if get(key).is_none() {
+            return refuse(format!("required override {key} is missing"));
+        }
+    }
+    if let Some((k, _)) = env.iter().find(|(k, _)| !ENV_KEYS.contains(&k.as_str())) {
+        return refuse(format!("variable {k} is not on the allowlist"));
+    }
+    let home = real_home.to_string_lossy();
+    let inside = |v: &str| {
+        let p = Path::new(v);
+        p.starts_with(root) && !p.components().any(|c| c == Component::ParentDir)
+    };
+    match get("LOBSTAH_TMUX_SOCKET") {
+        Some(v) if v.starts_with("acc-") && v.len() > "acc-".len() && v != "lobstah" => {}
+        _ => return refuse("LOBSTAH_TMUX_SOCKET must start with acc- and not be the live name"),
+    }
+    for (k, v) in env {
+        if NON_PATH_KEYS.contains(&k.as_str()) {
+            if !home.is_empty() && v.contains(home.as_ref()) {
+                return refuse(format!("{k} holds the real home"));
+            }
+        } else if !v.split(':').all(inside) {
+            return refuse(format!("{k}={v} is outside the sandbox root"));
+        }
+    }
+    if get("LOBSTAH_TELEGRAM_ENABLED") != Some("false") {
+        return refuse("Telegram must be disabled");
+    }
+    let state = get("LOBSTAH_STATE_DIR").unwrap_or_default();
+    let socket = Path::new(state).join("lobstah.sock");
+    if socket.as_os_str().len() > MAX_SOCKET_BYTES {
+        return refuse("the socket path is longer than 100 bytes");
+    }
+    if live_socket.is_some_and(|l| l == socket) || socket.starts_with(real_home.join(".local/state/lobstah")) {
+        return refuse("the socket path is the live socket");
+    }
+    Ok(())
+}
