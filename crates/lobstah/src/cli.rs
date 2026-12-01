@@ -39,6 +39,24 @@ enum Command {
         #[arg(long)]
         all: bool,
     },
+    /// Mark a task done and stop its session
+    Done {
+        /// Task id, short id, slug or part of the title
+        #[arg(required = true, num_args = 1..)]
+        task: Vec<String>,
+    },
+    /// Move a done or archived task back to open
+    Reopen {
+        /// Task id, short id, slug or part of the title
+        #[arg(required = true, num_args = 1..)]
+        task: Vec<String>,
+    },
+    /// Archive a task and stop its session
+    Archive {
+        /// Task id, short id, slug or part of the title
+        #[arg(required = true, num_args = 1..)]
+        task: Vec<String>,
+    },
     /// Rename a task
     Rename {
         /// Task id, short id, slug or part of the title
@@ -104,12 +122,58 @@ fn execute(command: &Command, out: &mut impl Write) -> Result<ExitCode, Failure>
             let result = call("task.list", &json!({"all": all}))?;
             print_tasks(out, &result["tasks"], *json)?;
         }
+        Command::Done { task } => finish(out, Verb::Done, &task.join(" "))?,
+        Command::Reopen { task } => finish(out, Verb::Reopen, &task.join(" "))?,
+        Command::Archive { task } => finish(out, Verb::Archive, &task.join(" "))?,
         Command::Rename { task, title } => {
             let done = call("task.rename", &json!({"selector": task, "title": title.join(" ")}))?;
             output::line(out, &format!("Renamed: {}", done["title"].as_str().unwrap_or("")))?;
         }
     }
     Ok(ExitCode::SUCCESS)
+}
+
+#[derive(Clone, Copy)]
+enum Verb {
+    Done,
+    Reopen,
+    Archive,
+}
+
+fn finish(out: &mut impl Write, verb: Verb, selector: &str) -> Result<(), Failure> {
+    let method = match verb {
+        Verb::Done => "task.complete",
+        Verb::Reopen => "task.reopen",
+        Verb::Archive => "task.archive",
+    };
+    let result = call(method, &json!({"selector": selector}))?;
+    for line in finish_lines(verb, &result) {
+        output::line(out, &line)?;
+    }
+    Ok(())
+}
+
+/// The lines printed after a lifecycle action. A repeat prints one line.
+fn finish_lines(verb: Verb, result: &Value) -> Vec<String> {
+    let title = result["title"].as_str().unwrap_or("");
+    let (repeat_key, repeat_word) = match verb {
+        Verb::Done => ("already_done", "done"),
+        Verb::Reopen => ("already_open", "open"),
+        Verb::Archive => ("already_archived", "archived"),
+    };
+    if result[repeat_key].as_bool() == Some(true) {
+        return vec![format!("{title} is already {repeat_word}.")];
+    }
+    match verb {
+        Verb::Done => vec![format!("Done: {title}"), "  History is kept. `lobstah reopen` continues it.".to_owned()],
+        Verb::Archive => {
+            vec![format!("Archived: {title}"), "  History is kept. `lobstah reopen` continues it.".to_owned()]
+        }
+        Verb::Reopen => {
+            let short = result["short_id"].as_str().unwrap_or("");
+            vec![format!("Reopened: {title}"), format!("  `lobstah attach {short}` resumes it.")]
+        }
+    }
 }
 
 fn resolve_dirs() -> Result<Dirs, Failure> {
@@ -199,6 +263,30 @@ mod tests {
     #[test]
     fn an_unknown_flag_on_a_known_command_exits_2() {
         assert_eq!(run_with(&["list", "--bogus"]).0, ExitCode::from(2));
+    }
+
+    #[test]
+    fn lifecycle_lines_match_the_original_output() {
+        let r = json!({"title": "T", "short_id": "ab12cd"});
+        assert_eq!(finish_lines(Verb::Done, &r), ["Done: T", "  History is kept. `lobstah reopen` continues it."]);
+        assert_eq!(finish_lines(Verb::Archive, &r)[0], "Archived: T");
+        assert_eq!(finish_lines(Verb::Reopen, &r), ["Reopened: T", "  `lobstah attach ab12cd` resumes it."]);
+        assert_eq!(finish_lines(Verb::Done, &json!({"title": "T", "already_done": true})), ["T is already done."]);
+        assert_eq!(
+            finish_lines(Verb::Archive, &json!({"title": "T", "already_archived": true})),
+            ["T is already archived."]
+        );
+        assert_eq!(finish_lines(Verb::Reopen, &json!({"title": "T", "already_open": true})), ["T is already open."]);
+        assert_eq!(finish_lines(Verb::Done, &json!({"title": "T", "already_done": false}))[0], "Done: T");
+    }
+
+    #[test]
+    fn lifecycle_commands_need_a_task() {
+        for cmd in ["done", "reopen", "archive"] {
+            let (code, out, err) = run_with(&[cmd]);
+            assert_eq!((code, out.is_empty()), (ExitCode::FAILURE, true), "{cmd}");
+            assert!(err.starts_with("lobstah: "), "{err}");
+        }
     }
 
     #[test]

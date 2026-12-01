@@ -4,7 +4,7 @@ A local task and session manager for Claude Code.
 
 > **Status: early development. Not usable yet.**
 > This repository holds an early slice of a rewrite in Rust. It is not published.
-> The daemon runs and answers `list` and `rename`. Tasks live in memory only, and nothing can create one yet.
+> The daemon runs and answers `list`, `rename`, `done`, `reopen` and `archive`. It can also create and delete tasks over its local socket.
 
 ## Planned features
 
@@ -41,13 +41,16 @@ lobstah daemon                   # run the daemon in the foreground
 lobstah version
 lobstah list [--json] [--all]
 lobstah rename <task> <title>
+lobstah done <task>             # mark done, stop its tmux session
+lobstah reopen <task>           # back to open, session not restarted
+lobstah archive <task>          # archive, stop its tmux session
 lobstah help
 ```
 
 The daemon does not detach yet. Start it from a service manager or tmux.
 
 The daemon stores tasks in SQLite. `task.create` starts a tmux session that runs Claude.
-`list` and `rename` work on these tasks.
+`list`, `rename`, `done`, `reopen` and `archive` work on these tasks.
 
 ## Configuration
 

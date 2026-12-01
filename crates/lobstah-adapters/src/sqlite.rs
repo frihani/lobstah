@@ -248,6 +248,23 @@ impl TaskStore for SqliteStore {
             .map_err(|_| AppError::Storage)?;
         if changed == 0 { Err(AppError::NotFound) } else { Ok(()) }
     }
+
+    fn set_lifecycle(&self, id: &str, lifecycle: Lifecycle, updated_at: &str) -> Result<(), AppError> {
+        let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
+        let changed = conn
+            .execute(
+                "UPDATE tasks SET lifecycle = ?1, updated_at = ?2 WHERE id = ?3",
+                params![lifecycle.as_str(), updated_at, id],
+            )
+            .map_err(|_| AppError::Storage)?;
+        if changed == 0 { Err(AppError::NotFound) } else { Ok(()) }
+    }
+
+    fn delete(&self, id: &str) -> Result<(), AppError> {
+        let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
+        let changed = conn.execute("DELETE FROM tasks WHERE id = ?1", params![id]).map_err(|_| AppError::Storage)?;
+        if changed == 0 { Err(AppError::NotFound) } else { Ok(()) }
+    }
 }
 
 #[cfg(test)]
@@ -460,6 +477,24 @@ mod tests {
         let got = &store.list().unwrap()[0];
         assert_eq!((got.title.as_str(), got.updated_at.as_str()), ("renamed", "2031-01-01T00:00:00Z"));
         assert_eq!(store.set_title("nope", "x", "t"), Err(AppError::NotFound));
+    }
+
+    #[test]
+    fn set_lifecycle_and_delete_round_trip() {
+        let dir = scratch();
+        let store = SqliteStore::open(&dir.db()).unwrap();
+        store.insert(&task("aaaaaa-1", "one")).unwrap();
+        store.insert(&task("bbbbbb-2", "two")).unwrap();
+        store.set_lifecycle("bbbbbb-2", Lifecycle::Archived, "2031-01-01T00:00:00Z").unwrap();
+        let got = store.list().unwrap();
+        assert_eq!((got[0].lifecycle, got[1].lifecycle), (Lifecycle::Open, Lifecycle::Archived));
+        assert_eq!(got[1].updated_at, "2031-01-01T00:00:00Z");
+        store.delete("aaaaaa-1").unwrap();
+        let left = store.list().unwrap();
+        assert_eq!(left.len(), 1);
+        assert_eq!(left[0].id, "bbbbbb-2");
+        assert_eq!(store.delete("aaaaaa-1"), Err(AppError::NotFound));
+        assert_eq!(store.set_lifecycle("nope", Lifecycle::Done, "t"), Err(AppError::NotFound));
     }
 
     #[test]

@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use lobstah_adapters::ids::UuidSource;
 use lobstah_adapters::sqlite::SqliteStore;
 use lobstah_adapters::tmux::TmuxClient;
-use lobstah_app::{AppError, Clock, LaunchConfig, NewTask, TaskRecord, Tasks};
+use lobstah_app::{AppError, Clock, Deleted, LaunchConfig, NewTask, TaskRecord, Tasks};
 use rustix::fs::{FlockOperation, Mode, flock};
 use rustix::io::Errno;
 use serde::de::DeserializeOwned;
@@ -141,6 +141,7 @@ pub fn code_for(error: &AppError) -> ErrorCode {
         AppError::NotFound => ErrorCode::TaskNotFound,
         AppError::Ambiguous => ErrorCode::AmbiguousTask,
         AppError::InvalidInput(_) => ErrorCode::InvalidRequest,
+        AppError::InvalidTransition => ErrorCode::InvalidTransition,
         AppError::Storage | AppError::Runtime => ErrorCode::Internal,
     }
 }
@@ -172,6 +173,13 @@ struct RenameParams {
 #[derive(Deserialize)]
 struct GetParams {
     selector: String,
+}
+
+#[derive(Deserialize)]
+struct DeleteParams {
+    selector: String,
+    #[serde(default)]
+    confirm: bool,
 }
 
 #[derive(Deserialize, Default)]
@@ -217,6 +225,30 @@ fn dispatch(state: &State, request: &Request) -> Response {
         }),
         "task.get" => with(id, params, |p: GetParams| Ok(json!({"task": task_json(&tasks.get_task(&p.selector)?)}))),
         "task.rename" => with(id, params, |p: RenameParams| Ok(task_json(&tasks.rename_task(&p.selector, &p.title)?))),
+        "task.complete" => with(id, params, |p: GetParams| {
+            let m = tasks.complete_task(&p.selector)?;
+            Ok(
+                json!({"task_id": m.task.id, "short_id": m.task.short_id, "title": m.task.title, "already_done": !m.changed}),
+            )
+        }),
+        "task.archive" => with(id, params, |p: GetParams| {
+            let m = tasks.archive_task(&p.selector)?;
+            let (task_id, short_id, title) = (m.task.id, m.task.short_id, m.task.title);
+            Ok(json!({"task_id": task_id, "short_id": short_id, "title": title, "already_archived": !m.changed}))
+        }),
+        "task.reopen" => with(id, params, |p: GetParams| {
+            let m = tasks.reopen_task(&p.selector)?;
+            let (task_id, short_id, title) = (m.task.id, m.task.short_id, m.task.title);
+            Ok(json!({"task_id": task_id, "short_id": short_id, "title": title, "already_open": !m.changed}))
+        }),
+        "task.delete" => with(id, params, |p: DeleteParams| {
+            Ok(match tasks.delete_task(&p.selector, p.confirm)? {
+                Deleted::Preview(t) => {
+                    json!({"task_id": t.id, "title": t.title, "needs_confirmation": true, "created_at": t.created_at})
+                }
+                Deleted::Removed(t) => json!({"task_id": t.id, "title": t.title}),
+            })
+        }),
         other => Response::fail(id, ErrorCode::UnknownMethod, &format!("unknown method: {other}")),
     }
 }
@@ -488,6 +520,56 @@ mod tests {
     }
 
     #[test]
+    fn lifecycle_methods_change_state_and_report_repeats() {
+        let s = state_with(&["one", "two"]);
+        let lifecycle =
+            |sel: &str| ask(&s, "task.get", &json!({"selector": sel})).result.unwrap()["task"]["lifecycle"].clone();
+        let done = ask(&s, "task.complete", &json!({"selector": "one"})).result.unwrap();
+        assert_eq!((done["title"].as_str(), done["already_done"].as_bool()), (Some("one"), Some(false)));
+        assert_eq!(lifecycle("one"), "DONE");
+        assert_eq!(ask(&s, "task.complete", &json!({"selector": "one"})).result.unwrap()["already_done"], true);
+        let reopened = ask(&s, "task.reopen", &json!({"selector": "one"})).result.unwrap();
+        assert_eq!(reopened["already_open"], false);
+        assert_eq!(lifecycle("one"), "OPEN");
+        assert_eq!(ask(&s, "task.archive", &json!({"selector": "two"})).result.unwrap()["already_archived"], false);
+        assert_eq!(ask(&s, "task.archive", &json!({"selector": "two"})).result.unwrap()["already_archived"], true);
+        assert_eq!(lifecycle("two"), "ARCHIVED");
+        let hidden = ask(&s, "task.list", &json!({})).result.unwrap();
+        assert_eq!(hidden["tasks"].as_array().map(Vec::len), Some(1));
+    }
+
+    #[test]
+    fn done_on_an_archived_task_and_bad_selectors_map_to_wire_codes() {
+        let s = state_with(&["alpha one", "alpha two"]);
+        ask(&s, "task.archive", &json!({"selector": "alpha one"}));
+        let done = |sel: &str| code(&ask(&s, "task.complete", &json!({"selector": sel})));
+        assert_eq!(done("alpha one"), Some(ErrorCode::InvalidTransition));
+        assert_eq!(done("alpha"), Some(ErrorCode::AmbiguousTask));
+        assert_eq!(done("zzz"), Some(ErrorCode::TaskNotFound));
+        assert_eq!(code(&ask(&s, "task.reopen", &json!({}))), Some(ErrorCode::InvalidRequest));
+    }
+
+    #[test]
+    fn delete_previews_until_confirmed() {
+        let s = state_with(&["one", "two"]);
+        let preview = ask(&s, "task.delete", &json!({"selector": "one"})).result.unwrap();
+        assert_eq!(preview["needs_confirmation"], true);
+        let all = || ask(&s, "task.list", &json!({"all": true})).result.unwrap()["tasks"].as_array().map(Vec::len);
+        assert_eq!(all(), Some(2));
+        let no = ask(&s, "task.delete", &json!({"selector": "one", "confirm": false})).result.unwrap();
+        assert_eq!(no["needs_confirmation"], true);
+        assert_eq!(all(), Some(2));
+        let gone = ask(&s, "task.delete", &json!({"selector": "one", "confirm": true})).result.unwrap();
+        assert_eq!(gone["title"], "one");
+        assert!(gone.get("needs_confirmation").is_none());
+        assert_eq!(all(), Some(1));
+        assert_eq!(
+            code(&ask(&s, "task.delete", &json!({"selector": "one", "confirm": true}))),
+            Some(ErrorCode::TaskNotFound)
+        );
+    }
+
+    #[test]
     fn settings_default_and_override() {
         let none = Settings::resolve(|_| None);
         assert_eq!((none.tmux_socket.as_str(), none.claude_path.as_str()), ("lobstah", "claude"));
@@ -508,6 +590,7 @@ mod tests {
         assert_eq!(code_for(&AppError::NotFound), ErrorCode::TaskNotFound);
         assert_eq!(code_for(&AppError::Ambiguous), ErrorCode::AmbiguousTask);
         assert_eq!(code_for(&AppError::InvalidInput("x")), ErrorCode::InvalidRequest);
+        assert_eq!(code_for(&AppError::InvalidTransition), ErrorCode::InvalidTransition);
         assert_eq!(code_for(&AppError::Storage), ErrorCode::Internal);
         assert_eq!(code_for(&AppError::Runtime), ErrorCode::Internal);
     }

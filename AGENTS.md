@@ -4,9 +4,9 @@
 
 Lobstah is a local daemon and CLI that runs many independent Claude Code tasks on one
 machine. A terminal and a Telegram topic are peer control surfaces for the same task.
-This repository is a from-scratch Rust rewrite. It is in early development. The daemon runs and answers `daemon.ping`, `task.create`, `task.list`, `task.get` and `task.rename`.
+This repository is a from-scratch Rust rewrite. It is in early development. The daemon runs and answers `daemon.ping`, `task.create`, `task.list`, `task.get`, `task.rename`, `task.complete`, `task.reopen`, `task.archive` and `task.delete`.
 Tasks live in SQLite, and each task runs Claude in a tmux session. The CLI has
-`daemon`, `version`, `list`, `rename` and `help`. Design decisions are in `docs/DESIGN.md`.
+`daemon`, `version`, `list`, `rename`, `done`, `reopen`, `archive` and `help`. Delete has an RPC method and no CLI command yet. Design decisions are in `docs/DESIGN.md`.
 
 ## Tech stack
 
@@ -47,7 +47,7 @@ Surface roles:
 |---|---|
 | `daemon` | Single writer of state. Owns the socket and the lock. Maps app errors to wire codes in `code_for`. |
 | `rpc` | Local protocol: frames, error codes, request parsing, and the client `call`. |
-| `cli` | Argument parsing with `clap`. Holds no state. Commands: `daemon [--detached]`, `version`, `list [--json] [--all]`, `rename`, `help`. |
+| `cli` | Argument parsing with `clap`. Holds no state. Commands: `daemon [--detached]`, `version`, `list [--json] [--all]`, `rename`, `done`, `reopen`, `archive`, `help`. |
 | `timefmt` | RFC 3339 UTC timestamps without a time crate. |
 | `hooks` | Claude hook events. |
 | `runtime` | The tmux-resident wrapper around `claude`. |
@@ -100,3 +100,5 @@ Add a row when you add a pattern that others should copy.
 - A CLI command never starts a daemon. With no daemon on the socket, it prints an error and exits 1.
 - The store refuses a database file it did not create. Its file is `state.db`, never the original program's `lobstah.db`.
 - Tests that need a directory use `crate::testdir`, which lives under `target/`, never `/tmp`.
+- The app refuses `#` in a task directory and in launch arguments, the Claude path and the settings path.
+- `done` and `archive` kill only that task's tmux session, by its exact stored name. `task.delete` does the same, only with `confirm`.
