@@ -71,21 +71,34 @@ impl Sandbox {
         real_home: &Path,
         live_socket: Option<&Path>,
     ) -> Result<Self, HarnessError> {
-        if !base.is_absolute() || !bin.is_absolute() || !real_home.is_absolute() {
+        if !bin.is_absolute() {
             return refuse("base, binary and real home must be absolute paths");
         }
-        let base = resolve(base)?;
-        if base == Path::new("/") {
-            return refuse("the sandbox base must not be the filesystem root");
+        let base = Self::plan_base(base, real_home)?;
+        let missing: Vec<&Path> = base.ancestors().take_while(|a| a.symlink_metadata().is_err()).collect();
+        let first_new = missing.last().map(|p| p.to_path_buf());
+        // create_dir fails on any existing entry, a planted symlink included, so nothing is made through one.
+        // A race after this point is out of scope.
+        for (i, dir) in missing.iter().rev().enumerate() {
+            if let Err(e) = fs::create_dir(dir) {
+                if let Some(p) = first_new.as_deref().filter(|_| i > 0) {
+                    remove_created(p);
+                }
+                return Err(e.into());
+            }
         }
-        if base.starts_with("/tmp") {
-            return refuse("the sandbox base must not be under /tmp");
-        }
-        let home = fs::canonicalize(real_home).unwrap_or_else(|_| real_home.to_path_buf());
-        if base == home || base.starts_with(home.join(".lobstah")) || base.starts_with(real_home.join(".lobstah")) {
-            return refuse("the sandbox base is the real home or a live directory");
-        }
-        fs::create_dir_all(&base)?;
+        // A symlink placed in a missing part of the path shows up now.
+        let checked =
+            fs::canonicalize(&base).map_err(HarnessError::from).and_then(|c| check_base(&c, real_home).map(|()| c));
+        let base = match checked {
+            Ok(c) => c,
+            Err(e) => {
+                if let Some(p) = first_new {
+                    remove_created(&p);
+                }
+                return Err(e);
+            }
+        };
         let root = base.join(unique_name());
         fs::create_dir(&root)?;
         if let Err(e) = build_root(&root) {
@@ -127,6 +140,16 @@ impl Sandbox {
         // On refusal `made` drops here and removes the fresh root.
         validate_env(&made.env, &root, real_home, live_socket)?;
         Ok(made)
+    }
+
+    /// Resolve `base` and check it against the refusal rules. Creates nothing.
+    pub fn plan_base(base: &Path, real_home: &Path) -> Result<PathBuf, HarnessError> {
+        if !base.is_absolute() || !real_home.is_absolute() {
+            return refuse("base, binary and real home must be absolute paths");
+        }
+        let canonical = resolve(base)?;
+        check_base(&canonical, real_home)?;
+        Ok(canonical)
     }
 
     pub fn root(&self) -> &Path {
@@ -199,6 +222,44 @@ impl Drop for Sandbox {
     }
 }
 
+const LIVE_DIRS: [&str; 3] = [".lobstah", ".local/state/lobstah", ".config/lobstah"];
+
+/// Every location a sandbox base must not be in or under.
+pub fn forbidden_bases(real_home: &Path) -> Vec<PathBuf> {
+    let canon = |p: &Path| fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    let temp = [PathBuf::from("/tmp"), PathBuf::from("/var/tmp")];
+    let fixed = ["/private/tmp", "/private/var/tmp"].map(PathBuf::from);
+    let homes = [real_home.to_path_buf(), canon(real_home)];
+    let live: Vec<PathBuf> = homes.iter().flat_map(|h| LIVE_DIRS.iter().map(move |d| h.join(d))).collect();
+    let live_canon: Vec<PathBuf> = live.iter().map(|p| canon(p)).collect();
+    temp.iter().cloned().chain(temp.iter().map(|p| canon(p))).chain(fixed).chain(live).chain(live_canon).collect()
+}
+
+/// Pure rule: refuse the filesystem root and anything in or under a forbidden path.
+pub fn refuse_base(canonical: &Path, forbidden: &[PathBuf]) -> Result<(), HarnessError> {
+    if canonical == Path::new("/") {
+        return refuse("the sandbox base must not be the filesystem root");
+    }
+    if forbidden.iter().any(|f| canonical.starts_with(f)) {
+        return refuse("the sandbox base must not be in or under a temp folder or a live lobstah directory");
+    }
+    Ok(())
+}
+
+fn check_base(canonical: &Path, real_home: &Path) -> Result<(), HarnessError> {
+    let home = fs::canonicalize(real_home).unwrap_or_else(|_| real_home.to_path_buf());
+    if canonical == home || canonical == real_home {
+        return refuse("the sandbox base is the real home");
+    }
+    refuse_base(canonical, &forbidden_bases(real_home))
+}
+
+/// Remove a path this call created, without following a symlink.
+fn remove_created(path: &Path) {
+    let is_link = path.symlink_metadata().is_ok_and(|m| m.file_type().is_symlink());
+    let _ = if is_link { fs::remove_file(path) } else { fs::remove_dir_all(path) };
+}
+
 fn build_root(root: &Path) -> Result<(), HarnessError> {
     for n in ["h", "c", "s", "t", "w", "k", "p"] {
         fs::create_dir(root.join(n))?;
@@ -247,14 +308,21 @@ pub(crate) fn wait_for(child: Child, limit: Duration) -> Result<Option<i32>, Har
     }
 }
 
-fn unique_name() -> String {
+/// A short name, never repeated within one process.
+pub fn unique_name() -> String {
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let n = COUNTER.fetch_add(1, Ordering::Relaxed);
     let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
-    format!("{:08x}", (nanos ^ u128::from(std::process::id()).rotate_left(17)) & 0xffff_ffff)
+    let mix = nanos ^ u128::from(std::process::id()).rotate_left(17);
+    format!("{:05x}{:05x}", mix & 0xf_ffff, n & 0xf_ffff)
 }
 
 fn find_tool(name: &str) -> Result<PathBuf, HarnessError> {
     let path = std::env::var_os("PATH").unwrap_or_default();
+    // Fallbacks cover a PATH without Homebrew or the system directories.
+    let fallback = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"].map(PathBuf::from);
     std::env::split_paths(&path)
+        .chain(fallback)
         .map(|d| d.join(name))
         .find_map(|c| fs::canonicalize(&c).ok().filter(|r| r.is_file()))
         .map_or_else(|| refuse(format!("{name} not found on the caller PATH")), Ok)

@@ -2,7 +2,9 @@
 
 #![expect(clippy::unwrap_used, reason = "tests may unwrap")]
 
-use lobstah_acceptance::{ENV_KEYS, FORBIDDEN_SUBCOMMANDS, MAX_SOCKET_BYTES, Sandbox, validate_env};
+use lobstah_acceptance::{
+    ENV_KEYS, FORBIDDEN_SUBCOMMANDS, MAX_SOCKET_BYTES, Sandbox, forbidden_bases, refuse_base, unique_name, validate_env,
+};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -68,15 +70,72 @@ fn path_dir_holds_only_tmux_and_git() {
 
 #[test]
 fn refuses_the_real_home_as_base() {
-    assert!(Sandbox::create(&real_home(), &fake_bin()).is_err());
+    // Plan only: nothing is created if the rule regresses.
+    let e = Sandbox::plan_base(&real_home(), &real_home()).unwrap_err().to_string();
+    assert!(e.contains("real home"), "{e}");
     let here = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
-    assert!(Sandbox::create_with(&here, &fake_bin(), &here, None).is_err());
+    let e = Sandbox::plan_base(&here, &here).unwrap_err().to_string();
+    assert!(e.contains("real home"), "{e}");
+}
+
+fn refusal(path: &str) -> Option<String> {
+    refuse_base(Path::new(path), &forbidden_bases(&real_home())).err().map(|e| e.to_string())
+}
+
+#[test]
+fn refuses_temp_folders_as_data() {
+    for p in ["/tmp", "/tmp/x", "/private/tmp/x", "/var/tmp/x", "/private/var/tmp/x"] {
+        let e = refusal(p).unwrap_or_default();
+        assert!(e.contains("temp folder"), "{p}: {e}");
+    }
+}
+
+#[test]
+fn allows_per_user_temp_like_directories() {
+    assert!(refusal("/home/someone/.cache/scratch/x").is_none());
+    assert!(refusal("/private/var/folders/ab/cd/T/x").is_none());
+}
+
+#[test]
+fn unique_names_never_repeat_across_threads() {
+    let all: Vec<String> = (0..8)
+        .map(|_| std::thread::spawn(|| (0..1000).map(|_| unique_name()).collect::<Vec<_>>()))
+        .collect::<Vec<_>>()
+        .into_iter()
+        .flat_map(|h| h.join().unwrap())
+        .collect();
+    let set: std::collections::BTreeSet<&String> = all.iter().collect();
+    assert_eq!(set.len(), all.len());
+    assert!(all.iter().all(|n| n.len() <= 12));
+}
+
+#[test]
+fn temp_rule_compares_whole_components() {
+    assert!(refusal("/tmpfoo").is_none());
+    assert!(refusal("/private/tmpfoo/x").is_none());
+    let list = [PathBuf::from("/tmp")];
+    assert!(refuse_base(Path::new("/tmpfoo"), &list).is_ok());
+    assert!(refuse_base(Path::new("/tmp/x"), &list).is_err());
+    assert!(refuse_base(Path::new("/tmp"), &list).is_err());
+}
+
+#[test]
+fn refuses_the_live_directories_as_data() {
+    let home = real_home();
+    for d in [".lobstah", ".local/state/lobstah", ".config/lobstah"] {
+        for p in [home.join(d), home.join(d).join("sub")] {
+            let e = refusal(&p.to_string_lossy()).unwrap_or_default();
+            assert!(e.contains("live lobstah directory"), "{p:?}: {e}");
+        }
+    }
+    assert!(refusal(&home.join(".lobstah-other").to_string_lossy()).is_none());
 }
 
 #[test]
 fn refuses_a_base_under_tmp() {
-    assert!(Sandbox::create(Path::new("/tmp/lobstah-acc-guard"), &fake_bin()).is_err());
-    assert!(!Path::new("/tmp/lobstah-acc-guard").exists());
+    let home = real_home();
+    let e = Sandbox::plan_base(Path::new("/tmp/lobstah-acc-guard"), &home).unwrap_err().to_string();
+    assert!(e.contains("temp folder"), "{e}");
 }
 
 #[test]
@@ -113,7 +172,8 @@ fn cli_needs_a_ready_daemon() {
 #[test]
 fn cli_refuses_forbidden_commands_before_any_spawn() {
     let sb = sandbox();
-    for sub in FORBIDDEN_SUBCOMMANDS {
+    assert_eq!(FORBIDDEN_SUBCOMMANDS, ["setup", "restart", "doctor", "lead", "run", "ensure"]);
+    for sub in ["setup", "restart", "doctor", "lead", "run", "ensure"] {
         for args in [vec![sub], vec!["daemon", sub]] {
             let e = sb.cli(&args).unwrap_err().to_string();
             assert!(e.contains("forbidden"), "{args:?}: {e}");
@@ -149,18 +209,27 @@ fn tmpdir_is_inside_the_sandbox() {
 }
 
 #[test]
-fn refuses_the_filesystem_root_and_a_symlink_into_tmp() {
-    assert!(Sandbox::create(Path::new("/"), &fake_bin()).is_err());
+fn refuses_the_filesystem_root() {
+    assert_eq!(refusal("/").unwrap_or_default(), "harness: the sandbox base must not be the filesystem root");
+    assert!(refuse_base(Path::new("/"), &[]).is_err());
+    let e = Sandbox::plan_base(Path::new("/"), &real_home()).unwrap_err().to_string();
+    assert!(e.contains("filesystem root"), "{e}");
+}
+
+#[test]
+fn refuses_a_symlink_into_the_temp_folder() {
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("guards-link");
     fs::create_dir_all(&dir).unwrap();
-    let link = dir.join("to-tmp");
+    // Plan only: nothing is created outside the cargo target directory.
+    let (name, target) = ("to-slash-tmp", PathBuf::from("/tmp"));
+    let link = dir.join(name);
     let _ = fs::remove_file(&link);
-    std::os::unix::fs::symlink("/tmp", &link).unwrap();
-    let direct = Sandbox::create(&link, &fake_bin()).err().map(|e| e.to_string());
-    let nested = Sandbox::create(&link.join("sub"), &fake_bin()).err().map(|e| e.to_string());
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+    let direct = Sandbox::plan_base(&link, &real_home()).err().map(|e| e.to_string());
+    let nested = Sandbox::plan_base(&link.join("sub"), &real_home()).err().map(|e| e.to_string());
     fs::remove_file(&link).unwrap();
-    assert!(direct.is_some_and(|e| e.contains("/tmp")));
-    assert!(nested.is_some_and(|e| e.contains("/tmp")));
+    assert!(direct.is_some_and(|e| e.contains("temp folder")), "{name} direct");
+    assert!(nested.is_some_and(|e| e.contains("temp folder")), "{name} nested");
 }
 
 #[test]
