@@ -3,7 +3,8 @@
 #![expect(clippy::unwrap_used, reason = "tests may unwrap")]
 
 use lobstah_acceptance::{
-    ENV_KEYS, FORBIDDEN_SUBCOMMANDS, MAX_SOCKET_BYTES, Sandbox, forbidden_bases, refuse_base, unique_name, validate_env,
+    ENV_KEYS, FORBIDDEN_SUBCOMMANDS, MAX_SOCKET_BYTES, Sandbox, TmuxRefusal, forbidden_bases, refuse_base, tmux_check,
+    tmux_run, unique_name, validate_env,
 };
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -94,6 +95,11 @@ fn refuses_temp_folders_as_data() {
 fn allows_per_user_temp_like_directories() {
     assert!(refusal("/home/someone/.cache/scratch/x").is_none());
     assert!(refusal("/private/var/folders/ab/cd/T/x").is_none());
+    let home = Path::new("/nonexistent-home");
+    let fixed = ["/tmp", "/var/tmp", "/private/tmp", "/private/var/tmp"].map(Path::new);
+    for f in forbidden_bases(home) {
+        assert!(f.starts_with(home) || fixed.contains(&f.as_path()), "unexpected forbidden base {f:?}");
+    }
 }
 
 #[test]
@@ -239,4 +245,119 @@ fn sandbox_is_removed_on_drop() {
         sb.root().to_path_buf()
     };
     assert!(!root.exists());
+}
+
+const ROOT: &str = "/sb/root";
+
+fn check(name: &str, tmpdir: &str, args: &[&str]) -> Result<(), TmuxRefusal> {
+    tmux_check(name, Path::new(tmpdir), Path::new(ROOT), Path::new("/sb/root/p/tmux"), args)
+}
+
+fn check_args(args: &[&str]) -> Result<(), TmuxRefusal> {
+    check("acc-x", "/sb/root/t", args)
+}
+
+#[test]
+fn tmux_refuses_the_live_socket_name() {
+    assert_eq!(check("lobstah", "/sb/root/t", &["list-sessions"]), Err(TmuxRefusal::BadName));
+}
+
+#[test]
+fn tmux_refuses_an_empty_or_bare_prefix_name() {
+    assert_eq!(check("", "/sb/root/t", &["list-sessions"]), Err(TmuxRefusal::BadName));
+    assert_eq!(check("acc-", "/sb/root/t", &["list-sessions"]), Err(TmuxRefusal::BadName));
+}
+
+#[test]
+fn tmux_refuses_a_tmpdir_outside_the_sandbox() {
+    assert_eq!(check("acc-x", "/nonexistent-tmux-dir", &["list-sessions"]), Err(TmuxRefusal::OutsideSandbox));
+    assert_eq!(check("acc-x", "/sb/root/t/../..", &["list-sessions"]), Err(TmuxRefusal::OutsideSandbox));
+    assert_eq!(check("acc-x", "t", &["list-sessions"]), Err(TmuxRefusal::OutsideSandbox));
+}
+
+#[test]
+fn tmux_refuses_a_binary_outside_the_sandbox() {
+    let r =
+        tmux_check("acc-x", Path::new("/sb/root/t"), Path::new(ROOT), Path::new("/usr/bin/tmux"), &["list-sessions"]);
+    assert_eq!(r, Err(TmuxRefusal::OutsideSandbox));
+}
+
+#[test]
+fn tmux_refuses_an_empty_argument_list() {
+    assert_eq!(check_args(&[]), Err(TmuxRefusal::Empty));
+}
+
+#[test]
+fn tmux_refuses_a_subcommand_off_the_list() {
+    for sub in ["new-session", "send-keys", "kill-session", "attach"] {
+        assert_eq!(check_args(&[sub]), Err(TmuxRefusal::UnknownSubcommand), "{sub} was allowed");
+    }
+}
+
+#[test]
+fn tmux_refuses_a_chained_command() {
+    for args in [
+        &["has-session", "-t", "x", ";", "new-session"][..],
+        &["has-session", "-t", "x;"],
+        &["list-sessions\nkill-server"],
+    ] {
+        assert!(check_args(args).is_err(), "{args:?} was allowed");
+    }
+}
+
+#[test]
+fn tmux_refuses_extra_arguments() {
+    for args in [
+        &["kill-server", "-t", "x"][..],
+        &["list-sessions", "-F", "#{x}"],
+        &["has-session", "-S", "/x"],
+        &["has-session"],
+    ] {
+        assert_eq!(check_args(args), Err(TmuxRefusal::BadArguments), "{args:?} was allowed");
+    }
+}
+
+#[test]
+fn tmux_refuses_a_bad_target() {
+    for args in [
+        &["has-session", "-t", "-x"][..],
+        &["has-session", "-t", "#{pane_id}"],
+        &["has-session", "-t", "a b"],
+        &["has-session", "-t", "=acc-x"],
+        &["has-session", "-t", "%1"],
+        &["has-session", "-t", ""],
+        &["capture-pane", "-p", "-t", "$x"],
+    ] {
+        assert_eq!(check_args(args), Err(TmuxRefusal::BadTarget), "{args:?} was allowed");
+    }
+}
+
+#[test]
+fn tmux_accepts_a_normal_call() {
+    for args in [
+        &["has-session", "-t", "acc-1"][..],
+        &["has-session", "-t", "lb-abc123-my-task"],
+        &["capture-pane", "-p", "-t", "lb-a:0.1"],
+        &["list-sessions"],
+        &["kill-server"],
+    ] {
+        assert_eq!(check_args(args), Ok(()), "{args:?} was refused");
+    }
+}
+
+#[test]
+fn tmux_run_refuses_before_it_starts_a_process() {
+    let bin = Path::new("/sb/root/p/missing-tmux");
+    let err = tmux_run("lobstah", Path::new("/sb/root/t"), Path::new(ROOT), bin, &["list-sessions"]).unwrap_err();
+    assert!(err.to_string().contains("acc-"), "{err}");
+}
+
+#[test]
+fn sandbox_tmux_uses_its_own_acc_name() {
+    let sb = sandbox();
+    let name = sb.env().iter().find(|(k, _)| k == "LOBSTAH_TMUX_SOCKET").map(|(_, v)| v.clone()).unwrap();
+    assert!(name.starts_with("acc-"));
+    let o = sb.tmux(&["list-sessions"]).unwrap();
+    assert_ne!(o.status, Some(0), "a fresh private server has no sessions");
+    assert!(!sb.leftover(), "a tmux server is left");
 }

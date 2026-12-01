@@ -6,11 +6,17 @@ It works with any build of the binary, so it can compare two implementations.
 Stage 1 covers the daemon, the CLI and the socket protocol.
 It never creates a task and never starts tmux.
 
+Stage 2 covers the task lifecycle: create, hooks, rename, done, reopen, archive, delete and daemon restart.
+It needs a fake `claude` and a private tmux server. The cases are in `tests/tasks.rs`.
+
 ## Run it
 
 ```sh
-LOBSTAH_BIN=<path to binary> make acceptance
+LOBSTAH_BIN=<path to binary> make acceptance          # stage 1 and stage 2
+LOBSTAH_BIN=<path to binary> make acceptance-stage1   # guard tests and stage 1 only
 ```
+
+A binary that has no task support yet can pass `acceptance-stage1` only.
 
 `LOBSTAH_BIN` is the absolute path of the binary under test.
 Without it, `make check` still passes. The acceptance tests return early and the guard tests run.
@@ -24,7 +30,7 @@ The suite refuses a socket path longer than 100 bytes.
 
 The suite may run on a machine that has a live daemon. These rules protect it.
 
-1. Every process starts through one function, `Sandbox::spawn`. The one exception is `/bin/kill`, which stops the daemon.
+1. Three places start a process: `Sandbox::spawn` for the binary under test, `tmux_run` for tmux, and `/bin/kill` to stop the daemon.
 2. That function clears the environment and sets a fixed list of 14 variables.
 3. Each test creates a fresh sandbox directory under the base directory.
 4. HOME, the config, state, workspace and tmux directories, and the socket all sit inside the sandbox.
@@ -35,6 +41,35 @@ The suite may run on a machine that has a live daemon. These rules protect it.
 9. The daemon starts first. Before each CLI call the harness sends `daemon.ping`. It refuses the call if the daemon does not answer. The `daemon` and `version` commands skip this gate.
 10. The harness never runs `setup`, `restart`, `doctor`, `lead`, `run` or `ensure`. It never sends SIGHUP.
 11. A guard value stops each daemon when the test ends, even after a failure. The sandbox is then removed.
+
+## The tmux rule
+
+The daemon starts tmux itself, on a private socket named `acc-<sandbox name>` in a tmux directory inside the sandbox.
+The harness runs tmux through one function, `tmux_run`. It clears the environment and sets only `TMUX_TMPDIR`.
+It passes `-L <name>`. It refuses unless all of these hold:
+
+- The name starts with `acc-` and has more after the prefix. It refuses `lobstah` and the empty name.
+- `TMUX_TMPDIR` and the tmux binary sit inside the sandbox.
+- The subcommand is `list-sessions`, `has-session`, `capture-pane` or `kill-server`.
+- The arguments match the subcommand. `list-sessions` and `kill-server` take none.
+  `has-session` takes `-t <target>`. `capture-pane` takes `-t <target>` and an optional `-p`.
+- A target is one or more letters, digits, `.`, `_`, `:` or `-`. It does not start with `-`.
+
+`tmux_check` holds these checks as a pure function. It returns a typed reason, and each guard test asserts the reason.
+There is no separate chain check, because the argument rule already refuses `;` and newlines.
+
+On drop, the sandbox stops the daemon, runs `kill-server` on its private socket, then removes its directory.
+
+## The fake claude
+
+`Sandbox::install_fake_claude` writes a small shell script at `LOBSTAH_CLAUDE_PATH`, inside the sandbox.
+It appends its arguments to a log file, then waits until stdin closes.
+The log has one argument per line, then a line that holds `---`.
+A newline inside an argument is written as the two characters `\n`. The real `claude` never runs.
+`Sandbox::hook` runs `<binary> hook` with a JSON payload on stdin.
+For that one call it adds `LOBSTAH_SOCKET`, `LOBSTAH_TASK_ID` and `LOBSTAH_RUNTIME_ID`.
+It refuses a socket that is not the sandbox socket. Tests read the session id from the log and send the hooks themselves.
+Every task working directory is inside the sandbox.
 
 ## Refused base locations
 
@@ -54,7 +89,10 @@ The guard tests in `tests/guards.rs` check these rules and need no binary.
 ## Layout
 
 - `src/sandbox.rs`: sandbox, environment list, checks, the spawn function, `cli`.
+- `src/tmux.rs`: the one tmux function.
+- `src/fake.rs`: fake claude and hook sender.
 - `src/daemon.rs`: start, wait for ping, stop.
 - `src/rpc.rs`: one JSON request per connection over the socket.
 - `tests/guards.rs`: guard tests.
-- `tests/acceptance.rs`: acceptance cases.
+- `tests/acceptance.rs`: stage 1 cases.
+- `tests/tasks.rs`: stage 2 cases.

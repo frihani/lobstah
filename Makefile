@@ -1,4 +1,4 @@
-.PHONY: acceptance fmt fmt-check lint test layers no-mut check vuln ci build install
+.PHONY: acceptance acceptance-stage1 fmt fmt-check lint test layers no-mut check vuln ci build install
 
 fmt:
 	cargo fmt --all
@@ -35,3 +35,7 @@ install:
 acceptance:
 	@test -n "$(LOBSTAH_BIN)" || { echo "acceptance: set LOBSTAH_BIN to the binary under test"; exit 1; }
 	cargo test --locked -p lobstah-acceptance -- --test-threads=1
+
+acceptance-stage1:
+	@test -n "$(LOBSTAH_BIN)" || { echo "acceptance-stage1: set LOBSTAH_BIN to the binary under test"; exit 1; }
+	cargo test --locked -p lobstah-acceptance --test guards --test acceptance -- --test-threads=1

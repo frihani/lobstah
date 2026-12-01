@@ -44,10 +44,10 @@ pub struct Output {
 /// A fresh temp directory tree plus the isolated environment for one daemon.
 #[derive(Debug)]
 pub struct Sandbox {
-    root: PathBuf,
-    bin: PathBuf,
-    env: Vec<(String, String)>,
-    socket: PathBuf,
+    pub(crate) root: PathBuf,
+    pub(crate) bin: PathBuf,
+    pub(crate) env: Vec<(String, String)>,
+    pub(crate) socket: PathBuf,
     pub(crate) ready: AtomicBool,
     pub(crate) next_id: AtomicU64,
     files: AtomicUsize,
@@ -72,19 +72,23 @@ impl Sandbox {
         live_socket: Option<&Path>,
     ) -> Result<Self, HarnessError> {
         if !bin.is_absolute() {
-            return refuse("base, binary and real home must be absolute paths");
+            return refuse("the binary must be an absolute path");
         }
         let base = Self::plan_base(base, real_home)?;
         let missing: Vec<&Path> = base.ancestors().take_while(|a| a.symlink_metadata().is_err()).collect();
-        let first_new = missing.last().map(|p| p.to_path_buf());
+        let order: Vec<&Path> = missing.iter().rev().copied().collect();
         // create_dir fails on any existing entry, a planted symlink included, so nothing is made through one.
         // A race after this point is out of scope.
-        for (i, dir) in missing.iter().rev().enumerate() {
-            if let Err(e) = fs::create_dir(dir) {
-                if let Some(p) = first_new.as_deref().filter(|_| i > 0) {
-                    remove_created(p);
+        let mut created: Vec<&Path> = Vec::new(); // no-mut: filled as each directory is made
+        for dir in &order {
+            match fs::create_dir(dir) {
+                Ok(()) => created.push(dir),
+                // A parallel creator won the race. A real directory is fine and is not ours to remove.
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && is_real_dir(dir) => {}
+                Err(e) => {
+                    remove_created(&created);
+                    return Err(e.into());
                 }
-                return Err(e.into());
             }
         }
         // A symlink placed in a missing part of the path shows up now.
@@ -93,9 +97,7 @@ impl Sandbox {
         let base = match checked {
             Ok(c) => c,
             Err(e) => {
-                if let Some(p) = first_new {
-                    remove_created(&p);
-                }
+                remove_created(&created);
                 return Err(e);
             }
         };
@@ -197,6 +199,27 @@ impl Sandbox {
 
     /// The one place the binary under test is started.
     pub(crate) fn spawn(&self, args: &[&str], out: Stdio, err: Stdio) -> Result<Child, HarnessError> {
+        self.spawn_with(args, &[], Stdio::null(), out, err)
+    }
+
+    /// Like `spawn`, with a stdin and the three hook variables added for this one call.
+    pub(crate) fn spawn_with(
+        &self,
+        args: &[&str],
+        extra: &[(&str, String)],
+        stdin: Stdio,
+        out: Stdio,
+        err: Stdio,
+    ) -> Result<Child, HarnessError> {
+        const EXTRA_KEYS: [&str; 3] = ["LOBSTAH_SOCKET", "LOBSTAH_TASK_ID", "LOBSTAH_RUNTIME_ID"];
+        for (k, v) in extra {
+            if !EXTRA_KEYS.contains(k) {
+                return refuse(format!("extra variable {k} is not allowed"));
+            }
+            if *k == "LOBSTAH_SOCKET" && Path::new(v) != self.socket {
+                return refuse("LOBSTAH_SOCKET must be the sandbox socket");
+            }
+        }
         let real_home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
         validate_env(&self.env, &self.root, &real_home, None)?;
         check_forbidden(args)?;
@@ -204,8 +227,9 @@ impl Sandbox {
             .args(args)
             .env_clear()
             .envs(self.env.iter().map(|(k, v)| (k, v)))
+            .envs(extra.iter().map(|(k, v)| (k, v)))
             .current_dir(self.root.join("w"))
-            .stdin(Stdio::null())
+            .stdin(stdin)
             .stdout(out)
             .stderr(err)
             .spawn()
@@ -217,8 +241,33 @@ impl Drop for Sandbox {
     fn drop(&mut self) {
         // Only remove a directory this value created and validated.
         if self.root.join("h").is_dir() {
+            if self.leftover() {
+                // Keep the directory so the server can be found, and mark it.
+                if let Some(base) = self.root.parent() {
+                    let _ = File::create(base.join(format!("leftover-{}", unique_name())));
+                }
+                return;
+            }
             let _ = fs::remove_dir_all(&self.root);
         }
+    }
+}
+
+impl Sandbox {
+    /// Stop the private tmux server. True if a server still answers, or if tmux could not be asked.
+    pub fn leftover(&self) -> bool {
+        for _ in 0..2 {
+            // A refusal or a failure to start tmux is unknown, so it counts as a leftover.
+            if self.tmux(&["kill-server"]).is_err() {
+                return true;
+            }
+            match self.tmux(&["list-sessions"]) {
+                Err(_) => return true,
+                Ok(o) if o.status != Some(0) => return false,
+                Ok(_) => {}
+            }
+        }
+        true
     }
 }
 
@@ -254,10 +303,15 @@ fn check_base(canonical: &Path, real_home: &Path) -> Result<(), HarnessError> {
     refuse_base(canonical, &forbidden_bases(real_home))
 }
 
-/// Remove a path this call created, without following a symlink.
-fn remove_created(path: &Path) {
-    let is_link = path.symlink_metadata().is_ok_and(|m| m.file_type().is_symlink());
-    let _ = if is_link { fs::remove_file(path) } else { fs::remove_dir_all(path) };
+fn is_real_dir(p: &Path) -> bool {
+    p.symlink_metadata().is_ok_and(|m| m.is_dir())
+}
+
+/// Remove the directories this call created, deepest first. `remove_dir` refuses a non-empty one.
+fn remove_created(created: &[&Path]) {
+    for dir in created.iter().rev() {
+        let _ = fs::remove_dir(dir);
+    }
 }
 
 fn build_root(root: &Path) -> Result<(), HarnessError> {
@@ -308,7 +362,7 @@ pub(crate) fn wait_for(child: Child, limit: Duration) -> Result<Option<i32>, Har
     }
 }
 
-/// A short name, never repeated within one process.
+/// A short name, unique for the first 2^20 calls in one process.
 pub fn unique_name() -> String {
     static COUNTER: AtomicU64 = AtomicU64::new(0);
     let n = COUNTER.fetch_add(1, Ordering::Relaxed);
@@ -350,8 +404,8 @@ pub fn validate_env(
         p.starts_with(root) && !p.components().any(|c| c == Component::ParentDir)
     };
     match get("LOBSTAH_TMUX_SOCKET") {
-        Some(v) if v.starts_with("acc-") && v.len() > "acc-".len() && v != "lobstah" => {}
-        _ => return refuse("LOBSTAH_TMUX_SOCKET must start with acc- and not be the live name"),
+        Some(v) if v.starts_with("acc-") && v.len() > "acc-".len() => {}
+        _ => return refuse("LOBSTAH_TMUX_SOCKET must start with acc- and name a sandbox, so never the live name"),
     }
     for (k, v) in env {
         if NON_PATH_KEYS.contains(&k.as_str()) {
