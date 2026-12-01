@@ -52,6 +52,13 @@ impl Lifecycle {
     }
 }
 
+impl Lifecycle {
+    /// The state with this stored name, if any.
+    pub fn parse(name: &str) -> Option<Self> {
+        [Self::Open, Self::Done, Self::Archived].into_iter().find(|s| s.as_str() == name)
+    }
+}
+
 impl Outcome {
     /// The state the task is in after the action.
     pub fn state(self) -> Lifecycle {

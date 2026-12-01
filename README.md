@@ -26,7 +26,7 @@ Not yet published.
 ### From source
 
 The repository pins Rust 1.100.0 in `rust-toolchain.toml`. With `rustup`, the first `cargo`
-command in the directory installs it. A C compiler will be needed once the SQLite dependency is added.
+command in the directory installs it. A C compiler is needed to build. SQLite is compiled from source.
 
 ```sh
 git clone <repository-url>
@@ -39,12 +39,15 @@ make install   # cargo install --locked --path crates/lobstah
 ```sh
 lobstah daemon                   # run the daemon in the foreground
 lobstah version
-lobstah list [--json]
+lobstah list [--json] [--all]
 lobstah rename <task> <title>
 lobstah help
 ```
 
 The daemon does not detach yet. Start it from a service manager or tmux.
+
+The daemon stores tasks in SQLite. `task.create` starts a tmux session that runs Claude.
+`list` and `rename` work on these tasks.
 
 ## Configuration
 

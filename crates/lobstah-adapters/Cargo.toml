@@ -10,6 +10,8 @@ publish.workspace = true
 [dependencies]
 lobstah-domain.workspace = true
 lobstah-app.workspace = true
+rusqlite.workspace = true
+uuid.workspace = true
 
 [lints]
 workspace = true

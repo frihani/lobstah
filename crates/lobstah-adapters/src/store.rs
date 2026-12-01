@@ -1,4 +1,4 @@
-//! Task stores. The in-memory store is real and tested. SQLite replaces it in a later slice.
+//! The in-memory task store, for tests of the layers above. The daemon uses `SqliteStore`.
 
 use std::sync::Mutex;
 
@@ -10,47 +10,47 @@ pub struct MemoryStore {
     tasks: Mutex<Vec<TaskRecord>>,
 }
 
-impl MemoryStore {
-    /// A store that starts with `tasks`.
-    pub fn with_tasks(tasks: Vec<TaskRecord>) -> Self {
-        Self { tasks: Mutex::new(tasks) }
-    }
-}
-
 impl TaskStore for MemoryStore {
+    fn insert(&self, task: &TaskRecord) -> Result<(), AppError> {
+        self.tasks.lock().map_err(|_| AppError::Storage)?.push(task.clone());
+        Ok(())
+    }
+
     fn list(&self) -> Result<Vec<TaskRecord>, AppError> {
         Ok(self.tasks.lock().map_err(|_| AppError::Storage)?.clone())
     }
 
-    fn rename(&self, selector: &str, title: &str) -> Result<TaskRecord, AppError> {
+    fn set_title(&self, id: &str, title: &str, updated_at: &str) -> Result<(), AppError> {
         let mut guard = self.tasks.lock().map_err(|_| AppError::Storage)?; // no-mut: the guard is edited in place
-        let find = |pred: &dyn Fn(&TaskRecord) -> bool| -> Vec<usize> {
-            guard.iter().enumerate().filter(|(_, t)| pred(t)).map(|(i, _)| i).collect()
-        };
-        let exact = find(&|t| t.id == selector);
-        let hits = if exact.len() == 1 { exact } else { find(&|t| t.id.starts_with(selector)) };
-        match hits.as_slice() {
-            [] => Err(AppError::NotFound),
-            [index] => {
-                let task = guard.get_mut(*index).ok_or(AppError::NotFound)?;
-                title.clone_into(&mut task.title);
-                Ok(task.clone())
-            }
-            _ => Err(AppError::Ambiguous),
-        }
+        let task = guard.iter_mut().find(|t| t.id == id).ok_or(AppError::NotFound)?;
+        title.clone_into(&mut task.title);
+        updated_at.clone_into(&mut task.updated_at);
+        Ok(())
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use lobstah_domain::task::Lifecycle;
 
-    fn task(id: &str, title: &str) -> TaskRecord {
-        TaskRecord { id: id.to_owned(), title: title.to_owned() }
-    }
-
-    fn store() -> MemoryStore {
-        MemoryStore::with_tasks(vec![task("abc1", "one"), task("abd2", "two"), task("ab", "short")])
+    fn task(id: &str) -> TaskRecord {
+        let s = |v: &str| v.to_owned();
+        TaskRecord {
+            id: s(id),
+            short_id: s("s"),
+            title: s("t"),
+            slug: s("t"),
+            origin: s("o"),
+            cwd: s("/"),
+            lifecycle: Lifecycle::Open,
+            runtime: s("r"),
+            turn: s("n"),
+            claude_session_id: s("c"),
+            tmux_session: s("x"),
+            created_at: s("a"),
+            updated_at: s("a"),
+        }
     }
 
     #[test]
@@ -59,32 +59,16 @@ mod tests {
     }
 
     #[test]
-    fn rename_by_unique_prefix_changes_the_title() {
-        let s = store();
-        let done = s.rename("abc", "renamed").unwrap();
-        assert_eq!(done, task("abc1", "renamed"));
-        assert_eq!(s.list().unwrap()[0].title, "renamed");
+    fn insert_then_set_title_changes_the_stored_task() {
+        let s = MemoryStore::default();
+        s.insert(&task("a")).unwrap();
+        s.set_title("a", "new", "b").unwrap();
+        let got = &s.list().unwrap()[0];
+        assert_eq!((got.title.as_str(), got.updated_at.as_str()), ("new", "b"));
     }
 
     #[test]
-    fn an_exact_id_wins_over_longer_matches() {
-        let s = store();
-        assert_eq!(s.rename("ab", "x").unwrap().id, "ab");
-    }
-
-    #[test]
-    fn a_shared_prefix_is_ambiguous() {
-        assert_eq!(store().rename("abd", "x").map(|t| t.id), Ok("abd2".to_owned()));
-        assert_eq!(
-            MemoryStore::with_tasks(vec![task("q1", "a"), task("q2", "b")]).rename("q", "x"),
-            Err(AppError::Ambiguous)
-        );
-    }
-
-    #[test]
-    fn no_match_is_not_found_and_changes_nothing() {
-        let s = store();
-        assert_eq!(s.rename("zzz", "x"), Err(AppError::NotFound));
-        assert_eq!(s.list().unwrap().len(), 3);
+    fn set_title_on_a_missing_id_is_not_found() {
+        assert_eq!(MemoryStore::default().set_title("zz", "x", "b"), Err(AppError::NotFound));
     }
 }

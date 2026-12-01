@@ -10,10 +10,13 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use lobstah_adapters::store::MemoryStore;
-use lobstah_app::{AppError, TaskRecord, Tasks};
+use lobstah_adapters::ids::UuidSource;
+use lobstah_adapters::sqlite::SqliteStore;
+use lobstah_adapters::tmux::TmuxClient;
+use lobstah_app::{AppError, Clock, LaunchConfig, NewTask, TaskRecord, Tasks};
 use rustix::fs::{FlockOperation, Mode, flock};
 use rustix::io::Errno;
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use signal_hook::consts::{SIGINT, SIGTERM};
@@ -23,6 +26,8 @@ use crate::rpc::{self, ErrorCode, FrameError, Request, Response};
 use crate::timefmt;
 
 const LOCK_NAME: &str = "daemon.lock";
+const DB_NAME: &str = "state.db";
+const SETTINGS_NAME: &str = "claude-settings.json";
 const POLL: Duration = Duration::from_millis(25);
 const CONN_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -89,19 +94,44 @@ pub struct Info {
 
 /// Everything a connection handler reads.
 pub struct State {
-    tasks: Tasks<MemoryStore>,
+    tasks: Tasks,
     info: Info,
 }
 
 impl State {
-    pub fn new(tasks: Vec<TaskRecord>, socket: &Path) -> Self {
+    pub fn new(tasks: Tasks, socket: &Path) -> Self {
         let info = Info {
             version: env!("CARGO_PKG_VERSION").to_owned(),
             pid: std::process::id(),
             started_at: timefmt::now_rfc3339(),
             socket: socket.to_string_lossy().into_owned(),
         };
-        Self { tasks: Tasks::new(MemoryStore::with_tasks(tasks)), info }
+        Self { tasks, info }
+    }
+}
+
+/// The wall clock, as the app layer sees it.
+struct SystemClock;
+
+impl Clock for SystemClock {
+    fn now(&self) -> String {
+        timefmt::now_rfc3339()
+    }
+}
+
+/// Settings read from the environment.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Settings {
+    pub tmux_socket: String,
+    pub claude_path: String,
+}
+
+impl Settings {
+    /// `LOBSTAH_TMUX_SOCKET` (default `lobstah`) and `LOBSTAH_CLAUDE_PATH` (default `claude`).
+    pub fn resolve(get: impl Fn(&str) -> Option<String>) -> Self {
+        let pick =
+            |name: &str, default: &str| get(name).filter(|v| !v.is_empty()).unwrap_or_else(|| default.to_owned());
+        Self { tmux_socket: pick("LOBSTAH_TMUX_SOCKET", "lobstah"), claude_path: pick("LOBSTAH_CLAUDE_PATH", "claude") }
     }
 }
 
@@ -111,12 +141,26 @@ pub fn code_for(error: &AppError) -> ErrorCode {
         AppError::NotFound => ErrorCode::TaskNotFound,
         AppError::Ambiguous => ErrorCode::AmbiguousTask,
         AppError::InvalidInput(_) => ErrorCode::InvalidRequest,
-        AppError::Storage => ErrorCode::Internal,
+        AppError::Storage | AppError::Runtime => ErrorCode::Internal,
     }
 }
 
 fn task_json(task: &TaskRecord) -> Value {
-    json!({"id": task.id, "title": task.title})
+    json!({
+        "id": task.id,
+        "short_id": task.short_id,
+        "title": task.title,
+        "slug": task.slug,
+        "origin": task.origin,
+        "lifecycle": task.lifecycle.as_str(),
+        "runtime": task.runtime,
+        "turn": task.turn,
+        "root_cwd": task.cwd,
+        "claude_session_id": task.claude_session_id,
+        "tmux_session": task.tmux_session,
+        "created_at": task.created_at,
+        "updated_at": task.updated_at,
+    })
 }
 
 #[derive(Deserialize)]
@@ -125,19 +169,54 @@ struct RenameParams {
     title: String,
 }
 
+#[derive(Deserialize)]
+struct GetParams {
+    selector: String,
+}
+
+#[derive(Deserialize, Default)]
+struct ListParams {
+    #[serde(default)]
+    all: bool,
+}
+
+// `initial_prompt` is accepted and ignored until the prompt-injection slice.
+#[derive(Deserialize)]
+struct CreateParams {
+    #[serde(default)]
+    origin: String,
+    cwd: String,
+    #[serde(default)]
+    launch_args: Vec<String>,
+}
+
+/// Parses params, then runs `f`. A missing params value counts as an empty object.
+fn with<T: DeserializeOwned>(id: &str, params: &Value, f: impl FnOnce(T) -> Result<Value, AppError>) -> Response {
+    let params = if params.is_null() { json!({}) } else { params.clone() };
+    match serde_json::from_value::<T>(params) {
+        Err(e) => Response::fail(id, ErrorCode::InvalidRequest, &format!("invalid params: {e}")),
+        Ok(p) => match f(p) {
+            Ok(value) => Response::ok(id, value),
+            Err(e) => Response::fail(id, code_for(&e), &e.to_string()),
+        },
+    }
+}
+
 fn dispatch(state: &State, request: &Request) -> Response {
-    let id = request.id.as_str();
-    let app = |result: Result<Value, AppError>| match result {
-        Ok(value) => Response::ok(id, value),
-        Err(e) => Response::fail(id, code_for(&e), &e.to_string()),
-    };
+    let (id, params, tasks) = (request.id.as_str(), &request.params, &state.tasks);
     match request.method.as_str() {
         "daemon.ping" => Response::ok(id, serde_json::to_value(&state.info).unwrap_or(Value::Null)),
-        "task.list" => app(state.tasks.list_tasks().map(|tasks| Value::Array(tasks.iter().map(task_json).collect()))),
-        "task.rename" => match serde_json::from_value::<RenameParams>(request.params.clone()) {
-            Ok(p) => app(state.tasks.rename_task(&p.selector, &p.title).map(|t| task_json(&t))),
-            Err(e) => Response::fail(id, ErrorCode::InvalidRequest, &format!("invalid params: {e}")),
-        },
+        "task.create" => with(id, params, |p: CreateParams| {
+            let input = NewTask { origin: p.origin, cwd: p.cwd, launch_args: p.launch_args };
+            let made = tasks.create_task(&input)?;
+            Ok(json!({"task_id": made.task_id, "runtime_id": made.runtime_id, "tmux_session": made.tmux_session}))
+        }),
+        "task.list" => with(id, params, |p: ListParams| {
+            let list = tasks.list_tasks(p.all)?;
+            Ok(json!({"tasks": list.iter().map(task_json).collect::<Vec<_>>()}))
+        }),
+        "task.get" => with(id, params, |p: GetParams| Ok(json!({"task": task_json(&tasks.get_task(&p.selector)?)}))),
+        "task.rename" => with(id, params, |p: RenameParams| Ok(task_json(&tasks.rename_task(&p.selector, &p.title)?))),
         other => Response::fail(id, ErrorCode::UnknownMethod, &format!("unknown method: {other}")),
     }
 }
@@ -202,6 +281,23 @@ fn remove_socket(path: &Path) -> io::Result<()> {
     }
 }
 
+fn build_tasks(dirs: &Dirs, socket: &Path) -> io::Result<Tasks> {
+    let settings = Settings::resolve(|name| std::env::var(name).ok());
+    let settings_path = dirs.config.join(SETTINGS_NAME);
+    fs::create_dir_all(&dirs.config)?;
+    if !settings_path.exists() {
+        fs::write(&settings_path, "{}\n")?;
+    }
+    let store = SqliteStore::open(&dirs.state.join(DB_NAME)).map_err(io::Error::other)?;
+    let launch = LaunchConfig {
+        claude_path: settings.claude_path,
+        settings_path: settings_path.to_string_lossy().into_owned(),
+        socket: socket.to_string_lossy().into_owned(),
+    };
+    let tmux = TmuxClient::new("tmux", &settings.tmux_socket);
+    Ok(Tasks::new(Box::new(store), Box::new(tmux), Box::new(SystemClock), Box::new(UuidSource), launch))
+}
+
 /// Runs the daemon in the foreground until SIGTERM or SIGINT.
 ///
 /// # Errors
@@ -212,6 +308,8 @@ pub fn run(dirs: &Dirs) -> Result<(), DaemonError> {
     let socket = dirs.socket()?;
     ensure_state_dir(&dirs.state)?;
     let _lock = try_lock(&dirs.state.join(LOCK_NAME))?;
+    // The store opens before the socket exists, so a refused file leaves nothing of ours behind.
+    let tasks = build_tasks(dirs, &socket)?;
     remove_socket(&socket)?;
     let previous = rustix::process::umask(Mode::from_raw_mode(0o177));
     let bound = UnixListener::bind(&socket);
@@ -223,7 +321,7 @@ pub fn run(dirs: &Dirs) -> Result<(), DaemonError> {
     for signal in [SIGTERM, SIGINT] {
         signal_hook::flag::register(signal, Arc::clone(&stop))?;
     }
-    let state = Arc::new(State::new(Vec::new(), &socket));
+    let state = Arc::new(State::new(tasks, &socket));
     let served = serve(&listener, &state, &stop);
     let removed = remove_socket(&socket);
     served?;
@@ -235,11 +333,43 @@ pub fn run(dirs: &Dirs) -> Result<(), DaemonError> {
 mod tests {
     use super::*;
     use crate::testdir::TestDir;
+    use lobstah_adapters::store::MemoryStore;
     use std::os::unix::fs::MetadataExt;
 
-    fn state_with(ids: &[&str]) -> State {
-        let tasks = ids.iter().map(|id| TaskRecord { id: (*id).to_owned(), title: format!("t-{id}") }).collect();
-        State::new(tasks, Path::new("/run/x.sock"))
+    fn state_with(titles: &[&str]) -> State {
+        let tasks = Tasks::new(
+            Box::new(MemoryStore::default()),
+            Box::new(NoTmux),
+            Box::new(SystemClock),
+            Box::new(UuidSource),
+            LaunchConfig {
+                claude_path: "claude".to_owned(),
+                settings_path: "/s.json".to_owned(),
+                socket: "/x".to_owned(),
+            },
+        );
+        let state = State::new(tasks, Path::new("/run/x.sock"));
+        for title in titles {
+            let r = ask(&state, "task.create", &json!({"origin": "desktop", "cwd": format!("/w/{title}")}));
+            assert!(r.error.is_none(), "{r:?}");
+        }
+        state
+    }
+
+    struct NoTmux;
+
+    impl lobstah_app::Tmux for NoTmux {
+        fn create_session(&self, _: &lobstah_app::SessionSpec) -> Result<(), AppError> {
+            Ok(())
+        }
+
+        fn has_session(&self, _: &str) -> Result<bool, AppError> {
+            Ok(false)
+        }
+
+        fn kill_session(&self, _: &str) -> Result<(), AppError> {
+            Ok(())
+        }
     }
 
     fn ask(state: &State, method: &str, params: &Value) -> Response {
@@ -308,27 +438,61 @@ mod tests {
     }
 
     #[test]
-    fn list_returns_the_stored_tasks() {
-        assert_eq!(ask(&state_with(&[]), "task.list", &json!({})).result, Some(json!([])));
-        let r = ask(&state_with(&["ab"]), "task.list", &json!({}));
-        assert_eq!(r.result, Some(json!([{"id": "ab", "title": "t-ab"}])));
+    fn create_list_get_and_rename_round_trip() {
+        let s = state_with(&["alpha", "beta"]);
+        let list = ask(&s, "task.list", &json!({})).result.unwrap();
+        let tasks = list["tasks"].as_array().unwrap();
+        assert_eq!(tasks.len(), 2);
+        assert_eq!(tasks[0]["lifecycle"], "OPEN");
+        assert_eq!(tasks[0]["title"], "alpha");
+        let short = tasks[0]["short_id"].as_str().unwrap();
+        let got = ask(&s, "task.get", &json!({"selector": short})).result.unwrap();
+        assert_eq!(got["task"]["id"], tasks[0]["id"]);
+        let renamed = ask(&s, "task.rename", &json!({"selector": "beta", "title": "gamma"})).result.unwrap();
+        assert_eq!(renamed["title"], "gamma");
+        assert_eq!(ask(&s, "task.list", &json!({})).result.unwrap()["tasks"][1]["title"], "gamma");
     }
 
     #[test]
-    fn rename_maps_app_errors_to_wire_codes() {
+    fn create_returns_the_ids_and_the_session_name() {
+        let r = ask(&state_with(&[]), "task.create", &json!({"origin": "x", "cwd": "/w/p", "initial_prompt": "hi"}));
+        let result = r.result.unwrap();
+        assert_eq!(result["task_id"].as_str().unwrap().len(), 36);
+        assert_eq!(result["runtime_id"].as_str().unwrap().len(), 36);
+        assert!(result["tmux_session"].as_str().unwrap().starts_with("lb-"));
+    }
+
+    #[test]
+    fn an_initial_prompt_field_is_accepted_and_ignored() {
+        let s = state_with(&[]);
+        let r = ask(&s, "task.create", &json!({"origin": "x", "cwd": "/w/p", "initial_prompt": "hi", "extra": 1}));
+        assert!(r.error.is_none());
+        let listed = ask(&s, "task.list", &json!({})).result.unwrap();
+        assert_eq!(listed["tasks"].as_array().unwrap().len(), 1);
+        assert!(listed["tasks"][0].get("initial_prompt").is_none());
+    }
+
+    #[test]
+    fn selector_and_bad_params_map_to_wire_codes() {
         let s = state_with(&["q1", "q2"]);
-        let rename = |sel: &str, title: &str| code(&ask(&s, "task.rename", &json!({"selector": sel, "title": title})));
-        assert_eq!(rename("zz", "x"), Some(ErrorCode::TaskNotFound));
-        assert_eq!(rename("q", "x"), Some(ErrorCode::AmbiguousTask));
-        assert_eq!(rename("q1", " "), Some(ErrorCode::InvalidRequest));
-        assert_eq!(rename("q1", "new"), None);
-        assert_eq!(ask(&s, "task.list", &json!({})).result.unwrap()[0]["title"], "new");
+        let get = |sel: &str| code(&ask(&s, "task.get", &json!({"selector": sel})));
+        assert_eq!(get("zz"), Some(ErrorCode::TaskNotFound));
+        assert_eq!(get("q"), Some(ErrorCode::AmbiguousTask));
+        assert_eq!(get("q1"), None);
+        assert_eq!(
+            code(&ask(&s, "task.rename", &json!({"selector": "q1", "title": " "}))),
+            Some(ErrorCode::InvalidRequest)
+        );
+        assert_eq!(code(&ask(&s, "task.rename", &json!({"selector": 4}))), Some(ErrorCode::InvalidRequest));
+        assert_eq!(code(&ask(&s, "task.create", &json!({}))), Some(ErrorCode::InvalidRequest));
     }
 
     #[test]
-    fn rename_with_bad_params_is_invalid_request() {
-        let r = ask(&state_with(&[]), "task.rename", &json!({"selector": 4}));
-        assert_eq!(code(&r), Some(ErrorCode::InvalidRequest));
+    fn settings_default_and_override() {
+        let none = Settings::resolve(|_| None);
+        assert_eq!((none.tmux_socket.as_str(), none.claude_path.as_str()), ("lobstah", "claude"));
+        let set = Settings::resolve(|n| (n != "LOBSTAH_CLAUDE_PATH").then(|| format!("v-{n}")));
+        assert_eq!((set.tmux_socket.as_str(), set.claude_path.as_str()), ("v-LOBSTAH_TMUX_SOCKET", "claude"));
     }
 
     #[test]
@@ -345,5 +509,6 @@ mod tests {
         assert_eq!(code_for(&AppError::Ambiguous), ErrorCode::AmbiguousTask);
         assert_eq!(code_for(&AppError::InvalidInput("x")), ErrorCode::InvalidRequest);
         assert_eq!(code_for(&AppError::Storage), ErrorCode::Internal);
+        assert_eq!(code_for(&AppError::Runtime), ErrorCode::Internal);
     }
 }

@@ -4,14 +4,15 @@
 
 Lobstah is a local daemon and CLI that runs many independent Claude Code tasks on one
 machine. A terminal and a Telegram topic are peer control surfaces for the same task.
-This repository is a from-scratch Rust rewrite. It is in early development. The daemon runs, answers `daemon.ping`, and the CLI has
-`daemon`, `version`, `list`, `rename` and `help`. Tasks are held in memory only. Design decisions are in `docs/DESIGN.md`.
+This repository is a from-scratch Rust rewrite. It is in early development. The daemon runs and answers `daemon.ping`, `task.create`, `task.list`, `task.get` and `task.rename`.
+Tasks live in SQLite, and each task runs Claude in a tmux session. The CLI has
+`daemon`, `version`, `list`, `rename` and `help`. Design decisions are in `docs/DESIGN.md`.
 
 ## Tech stack
 
 Rust 2024 edition. The toolchain is pinned to 1.100.0 in `rust-toolchain.toml`. Cargo workspace
-with five crates. No async runtime. `unsafe_code` is forbidden. Dependencies in use: `rustix`, `signal-hook`, `serde`, `serde_json`, `clap` (derive).
-Planned: `rusqlite` (bundled), `ureq` (rustls).
+with five crates. No async runtime. `unsafe_code` is forbidden. Dependencies in use: `rustix`, `signal-hook`, `serde`, `serde_json`, `clap` (derive),
+`rusqlite` (bundled, so a C compiler is required), `uuid` (v4). Planned: `ureq` (rustls).
 Add a crate only in the change that uses it. Cargo fails the build on an unused one.
 
 ## Build and test
@@ -34,9 +35,9 @@ Cargo rejects a use of a crate that is not a declared dependency, so the compile
 
 | Crate | Role | State |
 |---|---|---|
-| `lobstah-domain` | Task identity and state rules. No dependencies. `no_std`, so no IO. | `task` lifecycle exists |
-| `lobstah-app` | Use cases and the port traits that adapters implement. Depends on `lobstah-domain` only. | `Tasks` service, `TaskStore` port, `AppError` |
-| `lobstah-adapters` | SQLite store, tmux, Claude launcher, Telegram, service text. | `service` and in-memory `store` exist, rest empty |
+| `lobstah-domain` | Task identity and state rules. No dependencies. `no_std`, so no IO. | `task` lifecycle, `naming` (short id, slug, session name, selector match) |
+| `lobstah-app` | Use cases and the port traits that adapters implement. Depends on `lobstah-domain` only. | `Tasks` service, ports `TaskStore`, `Tmux`, `Clock`, `IdSource`, `AppError` |
+| `lobstah-adapters` | SQLite store, tmux, Claude launcher, Telegram, service text. | `sqlite` store, `tmux`, `ids`, `service`, in-memory `store` (tests). `claude` and `telegram` are empty |
 | `lobstah-acceptance` | Black-box suite. Runs any `lobstah` binary in a sandbox. Not part of the layers. See its README. | stage 1: daemon, CLI, socket. stage 2: task lifecycle, fake claude, private tmux |
 | `lobstah` | Binary and surfaces: `daemon`, `rpc`, `cli`, `hooks`, `runtime`, plus `output` and `paths`. | `daemon`, `rpc`, `cli`, `paths`, `output`, `timefmt` |
 
@@ -46,7 +47,7 @@ Surface roles:
 |---|---|
 | `daemon` | Single writer of state. Owns the socket and the lock. Maps app errors to wire codes in `code_for`. |
 | `rpc` | Local protocol: frames, error codes, request parsing, and the client `call`. |
-| `cli` | Argument parsing with `clap`. Holds no state. Commands: `daemon [--detached]`, `version`, `list [--json]`, `rename`, `help`. |
+| `cli` | Argument parsing with `clap`. Holds no state. Commands: `daemon [--detached]`, `version`, `list [--json] [--all]`, `rename`, `help`. |
 | `timefmt` | RFC 3339 UTC timestamps without a time crate. |
 | `hooks` | Claude hook events. |
 | `runtime` | The tmux-resident wrapper around `claude`. |
@@ -80,6 +81,7 @@ Add a row when you add a pattern that others should copy.
   write through `output`.
 - Lint rules are in `docs/rust-guidelines.md`. `make lint` enforces them.
 - Tests must not use the network, the real home directory, or a running tmux server.
+  Test the tmux adapter through its pure argument builders. Every tmux call passes `-L <socket>`.
 - Prose: plain English, short sentences, American spelling.
 - Details of each rule: `docs/rust-guidelines.md`.
 
@@ -96,4 +98,5 @@ Add a row when you add a pattern that others should copy.
 - Secrets such as a bot token live in their own `0600` file, never in the database or logs.
 - The daemon is started by systemd, launchd or a tmux session. It does not detach itself.
 - A CLI command never starts a daemon. With no daemon on the socket, it prints an error and exits 1.
+- The store refuses a database file it did not create. Its file is `state.db`, never the original program's `lobstah.db`.
 - Tests that need a directory use `crate::testdir`, which lives under `target/`, never `/tmp`.

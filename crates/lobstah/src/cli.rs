@@ -35,10 +35,13 @@ enum Command {
         /// Print JSON
         #[arg(long)]
         json: bool,
+        /// Include done and archived tasks
+        #[arg(long)]
+        all: bool,
     },
     /// Rename a task
     Rename {
-        /// Task id or unique id prefix
+        /// Task id, short id, slug or part of the title
         task: String,
         /// New title
         #[arg(required = true, num_args = 1..)]
@@ -97,16 +100,13 @@ fn execute(command: &Command, out: &mut impl Write) -> Result<ExitCode, Failure>
                 Ok(()) => Ok(ExitCode::SUCCESS),
             };
         }
-        Command::List { json } => {
-            let tasks = call("task.list", &json!({}))?;
-            print_tasks(out, &tasks, *json)?;
+        Command::List { json, all } => {
+            let result = call("task.list", &json!({"all": all}))?;
+            print_tasks(out, &result["tasks"], *json)?;
         }
         Command::Rename { task, title } => {
             let done = call("task.rename", &json!({"selector": task, "title": title.join(" ")}))?;
-            output::line(
-                out,
-                &format!("Renamed {} to: {}", done["id"].as_str().unwrap_or(""), done["title"].as_str().unwrap_or("")),
-            )?;
+            output::line(out, &format!("Renamed: {}", done["title"].as_str().unwrap_or("")))?;
         }
     }
     Ok(ExitCode::SUCCESS)
@@ -129,10 +129,8 @@ fn print_tasks(out: &mut impl Write, tasks: &Value, as_json: bool) -> Result<(),
         output::line(out, "No tasks. Run `lobstah` in a project directory to start one.")?;
     } else {
         for task in items {
-            output::line(
-                out,
-                &format!("{}  {}", task["id"].as_str().unwrap_or(""), task["title"].as_str().unwrap_or("")),
-            )?;
+            let field = |k: &str| task[k].as_str().unwrap_or("").to_owned();
+            output::line(out, &format!("{}  {}  {}", field("short_id"), field("lifecycle"), field("title")))?;
         }
     }
     Ok(())
@@ -212,7 +210,7 @@ mod tests {
         print_tasks(&mut &sink, &json!([]), true).unwrap();
         assert_eq!(sink.text(), "[]\n");
         let sink = Sink::default();
-        print_tasks(&mut &sink, &json!([{"id": "ab", "title": "t"}]), false).unwrap();
-        assert_eq!(sink.text(), "ab  t\n");
+        print_tasks(&mut &sink, &json!([{"short_id": "ab12cd", "lifecycle": "OPEN", "title": "t"}]), false).unwrap();
+        assert_eq!(sink.text(), "ab12cd  OPEN  t\n");
     }
 }
