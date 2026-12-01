@@ -6,7 +6,5 @@ pub mod store;
 pub mod telegram;
 pub mod tmux;
 
-// No port exists yet. This keeps the dependency direction declared and checked.
-// Both lines are placeholders until this crate uses its dependencies, because the workspace denies unused dependencies.
-use lobstah_app as _;
+// Placeholder until this crate uses the dependency. The workspace denies unused dependencies.
 use lobstah_domain as _;

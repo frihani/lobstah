@@ -3,7 +3,8 @@
 A local task and session manager for Claude Code.
 
 > **Status: early development. Not usable yet.**
-> This repository holds the scaffold of a rewrite in Rust. Only `--help` and `--version` work.
+> This repository holds an early slice of a rewrite in Rust. It is not published.
+> The daemon runs and answers `list` and `rename`. Tasks live in memory only, and nothing can create one yet.
 
 ## Planned features
 
@@ -36,9 +37,14 @@ make install   # cargo install --locked --path crates/lobstah
 ## Usage
 
 ```sh
-lobstah --version
-lobstah --help
+lobstah daemon                   # run the daemon in the foreground
+lobstah version
+lobstah list [--json]
+lobstah rename <task> <title>
+lobstah help
 ```
+
+The daemon does not detach yet. Start it from a service manager or tmux.
 
 ## Configuration
 

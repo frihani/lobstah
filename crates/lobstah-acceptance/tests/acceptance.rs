@@ -140,6 +140,8 @@ fn m_wrong_protocol_version() {
         let raw = br#"{"v":2,"id":"1","method":"daemon.ping","params":{}}
 "#;
         assert_eq!(err_code(&sb, raw), "PROTOCOL_VERSION");
+        let reply: Value = serde_json::from_slice(&sb.rpc_raw(raw).unwrap()).unwrap();
+        assert_eq!(reply["id"].as_str(), Some(""), "{reply}");
     });
 }
 

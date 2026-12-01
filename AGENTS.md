@@ -4,14 +4,14 @@
 
 Lobstah is a local daemon and CLI that runs many independent Claude Code tasks on one
 machine. A terminal and a Telegram topic are peer control surfaces for the same task.
-This repository is a from-scratch Rust rewrite. It is in early development: only
-`lobstah --help` and `lobstah --version` work. Design decisions are in `docs/DESIGN.md`.
+This repository is a from-scratch Rust rewrite. It is in early development. The daemon runs, answers `daemon.ping`, and the CLI has
+`daemon`, `version`, `list`, `rename` and `help`. Tasks are held in memory only. Design decisions are in `docs/DESIGN.md`.
 
 ## Tech stack
 
 Rust 2024 edition. The toolchain is pinned to 1.100.0 in `rust-toolchain.toml`. Cargo workspace
-with five crates. No async runtime. `unsafe_code` is forbidden. The only dependency is `serde_json`, used by the acceptance suite.
-Planned: `rustix`, `signal-hook`, `serde`, `serde_json`, `rusqlite` (bundled), `ureq` (rustls).
+with five crates. No async runtime. `unsafe_code` is forbidden. Dependencies in use: `rustix`, `signal-hook`, `serde`, `serde_json`, `clap` (derive).
+Planned: `rusqlite` (bundled), `ureq` (rustls).
 Add a crate only in the change that uses it. Cargo fails the build on an unused one.
 
 ## Build and test
@@ -34,18 +34,19 @@ Cargo rejects a use of a crate that is not a declared dependency, so the compile
 | Crate | Role | State |
 |---|---|---|
 | `lobstah-domain` | Task identity and state rules. No dependencies. `no_std`, so no IO. | `task` lifecycle exists |
-| `lobstah-app` | Use cases and the port traits that adapters implement. Depends on `lobstah-domain` only. | empty |
-| `lobstah-adapters` | SQLite store, tmux, Claude launcher, Telegram, service text. | `service` exists, rest empty |
+| `lobstah-app` | Use cases and the port traits that adapters implement. Depends on `lobstah-domain` only. | `Tasks` service, `TaskStore` port, `AppError` |
+| `lobstah-adapters` | SQLite store, tmux, Claude launcher, Telegram, service text. | `service` and in-memory `store` exist, rest empty |
 | `lobstah-acceptance` | Black-box suite. Runs any `lobstah` binary in a sandbox. Not part of the layers. See its README. | stage 1: daemon, CLI, socket |
-| `lobstah` | Binary and surfaces: `daemon`, `rpc`, `cli`, `hooks`, `runtime`, plus `output` and `paths`. | `--help`, `--version`, `paths`, `output` |
+| `lobstah` | Binary and surfaces: `daemon`, `rpc`, `cli`, `hooks`, `runtime`, plus `output` and `paths`. | `daemon`, `rpc`, `cli`, `paths`, `output`, `timefmt` |
 
 Surface roles:
 
 | Module | Role |
 |---|---|
-| `daemon` | Single writer of state. Owns the socket. |
-| `rpc` | Local protocol between `cli` and `daemon`. |
-| `cli` | Argument parsing. Holds no state. |
+| `daemon` | Single writer of state. Owns the socket and the lock. Maps app errors to wire codes in `code_for`. |
+| `rpc` | Local protocol: frames, error codes, request parsing, and the client `call`. |
+| `cli` | Argument parsing with `clap`. Holds no state. Commands: `daemon [--detached]`, `version`, `list [--json]`, `rename`, `help`. |
+| `timefmt` | RFC 3339 UTC timestamps without a time crate. |
 | `hooks` | Claude hook events. |
 | `runtime` | The tmux-resident wrapper around `claude`. |
 | `paths` | Config and state directories, socket path length check. |
@@ -64,6 +65,7 @@ Surface roles:
 | Output through a handle | `crates/lobstah/src/output.rs`, `line` | Take `&mut impl Write`. Never print. |
 | In-memory write target for tests | `crates/lobstah/src/output.rs`, `sink::Sink` | Implements `Write` for `&Sink`, so tests need no `mut`. |
 | Pure text generation | `crates/lobstah-adapters/src/service.rs` | Build text from a spec struct. Tests assert on the text. |
+| Port trait with an in-memory adapter | `crates/lobstah-app/src/lib.rs`, `TaskStore`; `crates/lobstah-adapters/src/store.rs`, `MemoryStore` | Use cases take the trait. The adapter is real and tested. |
 | OS limit as a constant | `crates/lobstah/src/paths.rs`, `MAX_SOCKET_PATH` | One `cfg` per OS. The limit is tested at the edge and one byte over. |
 
 Add a row when you add a pattern that others should copy.
@@ -92,3 +94,5 @@ Add a row when you add a pattern that others should copy.
 - A Unix socket path is limited to 103 bytes on macOS and 107 on Linux. Keep state paths short.
 - Secrets such as a bot token live in their own `0600` file, never in the database or logs.
 - The daemon is started by systemd, launchd or a tmux session. It does not detach itself.
+- A CLI command never starts a daemon. With no daemon on the socket, it prints an error and exits 1.
+- Tests that need a directory use `crate::testdir`, which lives under `target/`, never `/tmp`.

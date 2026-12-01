@@ -11,6 +11,11 @@ publish.workspace = true
 lobstah-domain.workspace = true
 lobstah-app.workspace = true
 lobstah-adapters.workspace = true
+rustix.workspace = true
+signal-hook.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+clap.workspace = true
 
 [lints]
 workspace = true

@@ -11,6 +11,15 @@ pub fn line(out: &mut impl Write, text: &str) -> io::Result<()> {
     writeln!(out, "{text}")
 }
 
+/// Writes `text` to `out` as given, with no added newline.
+///
+/// # Errors
+///
+/// Fails when the handle cannot be written, such as a closed pipe.
+pub fn text(out: &mut impl Write, text: &str) -> io::Result<()> {
+    out.write_all(text.as_bytes())
+}
+
 /// A write target for tests that needs no `mut` binding.
 #[cfg(test)]
 pub(crate) mod sink {
@@ -48,5 +57,12 @@ mod tests {
         let sink = Sink::default();
         line(&mut &sink, "hello").unwrap();
         assert_eq!(sink.text(), "hello\n");
+    }
+
+    #[test]
+    fn text_adds_no_newline() {
+        let sink = Sink::default();
+        text(&mut &sink, "a").unwrap();
+        assert_eq!(sink.text(), "a");
     }
 }

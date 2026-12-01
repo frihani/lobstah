@@ -1,42 +1,141 @@
-//! Command line surface. Holds no state. Only `--help` and `--version` exist so far.
+//! Command line surface. Holds no state. Talks to the daemon for task commands.
 
+use std::error::Error;
 use std::io::Write;
 use std::process::ExitCode;
 
+use clap::error::ErrorKind;
+use clap::{CommandFactory, Parser, Subcommand};
+use serde_json::{Value, json};
+
+use crate::daemon::{self, DaemonError};
 use crate::output;
+use crate::paths::Dirs;
+use crate::rpc;
 
-const USAGE: &str = "\
-lobstah: local task and session manager for Claude Code
+#[derive(Parser)]
+#[command(name = "lobstah", version, about = "Local task and session manager for Claude Code")]
+struct Cli {
+    #[command(subcommand)]
+    command: Option<Command>,
+}
 
-Early development. No task commands exist yet.
+#[derive(Subcommand)]
+enum Command {
+    /// Run the daemon in the foreground
+    Daemon {
+        /// Exit 0 when a daemon already runs; else run in the foreground. Does not detach yet: start the daemon from a service manager or tmux
+        #[arg(long)]
+        detached: bool,
+    },
+    /// Print the version
+    Version,
+    /// List tasks
+    List {
+        /// Print JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// Rename a task
+    Rename {
+        /// Task id or unique id prefix
+        task: String,
+        /// New title
+        #[arg(required = true, num_args = 1..)]
+        title: Vec<String>,
+    },
+}
 
-Usage:
-  lobstah [OPTIONS]
-
-Options:
-  -h, --help       Print this help
-  -V, --version    Print the version";
+type Failure = Box<dyn Error>;
 
 /// Runs the CLI with `args` (without the program name) and returns the exit code.
 ///
 /// Normal output goes to `out`. Errors go to `err`.
+/// An unknown command exits 2. Any other failure prints `lobstah: <message>` and exits 1.
 pub fn run(args: &[String], out: &mut impl Write, err: &mut impl Write) -> ExitCode {
-    let (code, sent) = match args.first().map(String::as_str) {
-        Some("-V" | "--version") => (ExitCode::SUCCESS, output::line(out, &version_line())),
-        Some("-h" | "--help") => (ExitCode::SUCCESS, output::line(out, USAGE)),
-        Some(other) => (ExitCode::from(2), usage_error(err, &format!("unknown argument: {other}"))),
-        None => (ExitCode::from(2), usage_error(err, "no command given")),
+    let argv = std::iter::once("lobstah".to_owned()).chain(args.iter().cloned());
+    let cli = match Cli::try_parse_from(argv) {
+        Ok(cli) => cli,
+        Err(e) => return report_parse_error(&e, out, err),
+    };
+    let result = match &cli.command {
+        None => {
+            output::text(out, &Cli::command().render_help().to_string()).map(|()| ExitCode::SUCCESS).map_err(Into::into)
+        }
+        Some(command) => execute(command, out),
+    };
+    match result {
+        Ok(code) => code,
+        Err(e) => {
+            let _ = output::line(err, &format!("lobstah: {e}"));
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn report_parse_error(e: &clap::Error, out: &mut impl Write, err: &mut impl Write) -> ExitCode {
+    let rendered = e.render().to_string();
+    let (code, sent) = match e.kind() {
+        ErrorKind::DisplayHelp | ErrorKind::DisplayVersion => (ExitCode::SUCCESS, output::text(out, &rendered)),
+        kind => {
+            let first = rendered.lines().next().unwrap_or_default();
+            let message = first.strip_prefix("error: ").unwrap_or(first);
+            let code = if matches!(kind, ErrorKind::InvalidSubcommand | ErrorKind::UnknownArgument) { 2 } else { 1 };
+            (ExitCode::from(code), output::line(err, &format!("lobstah: {message}")))
+        }
     };
     if sent.is_err() { ExitCode::FAILURE } else { code }
 }
 
-fn version_line() -> String {
-    format!("lobstah {}", env!("CARGO_PKG_VERSION"))
+fn execute(command: &Command, out: &mut impl Write) -> Result<ExitCode, Failure> {
+    match command {
+        Command::Version => output::line(out, &format!("lobstah {}", env!("CARGO_PKG_VERSION")))?,
+        Command::Daemon { detached } => {
+            return match daemon::run(&resolve_dirs()?) {
+                Err(DaemonError::AlreadyRunning) if *detached => Ok(ExitCode::SUCCESS),
+                Err(e) => Err(e.into()),
+                Ok(()) => Ok(ExitCode::SUCCESS),
+            };
+        }
+        Command::List { json } => {
+            let tasks = call("task.list", &json!({}))?;
+            print_tasks(out, &tasks, *json)?;
+        }
+        Command::Rename { task, title } => {
+            let done = call("task.rename", &json!({"selector": task, "title": title.join(" ")}))?;
+            output::line(
+                out,
+                &format!("Renamed {} to: {}", done["id"].as_str().unwrap_or(""), done["title"].as_str().unwrap_or("")),
+            )?;
+        }
+    }
+    Ok(ExitCode::SUCCESS)
 }
 
-fn usage_error(err: &mut impl Write, message: &str) -> std::io::Result<()> {
-    output::line(err, &format!("lobstah: {message}"))?;
-    output::line(err, USAGE)
+fn resolve_dirs() -> Result<Dirs, Failure> {
+    Ok(Dirs::resolve(|name| std::env::var_os(name), |path| path.is_dir())?)
+}
+
+fn call(method: &str, params: &Value) -> Result<Value, Failure> {
+    let socket = resolve_dirs()?.socket()?;
+    Ok(rpc::call(&socket, method, params)?)
+}
+
+fn print_tasks(out: &mut impl Write, tasks: &Value, as_json: bool) -> Result<(), Failure> {
+    let items = tasks.as_array().map_or(&[][..], Vec::as_slice);
+    if as_json {
+        output::line(out, &tasks.to_string())?;
+    } else if items.is_empty() {
+        output::line(out, "No tasks. Run `lobstah` in a project directory to start one.")?;
+    } else {
+        for task in items {
+            output::line(
+                out,
+                &format!("{}  {}", task["id"].as_str().unwrap_or(""), task["title"].as_str().unwrap_or("")),
+            )?;
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -52,37 +151,68 @@ mod tests {
     }
 
     #[test]
-    fn version_flag_prints_version() {
-        for flag in ["--version", "-V"] {
-            let (code, out, err) = run_with(&[flag]);
-            assert_eq!(code, ExitCode::SUCCESS);
-            assert_eq!(out, format!("lobstah {}\n", env!("CARGO_PKG_VERSION")));
+    fn version_flag_and_command_print_the_version() {
+        let expected = format!("lobstah {}\n", env!("CARGO_PKG_VERSION"));
+        for args in [&["--version"][..], &["-V"], &["version"]] {
+            let (code, out, err) = run_with(args);
+            assert_eq!(code, ExitCode::SUCCESS, "{args:?}");
+            assert_eq!(out, expected, "{args:?}");
             assert!(err.is_empty());
         }
     }
 
     #[test]
-    fn help_flag_prints_usage() {
-        for flag in ["--help", "-h"] {
-            let (code, out, _) = run_with(&[flag]);
-            assert_eq!(code, ExitCode::SUCCESS);
-            assert!(out.contains("Usage:"));
-        }
+    fn no_arguments_print_help_and_exit_0() {
+        let (code, out, err) = run_with(&[]);
+        assert_eq!(code, ExitCode::SUCCESS);
+        assert!(out.contains("Usage:") && out.contains("rename"), "{out}");
+        assert!(err.is_empty());
     }
 
     #[test]
-    fn unknown_argument_fails_with_usage_on_stderr() {
-        let (code, out, err) = run_with(&["bogus"]);
+    fn help_for_a_known_command_exits_0() {
+        let (code, out, _) = run_with(&["help", "list"]);
+        assert_eq!(code, ExitCode::SUCCESS);
+        assert!(out.contains("--json"), "{out}");
+    }
+
+    #[test]
+    fn unknown_command_exits_2() {
+        let (code, out, err) = run_with(&["frobnicate"]);
         assert_eq!(code, ExitCode::from(2));
         assert!(out.is_empty());
-        assert!(err.contains("unknown argument: bogus"));
-        assert!(err.contains("Usage:"));
+        assert!(err.starts_with("lobstah: "), "{err}");
     }
 
     #[test]
-    fn no_argument_fails() {
-        let (code, _, err) = run_with(&[]);
-        assert_eq!(code, ExitCode::from(2));
-        assert!(err.contains("no command given"));
+    fn help_for_an_unknown_command_exits_2() {
+        assert_eq!(run_with(&["help", "frobnicate"]).0, ExitCode::from(2));
+    }
+
+    #[test]
+    fn a_missing_argument_exits_1_with_a_prefixed_message() {
+        let (code, out, err) = run_with(&["rename"]);
+        assert_eq!(code, ExitCode::FAILURE);
+        assert!(out.is_empty());
+        assert!(err.starts_with("lobstah: "), "{err}");
+        assert_eq!(run_with(&["rename", "abc"]).0, ExitCode::FAILURE);
+    }
+
+    #[test]
+    fn an_unknown_flag_on_a_known_command_exits_2() {
+        assert_eq!(run_with(&["list", "--bogus"]).0, ExitCode::from(2));
+    }
+
+    #[test]
+    fn task_list_prints_the_empty_message_and_json() {
+        let sink = Sink::default();
+        print_tasks(&mut &sink, &json!([]), false).unwrap();
+        assert_eq!(sink.text(), "No tasks. Run `lobstah` in a project directory to start one.\n");
+        let sink = Sink::default();
+        print_tasks(&mut &sink, &json!([]), true).unwrap();
+        assert_eq!(sink.text(), "[]\n");
+        let sink = Sink::default();
+        print_tasks(&mut &sink, &json!([{"id": "ab", "title": "t"}]), false).unwrap();
+        assert_eq!(sink.text(), "ab  t\n");
     }
 }
