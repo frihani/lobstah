@@ -31,8 +31,28 @@ if [ "$app_deps" != "lobstah-domain" ]; then
   fail=1
 fi
 
-if ! grep -q '^#!\[no_std\]$' "$domain/src/lib.rs"; then
-  echo "$domain/src/lib.rs must contain the line #![no_std]." >&2
+# The first line that is not blank and not a // or //! comment must be the attribute.
+first_code=$(awk '
+  { l = $0; sub(/^[ \t]+/, "", l) }
+  l == "" || l ~ /^\/\// { next }
+  { print; exit }
+' "$domain/src/lib.rs")
+if [ "$first_code" != '#![no_std]' ]; then
+  echo "$domain/src/lib.rs must open with #![no_std] as its first line after blanks and // or //! comments; a /* block comment before it fails." >&2
+  fail=1
+fi
+
+# A line with extern crate std must follow a #[cfg(test)] line.
+std_hits=$(find "$domain/src" -name '*.rs' | sort | while IFS= read -r f; do
+  awk '
+    /extern crate std/ && prev != "#[cfg(test)]" { print FILENAME ":" FNR }
+    { prev = $0; gsub(/^[ \t]+|[ \t]+$/, "", prev) }
+  ' "$f"
+done)
+if [ -n "$std_hits" ]; then
+  echo "$std_hits" | while IFS= read -r h; do
+    echo "$h: extern crate std brings the standard library back; only #[cfg(test)] may precede it." >&2
+  done
   fail=1
 fi
 

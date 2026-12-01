@@ -5,6 +5,7 @@
 
 #![no_std]
 
+// The crate uses `alloc` for strings and collections when it needs them.
 extern crate alloc;
 
 #[cfg(test)]
