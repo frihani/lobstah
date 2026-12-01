@@ -1,0 +1,33 @@
+.PHONY: fmt fmt-check lint test layers no-mut check vuln ci build install
+
+fmt:
+	cargo fmt --all
+
+fmt-check:
+	cargo fmt --all -- --check
+
+lint:
+	cargo clippy --locked --workspace --all-targets -- -D warnings
+
+test:
+	cargo test --locked --workspace
+
+layers:
+	./scripts/domain-rules.sh
+
+no-mut:
+	./scripts/no-mut.sh
+
+check: fmt-check lint test layers no-mut
+
+vuln:
+	@if command -v cargo-deny >/dev/null 2>&1; then cargo deny check; \
+	else echo "vuln skipped: cargo-deny not installed (cargo install --locked cargo-deny)"; fi
+
+ci: check vuln
+
+build:
+	cargo build --release --locked --workspace
+
+install:
+	cargo install --locked --path crates/lobstah

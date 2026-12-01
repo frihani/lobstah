@@ -1,0 +1,64 @@
+# lobstah
+
+A local task and session manager for Claude Code.
+
+> **Status: early development. Not usable yet.**
+> This repository holds the scaffold of a rewrite in Rust. Only `--help` and `--version` work.
+
+## Planned features
+
+None of these exist yet.
+
+- Run many independent Claude Code tasks on one machine, each in its own tmux session.
+- Keep the real interactive `claude` as the session, not a wrapper around the API.
+- Resume work after a closed terminal, a daemon restart or a reboot.
+- Follow what Claude does through its hook events, not by reading the terminal.
+- Control the same task from a terminal and from Telegram topics.
+- Run as a systemd user service on Linux or a launchd agent on macOS.
+
+## Installation
+
+### From crates.io
+
+Not yet published.
+
+### From source
+
+The repository pins Rust 1.100.0 in `rust-toolchain.toml`. With `rustup`, the first `cargo`
+command in the directory installs it. A C compiler will be needed once the SQLite dependency is added.
+
+```sh
+git clone <repository-url>
+cd lobstah
+make install   # cargo install --locked --path crates/lobstah
+```
+
+## Usage
+
+```sh
+lobstah --version
+lobstah --help
+```
+
+## Configuration
+
+No configuration file is read yet. The planned locations are below. When both `~/.lobstah` and the legacy `~/.config/lobstah` exist, `~/.lobstah` wins.
+
+| What | Default | Override |
+|---|---|---|
+| Config directory | `~/.lobstah`, or an existing `$XDG_CONFIG_HOME/lobstah` (default `~/.config/lobstah`) | `LOBSTAH_CONFIG_DIR` |
+| State directory | `~/.local/state/lobstah` | `LOBSTAH_STATE_DIR`, `XDG_STATE_HOME` |
+
+## Development
+
+```sh
+make check
+```
+
+This runs format, clippy, tests and two repo checks. Read [AGENTS.md](AGENTS.md) for the
+crate map and conventions, and [docs/DESIGN.md](docs/DESIGN.md) for the design decisions.
+
+## License
+
+Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or
+[MIT license](LICENSE-MIT) at your option.

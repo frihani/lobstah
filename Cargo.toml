@@ -1,0 +1,50 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[workspace.dependencies]
+lobstah-domain = { path = "crates/lobstah-domain", version = "0.1.0" }
+lobstah-app = { path = "crates/lobstah-app", version = "0.1.0" }
+lobstah-adapters = { path = "crates/lobstah-adapters", version = "0.1.0" }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.cargo]
+unused_dependencies = "deny"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"
+print_stdout = "deny"
+print_stderr = "deny"
+mem_forget = "deny"
+clone_on_ref_ptr = "deny"
+redundant_clone = "deny"
+str_to_string = "deny"
+string_add = "deny"
+format_push_string = "deny"
+needless_pass_by_value = "deny"
+cast_possible_truncation = "deny"
+cast_sign_loss = "deny"
+cast_precision_loss = "deny"
+fn_params_excessive_bools = "deny"
+allow_attributes = "deny"
+allow_attributes_without_reason = "deny"
+
+[profile.release]
+overflow-checks = true
+codegen-units = 1
+lto = "thin"
+strip = true

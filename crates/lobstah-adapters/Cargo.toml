@@ -1,0 +1,15 @@
+[package]
+name = "lobstah-adapters"
+description = "SQLite, tmux, Claude, Telegram and service adapters for lobstah"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+lobstah-domain.workspace = true
+lobstah-app.workspace = true
+
+[lints]
+workspace = true
