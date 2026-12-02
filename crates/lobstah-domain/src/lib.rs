@@ -11,6 +11,7 @@ extern crate alloc;
 #[cfg(test)]
 extern crate std;
 
+pub mod ids;
 pub mod naming;
 pub mod state;
 pub mod task;

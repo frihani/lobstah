@@ -14,6 +14,7 @@ use lobstah_adapters::ids::UuidSource;
 use lobstah_adapters::sqlite::SqliteStore;
 use lobstah_adapters::tmux::TmuxClient;
 use lobstah_app::{AppError, Clock, Deleted, Force, HookEvent, LaunchConfig, NewTask, TaskRecord, Tasks};
+use lobstah_domain::ids::{ClaudeSessionId, RuntimeId, TaskId};
 use lobstah_domain::state::{States, needs_force};
 use rustix::fs::{FlockOperation, Mode, flock};
 use rustix::io::Errno;
@@ -150,8 +151,8 @@ pub fn code_for(error: &AppError) -> ErrorCode {
 
 fn task_json(task: &TaskRecord) -> Value {
     json!({
-        "id": task.id,
-        "short_id": task.short_id,
+        "id": task.id.as_str(),
+        "short_id": task.short_id.as_str(),
         "title": task.title,
         "slug": task.slug,
         "origin": task.origin,
@@ -159,8 +160,8 @@ fn task_json(task: &TaskRecord) -> Value {
         "runtime": task.runtime.as_str(),
         "turn": task.turn.as_str(),
         "root_cwd": task.cwd,
-        "claude_session_id": task.claude_session_id,
-        "tmux_session": task.tmux_session,
+        "claude_session_id": task.claude_session_id.as_str(),
+        "tmux_session": task.tmux_session.as_str(),
         "created_at": task.created_at,
         "updated_at": task.updated_at,
     })
@@ -211,7 +212,9 @@ fn hook_event_of(event: &Value) -> Result<HookEvent, AppError> {
     let name = event.get("hook_event_name").and_then(Value::as_str);
     let session = event.get("session_id").and_then(Value::as_str).unwrap_or_default();
     match name {
-        Some(name) if !name.is_empty() => Ok(HookEvent { name: name.to_owned(), session_id: session.to_owned() }),
+        Some(name) if !name.is_empty() => {
+            Ok(HookEvent { name: name.to_owned(), session_id: ClaudeSessionId::parse(session).ok() })
+        }
         _ => Err(AppError::InvalidInput("the event has no hook_event_name")),
     }
 }
@@ -251,7 +254,9 @@ fn dispatch(state: &State, request: &Request) -> Response {
         "task.create" => with(id, params, |p: CreateParams| {
             let input = NewTask { origin: p.origin, cwd: p.cwd, launch_args: p.launch_args };
             let made = tasks.create_task(&input)?;
-            Ok(json!({"task_id": made.task_id, "runtime_id": made.runtime_id, "tmux_session": made.tmux_session}))
+            Ok(
+                json!({"task_id": made.task_id.as_str(), "runtime_id": made.runtime_id.as_str(), "tmux_session": made.tmux_session.as_str()}),
+            )
         }),
         "task.list" => with(id, params, |p: ListParams| {
             let list = tasks.list_tasks(p.all)?;
@@ -262,34 +267,39 @@ fn dispatch(state: &State, request: &Request) -> Response {
         "task.complete" => with(id, params, |p: ForceParams| {
             let m = tasks.complete_task(&p.selector, force_of(p.force))?;
             Ok(
-                json!({"task_id": m.task.id, "short_id": m.task.short_id, "title": m.task.title, "already_done": !m.changed}),
+                json!({"task_id": m.task.id.as_str(), "short_id": m.task.short_id.as_str(), "title": m.task.title, "already_done": !m.changed}),
             )
         }),
         "task.archive" => with(id, params, |p: ForceParams| {
             let m = tasks.archive_task(&p.selector, force_of(p.force))?;
             let (task_id, short_id, title) = (m.task.id, m.task.short_id, m.task.title);
-            Ok(json!({"task_id": task_id, "short_id": short_id, "title": title, "already_archived": !m.changed}))
+            Ok(
+                json!({"task_id": task_id.as_str(), "short_id": short_id.as_str(), "title": title, "already_archived": !m.changed}),
+            )
         }),
         "task.reopen" => with(id, params, |p: GetParams| {
             let m = tasks.reopen_task(&p.selector)?;
             let (task_id, short_id, title) = (m.task.id, m.task.short_id, m.task.title);
-            Ok(json!({"task_id": task_id, "short_id": short_id, "title": title, "already_open": !m.changed}))
+            Ok(
+                json!({"task_id": task_id.as_str(), "short_id": short_id.as_str(), "title": title, "already_open": !m.changed}),
+            )
         }),
         "task.delete" => with(id, params, |p: DeleteParams| {
             Ok(match tasks.delete_task(&p.selector, p.confirm, force_of(p.force))? {
                 Deleted::Preview(t) => {
                     if needs_force(States { runtime: t.runtime, turn: t.turn }) {
                         let (id, title, at) = (t.id, t.title, t.created_at);
-                        json!({"task_id": id, "title": title, "needs_confirmation": true, "created_at": at, "working": true})
+                        json!({"task_id": id.as_str(), "title": title, "needs_confirmation": true, "created_at": at, "working": true})
                     } else {
-                        json!({"task_id": t.id, "title": t.title, "needs_confirmation": true, "created_at": t.created_at})
+                        json!({"task_id": t.id.as_str(), "title": t.title, "needs_confirmation": true, "created_at": t.created_at})
                     }
                 }
-                Deleted::Removed(t) => json!({"task_id": t.id, "title": t.title}),
+                Deleted::Removed(t) => json!({"task_id": t.id.as_str(), "title": t.title}),
             })
         }),
         "hook.event" => with(id, params, |p: HookParams| {
-            tasks.hook_event(&p.task_id, &p.runtime_id, &hook_event_of(&p.event)?)?;
+            let (task_id, runtime_id) = (TaskId::parse(&p.task_id).ok(), RuntimeId::parse(&p.runtime_id).ok());
+            tasks.hook_event(task_id.as_ref(), runtime_id.as_ref(), &hook_event_of(&p.event)?)?;
             Ok(json!({"output": {}}))
         }),
         other => Response::fail(id, ErrorCode::UnknownMethod, &format!("unknown method: {other}")),
@@ -438,11 +448,11 @@ mod tests {
             Ok(())
         }
 
-        fn has_session(&self, _: &str) -> Result<bool, AppError> {
+        fn has_session(&self, _: &lobstah_domain::ids::SessionName) -> Result<bool, AppError> {
             Ok(false)
         }
 
-        fn kill_session(&self, _: &str) -> Result<(), AppError> {
+        fn kill_session(&self, _: &lobstah_domain::ids::SessionName) -> Result<(), AppError> {
             Ok(())
         }
     }

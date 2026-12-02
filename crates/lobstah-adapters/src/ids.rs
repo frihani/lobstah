@@ -1,14 +1,16 @@
 //! Random ids.
 
 use lobstah_app::IdSource;
+#[cfg(test)]
+use lobstah_domain::ids::TaskId;
 
 /// Makes UUID v4 values from the operating system's random source.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct UuidSource;
 
 impl IdSource for UuidSource {
-    fn uuid(&self) -> String {
-        uuid::Uuid::new_v4().to_string()
+    fn uuid_bytes(&self) -> [u8; 16] {
+        uuid::Uuid::new_v4().into_bytes()
     }
 }
 
@@ -18,7 +20,10 @@ mod tests {
 
     #[test]
     fn ids_are_36_characters_v4_and_different() {
-        let (a, b) = (UuidSource.uuid(), UuidSource.uuid());
+        let (a, b) = (
+            TaskId::from_bytes(UuidSource.uuid_bytes()).to_string(),
+            TaskId::from_bytes(UuidSource.uuid_bytes()).to_string(),
+        );
         assert_eq!(a.len(), 36);
         assert_eq!(a.as_bytes()[14], b'4');
         assert_ne!(a, b);

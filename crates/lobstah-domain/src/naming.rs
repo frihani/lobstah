@@ -4,12 +4,14 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
+use crate::ids::{IdError, SessionName, ShortId, TaskId};
+
 /// Longest slug in characters.
 pub const SLUG_MAX: usize = 48;
 
 /// The first six characters of the id with dashes removed.
-pub fn short_id(id: &str) -> String {
-    id.chars().filter(|c| *c != '-').take(6).collect()
+pub fn short_id(id: &TaskId) -> ShortId {
+    id.short_id()
 }
 
 /// The title used when nothing else is left (spec section 20, step 7).
@@ -66,8 +68,12 @@ pub fn unique_slug(slug: &str, short: &str, taken: &[&str]) -> String {
 }
 
 /// The tmux session name for a task.
-pub fn session_name(short: &str, slug: &str) -> String {
-    format!("lb-{short}-{slug}")
+///
+/// # Errors
+///
+/// Fails with [`IdError::SessionName`] when `slug` has a character that a session name cannot have.
+pub fn session_name(short: &ShortId, slug: &str) -> Result<SessionName, IdError> {
+    SessionName::parse(&format!("lb-{short}-{slug}"))
 }
 
 /// The fields of a task that a selector can match.
@@ -129,8 +135,8 @@ mod tests {
 
     #[test]
     fn short_id_is_six_characters_without_dashes() {
-        assert_eq!(short_id(ID), "0a1b2c");
-        assert_eq!(short_id("ab-cd"), "abcd");
+        let id = TaskId::parse(ID).unwrap();
+        assert_eq!(short_id(&id).as_str(), "0a1b2c");
     }
 
     #[test]
@@ -197,7 +203,9 @@ mod tests {
 
     #[test]
     fn session_name_has_the_lb_prefix() {
-        assert_eq!(session_name("abcdef", "my-task"), "lb-abcdef-my-task");
+        let short = ShortId::parse("abcdef").unwrap();
+        assert_eq!(session_name(&short, "my-task").unwrap().as_str(), "lb-abcdef-my-task");
+        assert_eq!(session_name(&short, "a#b"), Err(IdError::SessionName));
     }
 
     #[test]

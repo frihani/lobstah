@@ -10,6 +10,7 @@ pub mod output;
 pub mod paths;
 pub mod rpc;
 pub mod runtime;
+pub mod secret;
 pub mod timefmt;
 
 // Placeholder until this crate uses the dependency. The workspace denies unused dependencies.

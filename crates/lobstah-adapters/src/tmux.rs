@@ -5,6 +5,7 @@
 use std::process::{Command, Stdio};
 
 use lobstah_app::{AppError, SessionSpec, Tmux};
+use lobstah_domain::ids::SessionName;
 
 /// Runs tmux on one named server socket.
 #[derive(Clone, Debug)]
@@ -39,15 +40,6 @@ fn check_cwd(cwd: &str) -> Result<(), AppError> {
     if cwd.contains('#') { Err(AppError::InvalidInput("`#` is not supported in the directory path")) } else { Ok(()) }
 }
 
-/// A session name is ASCII letters, digits and `-`. This keeps out `#`, `.` and `:`.
-fn check_name(name: &str) -> Result<(), AppError> {
-    if !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
-        Ok(())
-    } else {
-        Err(AppError::InvalidInput("the session name has a character tmux treats as special"))
-    }
-}
-
 /// An `-e` entry. The name is `[A-Za-z0-9_]`. The value has no `#`, so format expansion cannot change it.
 fn env_arg(key: &str, value: &str) -> Result<[String; 2], AppError> {
     if key.is_empty() || !key.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') || value.contains('#') {
@@ -60,13 +52,11 @@ fn env_arg(key: &str, value: &str) -> Result<[String; 2], AppError> {
 ///
 /// # Errors
 ///
-/// Fails with [`AppError::InvalidInput`] for a session name with a special character, an environment entry
-/// with one, or a directory with `#`.
+/// Fails with [`AppError::InvalidInput`] for an environment entry with a special character or a directory with `#`.
 pub fn new_session_args(socket: &str, spec: &SessionSpec) -> Result<Vec<String>, AppError> {
-    check_name(&spec.name)?;
     let env = spec.env.iter().map(|(k, v)| env_arg(k, v)).collect::<Result<Vec<_>, _>>()?;
     check_cwd(&spec.cwd)?;
-    Ok(base(socket, &["new-session", "-d", "-s", &spec.name, "-c", &spec.cwd])
+    Ok(base(socket, &["new-session", "-d", "-s", spec.name.as_str(), "-c", &spec.cwd])
         .into_iter()
         .chain(env.into_iter().flatten())
         .chain(std::iter::once("--".to_owned()))
@@ -75,23 +65,13 @@ pub fn new_session_args(socket: &str, spec: &SessionSpec) -> Result<Vec<String>,
 }
 
 /// The arguments for `has-session`. The `=` prefix makes tmux match the exact name.
-///
-/// # Errors
-///
-/// Fails with [`AppError::InvalidInput`] for a session name with a special character.
-pub fn has_session_args(socket: &str, name: &str) -> Result<Vec<String>, AppError> {
-    check_name(name)?;
-    Ok(base(socket, &["has-session", "-t", &format!("={name}")]))
+pub fn has_session_args(socket: &str, name: &SessionName) -> Vec<String> {
+    base(socket, &["has-session", "-t", &format!("={name}")])
 }
 
 /// The arguments for `kill-session`, for one session by exact name.
-///
-/// # Errors
-///
-/// Fails with [`AppError::InvalidInput`] for a session name with a special character.
-pub fn kill_session_args(socket: &str, name: &str) -> Result<Vec<String>, AppError> {
-    check_name(name)?;
-    Ok(base(socket, &["kill-session", "-t", &format!("={name}")]))
+pub fn kill_session_args(socket: &str, name: &SessionName) -> Vec<String> {
+    base(socket, &["kill-session", "-t", &format!("={name}")])
 }
 
 impl Tmux for TmuxClient {
@@ -99,12 +79,12 @@ impl Tmux for TmuxClient {
         if self.run(&new_session_args(&self.socket, spec)?)? { Ok(()) } else { Err(AppError::Runtime) }
     }
 
-    fn has_session(&self, name: &str) -> Result<bool, AppError> {
-        self.run(&has_session_args(&self.socket, name)?)
+    fn has_session(&self, name: &SessionName) -> Result<bool, AppError> {
+        self.run(&has_session_args(&self.socket, name))
     }
 
-    fn kill_session(&self, name: &str) -> Result<(), AppError> {
-        if self.run(&kill_session_args(&self.socket, name)?)? { Ok(()) } else { Err(AppError::Runtime) }
+    fn kill_session(&self, name: &SessionName) -> Result<(), AppError> {
+        if self.run(&kill_session_args(&self.socket, name))? { Ok(()) } else { Err(AppError::Runtime) }
     }
 }
 
@@ -112,9 +92,13 @@ impl Tmux for TmuxClient {
 mod tests {
     use super::*;
 
+    fn name(text: &str) -> SessionName {
+        SessionName::parse(text).unwrap()
+    }
+
     fn spec() -> SessionSpec {
         SessionSpec {
-            name: "lb-abc123-x".to_owned(),
+            name: name("lb-abc123-x"),
             cwd: "/w/x".to_owned(),
             env: vec![("A".to_owned(), "1".to_owned()), ("B".to_owned(), "two words".to_owned())],
             command: vec!["/bin/claude".to_owned(), "--session-id".to_owned(), "u".to_owned()],
@@ -146,8 +130,8 @@ mod tests {
 
     #[test]
     fn has_and_kill_match_the_exact_name() {
-        assert_eq!(has_session_args("s", "n").unwrap(), ["-L", "s", "has-session", "-t", "=n"]);
-        assert_eq!(kill_session_args("s", "n").unwrap(), ["-L", "s", "kill-session", "-t", "=n"]);
+        assert_eq!(has_session_args("s", &name("n")), ["-L", "s", "has-session", "-t", "=n"]);
+        assert_eq!(kill_session_args("s", &name("n")), ["-L", "s", "kill-session", "-t", "=n"]);
     }
 
     fn cwd_arg(cwd: &str) -> Result<String, AppError> {
@@ -167,12 +151,9 @@ mod tests {
     }
 
     #[test]
-    fn special_session_names_are_refused_everywhere() {
-        for name in ["a#b", "a.b", "a:b", "#(x)", "", "a b"] {
-            let spec = SessionSpec { name: name.to_owned(), ..spec() };
-            assert!(new_session_args("s", &spec).is_err(), "{name}");
-            assert!(has_session_args("s", name).is_err(), "{name}");
-            assert!(kill_session_args("s", name).is_err(), "{name}");
+    fn special_session_names_cannot_be_made() {
+        for bad in ["a#b", "a.b", "a:b", "#(x)", "", "a b"] {
+            assert!(SessionName::parse(bad).is_err(), "{bad}");
         }
     }
 
@@ -188,8 +169,8 @@ mod tests {
     fn every_list_starts_with_the_socket_and_none_kills_the_server() {
         let lists = [
             new_session_args("sock", &spec()).unwrap(),
-            has_session_args("sock", "n").unwrap(),
-            kill_session_args("sock", "n").unwrap(),
+            has_session_args("sock", &name("n")),
+            kill_session_args("sock", &name("n")),
         ];
         for list in lists {
             assert_eq!(&list[..2], ["-L", "sock"]);

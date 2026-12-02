@@ -83,6 +83,10 @@ Add a row when you add a pattern that others should copy.
 - Lint rules are in `docs/rust-guidelines.md`. `make lint` enforces them.
 - Tests must not use the network, the real home directory, or a running tmux server.
   Test the tmux adapter through its pure argument builders. Every tmux call passes `-L <socket>`.
+- Ids are newtypes (`TaskId`, `RuntimeId`, `ClaudeSessionId`, `ShortId`, `SessionName`). Parse once where text enters.
+  Inside the code, pass the type, not a `String`.
+- A secret, such as the Telegram token, is a `Secret`. It has no `Display` and a redacted `Debug`.
+- An error enum has a `Display` impl and an `Error` impl. `crates/lobstah/tests/errors.rs` lists each one.
 - Prose: plain English, short sentences, American spelling.
 - Details of each rule: `docs/rust-guidelines.md`.
 

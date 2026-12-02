@@ -3,6 +3,7 @@
 use std::fmt;
 use std::sync::{Mutex, MutexGuard};
 
+use lobstah_domain::ids::{ClaudeSessionId, RuntimeId, SessionName, ShortId, TaskId};
 use lobstah_domain::naming::{self, Candidate, Selection};
 use lobstah_domain::state::{HookKind, Runtime, States, Turn, apply_hook, end_turn, needs_force};
 use lobstah_domain::task::{Action, Lifecycle, transition};
@@ -10,8 +11,8 @@ use lobstah_domain::task::{Action, Lifecycle, transition};
 /// A task as the use cases see it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TaskRecord {
-    pub id: String,
-    pub short_id: String,
+    pub id: TaskId,
+    pub short_id: ShortId,
     pub title: String,
     pub slug: String,
     pub origin: String,
@@ -19,10 +20,10 @@ pub struct TaskRecord {
     pub lifecycle: Lifecycle,
     pub runtime: Runtime,
     pub turn: Turn,
-    /// The runtime id that `create_task` handed to the session environment.
-    pub runtime_id: String,
-    pub claude_session_id: String,
-    pub tmux_session: String,
+    /// The runtime id that `create_task` handed to the session environment. Rows from before it existed have none.
+    pub runtime_id: Option<RuntimeId>,
+    pub claude_session_id: ClaudeSessionId,
+    pub tmux_session: SessionName,
     /// RFC 3339 UTC.
     pub created_at: String,
     /// RFC 3339 UTC.
@@ -41,15 +42,15 @@ pub struct NewTask {
 /// What `create_task` returns.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Created {
-    pub task_id: String,
-    pub runtime_id: String,
-    pub tmux_session: String,
+    pub task_id: TaskId,
+    pub runtime_id: RuntimeId,
+    pub tmux_session: SessionName,
 }
 
 /// A terminal session to start. The command is an argument vector, never a shell string.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SessionSpec {
-    pub name: String,
+    pub name: SessionName,
     pub cwd: String,
     pub env: Vec<(String, String)>,
     pub command: Vec<String>,
@@ -119,21 +120,21 @@ pub trait TaskStore: Send + Sync {
     /// # Errors
     ///
     /// Fails with [`AppError::NotFound`] or [`AppError::Storage`].
-    fn set_title(&self, id: &str, title: &str, updated_at: &str) -> Result<(), AppError>;
+    fn set_title(&self, id: &TaskId, title: &str, updated_at: &str) -> Result<(), AppError>;
 
     /// Sets the lifecycle of the task with exactly this id.
     ///
     /// # Errors
     ///
     /// Fails with [`AppError::NotFound`] or [`AppError::Storage`].
-    fn set_lifecycle(&self, id: &str, lifecycle: Lifecycle, updated_at: &str) -> Result<(), AppError>;
+    fn set_lifecycle(&self, id: &TaskId, lifecycle: Lifecycle, updated_at: &str) -> Result<(), AppError>;
 
     /// Sets the runtime and turn states of the task with exactly this id.
     ///
     /// # Errors
     ///
     /// Fails with [`AppError::NotFound`] or [`AppError::Storage`].
-    fn set_states(&self, id: &str, runtime: Runtime, turn: Turn, updated_at: &str) -> Result<(), AppError>;
+    fn set_states(&self, id: &TaskId, runtime: Runtime, turn: Turn, updated_at: &str) -> Result<(), AppError>;
 
     /// Sets the lifecycle, runtime and turn of the task with exactly this id in one write.
     ///
@@ -142,7 +143,7 @@ pub trait TaskStore: Send + Sync {
     /// Fails with [`AppError::NotFound`] or [`AppError::Storage`]. On failure nothing changes.
     fn set_ended(
         &self,
-        id: &str,
+        id: &TaskId,
         lifecycle: Lifecycle,
         runtime: Runtime,
         turn: Turn,
@@ -154,7 +155,7 @@ pub trait TaskStore: Send + Sync {
     /// # Errors
     ///
     /// Fails with [`AppError::NotFound`] or [`AppError::Storage`].
-    fn delete(&self, id: &str) -> Result<(), AppError>;
+    fn delete(&self, id: &TaskId) -> Result<(), AppError>;
 }
 
 /// The port for terminal sessions.
@@ -171,14 +172,14 @@ pub trait Tmux: Send + Sync {
     /// # Errors
     ///
     /// Fails with [`AppError::Runtime`] when tmux cannot run.
-    fn has_session(&self, name: &str) -> Result<bool, AppError>;
+    fn has_session(&self, name: &SessionName) -> Result<bool, AppError>;
 
     /// Kills the session with exactly this name.
     ///
     /// # Errors
     ///
     /// Fails with [`AppError::Runtime`].
-    fn kill_session(&self, name: &str) -> Result<(), AppError>;
+    fn kill_session(&self, name: &SessionName) -> Result<(), AppError>;
 }
 
 /// The port for the current time.
@@ -189,8 +190,8 @@ pub trait Clock: Send + Sync {
 
 /// The port for new random ids.
 pub trait IdSource: Send + Sync {
-    /// A new UUID v4 in text form.
-    fn uuid(&self) -> String;
+    /// 16 random bytes for a new UUID v4.
+    fn uuid_bytes(&self) -> [u8; 16];
 }
 
 /// What a lifecycle action did.
@@ -214,8 +215,8 @@ pub enum Force {
 pub struct HookEvent {
     /// The `hook_event_name` field.
     pub name: String,
-    /// The `session_id` field, empty when absent.
-    pub session_id: String,
+    /// The `session_id` field, `None` when it is absent or not a UUID.
+    pub session_id: Option<ClaudeSessionId>,
 }
 
 /// What `delete_task` did.
@@ -294,20 +295,22 @@ impl Tasks {
         let _changing = self.guard()?;
         let existing = self.store.list()?;
         let id = (0..8)
-            .map(|_| self.ids.uuid())
+            .map(|_| TaskId::from_bytes(self.ids.uuid_bytes()))
             .find(|id| {
                 let short = naming::short_id(id);
                 !existing.iter().any(|t| t.short_id == short)
             })
             .ok_or(AppError::Storage)?;
-        let (runtime_id, claude_session_id) = (self.ids.uuid(), self.ids.uuid());
+        let runtime_id = RuntimeId::from_bytes(self.ids.uuid_bytes());
+        let claude_session_id = ClaudeSessionId::from_bytes(self.ids.uuid_bytes());
         let short_id = naming::short_id(&id);
         let part = cwd.rsplit('/').find(|part| !part.is_empty()).unwrap_or("");
         let cleaned = naming::clean_title(part);
-        let title = if cleaned.is_empty() { naming::untitled(&short_id) } else { cleaned };
+        let title = if cleaned.is_empty() { naming::untitled(short_id.as_str()) } else { cleaned };
         let taken: Vec<&str> = existing.iter().map(|t| t.slug.as_str()).collect();
-        let slug = naming::unique_slug(&naming::slug(&title, &short_id), &short_id, &taken);
-        let tmux_session = naming::session_name(&short_id, &slug);
+        let slug = naming::unique_slug(&naming::slug(&title, short_id.as_str()), short_id.as_str(), &taken);
+        let tmux_session = naming::session_name(&short_id, &slug)
+            .map_err(|_| AppError::InvalidInput("the session name has a character tmux treats as special"))?;
         let fixed = [
             self.launch.claude_path.as_str(),
             "--session-id",
@@ -317,8 +320,8 @@ impl Tasks {
         ];
         let command = fixed.iter().map(|s| (*s).to_owned()).chain(input.launch_args.iter().cloned()).collect();
         let env = vec![
-            ("LOBSTAH_TASK_ID".to_owned(), id.clone()),
-            ("LOBSTAH_RUNTIME_ID".to_owned(), runtime_id.clone()),
+            ("LOBSTAH_TASK_ID".to_owned(), id.to_string()),
+            ("LOBSTAH_RUNTIME_ID".to_owned(), runtime_id.to_string()),
             ("LOBSTAH_SOCKET".to_owned(), self.launch.socket.clone()),
         ];
         let spec = SessionSpec { name: tmux_session.clone(), cwd: cwd.to_owned(), env, command };
@@ -342,7 +345,7 @@ impl Tasks {
             lifecycle: Lifecycle::Open,
             runtime: Runtime::Starting,
             turn: Turn::New,
-            runtime_id: runtime_id.clone(),
+            runtime_id: Some(runtime_id.clone()),
             claude_session_id,
             tmux_session: tmux_session.clone(),
             created_at: now.clone(),
@@ -378,7 +381,7 @@ impl Tasks {
         }
         let all = self.store.list()?;
         let candidates: Vec<Candidate<'_>> =
-            all.iter().map(|t| Candidate { id: &t.id, slug: &t.slug, title: &t.title }).collect();
+            all.iter().map(|t| Candidate { id: t.id.as_str(), slug: &t.slug, title: &t.title }).collect();
         match naming::select(selector, &candidates) {
             Selection::One(i) => all.get(i).cloned().ok_or(AppError::NotFound),
             Selection::Many => Err(AppError::Ambiguous),
@@ -493,20 +496,25 @@ impl Tasks {
     /// # Errors
     ///
     /// Fails with [`AppError::NotFound`] when no task matches, or with the store error.
-    pub fn hook_event(&self, task_id: &str, runtime_id: &str, event: &HookEvent) -> Result<(), AppError> {
+    pub fn hook_event(
+        &self,
+        task_id: Option<&TaskId>,
+        runtime_id: Option<&RuntimeId>,
+        event: &HookEvent,
+    ) -> Result<(), AppError> {
         let _changing = self.guard()?;
         let all = self.store.list()?;
-        let session = event.session_id.as_str();
+        let session = event.session_id.as_ref();
         let task = [
-            all.iter().find(|t| !task_id.is_empty() && t.id == task_id),
-            all.iter().find(|t| !runtime_id.is_empty() && t.runtime_id == runtime_id),
-            all.iter().find(|t| !session.is_empty() && t.claude_session_id == session),
+            all.iter().find(|t| task_id.is_some_and(|id| t.id == *id)),
+            all.iter().find(|t| runtime_id.is_some_and(|id| t.runtime_id.as_ref() == Some(id))),
+            all.iter().find(|t| session.is_some_and(|s| t.claude_session_id == *s)),
         ]
         .into_iter()
         .flatten()
         .next()
         .ok_or(AppError::NotFound)?;
-        let matches = !session.is_empty() && task.claude_session_id == session;
+        let matches = session.is_some_and(|s| task.claude_session_id == *s);
         let now_states = States { runtime: task.runtime, turn: task.turn };
         match apply_hook(HookKind::from_name(&event.name), now_states, matches) {
             Some(next) => self.store.set_states(&task.id, next.runtime, next.turn, &self.clock.now()),
@@ -542,43 +550,43 @@ mod tests {
             Ok(self.rows.lock().map_err(|_| AppError::Storage)?.clone())
         }
 
-        fn set_title(&self, id: &str, title: &str, at: &str) -> Result<(), AppError> {
+        fn set_title(&self, id: &TaskId, title: &str, at: &str) -> Result<(), AppError> {
             let mut rows = self.rows.lock().map_err(|_| AppError::Storage)?; // no-mut: edited in place
-            let row = rows.iter_mut().find(|t| t.id == id).ok_or(AppError::NotFound)?;
+            let row = rows.iter_mut().find(|t| t.id == *id).ok_or(AppError::NotFound)?;
             title.clone_into(&mut row.title);
             at.clone_into(&mut row.updated_at);
             Ok(())
         }
 
-        fn set_lifecycle(&self, id: &str, lifecycle: Lifecycle, at: &str) -> Result<(), AppError> {
+        fn set_lifecycle(&self, id: &TaskId, lifecycle: Lifecycle, at: &str) -> Result<(), AppError> {
             let mut rows = self.rows.lock().map_err(|_| AppError::Storage)?; // no-mut: edited in place
-            let row = rows.iter_mut().find(|t| t.id == id).ok_or(AppError::NotFound)?;
+            let row = rows.iter_mut().find(|t| t.id == *id).ok_or(AppError::NotFound)?;
             row.lifecycle = lifecycle;
             at.clone_into(&mut row.updated_at);
             Ok(())
         }
 
-        fn set_states(&self, id: &str, runtime: Runtime, turn: Turn, at: &str) -> Result<(), AppError> {
+        fn set_states(&self, id: &TaskId, runtime: Runtime, turn: Turn, at: &str) -> Result<(), AppError> {
             std::thread::sleep(self.states_delay);
             let mut rows = self.rows.lock().map_err(|_| AppError::Storage)?; // no-mut: edited in place
-            let row = rows.iter_mut().find(|t| t.id == id).ok_or(AppError::NotFound)?;
+            let row = rows.iter_mut().find(|t| t.id == *id).ok_or(AppError::NotFound)?;
             (row.runtime, row.turn) = (runtime, turn);
             at.clone_into(&mut row.updated_at);
             Ok(())
         }
 
-        fn set_ended(&self, id: &str, lc: Lifecycle, rt: Runtime, turn: Turn, at: &str) -> Result<(), AppError> {
+        fn set_ended(&self, id: &TaskId, lc: Lifecycle, rt: Runtime, turn: Turn, at: &str) -> Result<(), AppError> {
             let mut rows = self.rows.lock().map_err(|_| AppError::Storage)?; // no-mut: edited in place
-            let row = rows.iter_mut().find(|t| t.id == id).ok_or(AppError::NotFound)?;
+            let row = rows.iter_mut().find(|t| t.id == *id).ok_or(AppError::NotFound)?;
             (row.lifecycle, row.runtime, row.turn) = (lc, rt, turn);
             at.clone_into(&mut row.updated_at);
             Ok(())
         }
 
-        fn delete(&self, id: &str) -> Result<(), AppError> {
+        fn delete(&self, id: &TaskId) -> Result<(), AppError> {
             let mut rows = self.rows.lock().map_err(|_| AppError::Storage)?; // no-mut: retain edits in place
             let before = rows.len();
-            rows.retain(|t| t.id != id);
+            rows.retain(|t| t.id != *id);
             if rows.len() == before { Err(AppError::NotFound) } else { Ok(()) }
         }
     }
@@ -621,15 +629,15 @@ mod tests {
             Ok(())
         }
 
-        fn has_session(&self, name: &str) -> Result<bool, AppError> {
+        fn has_session(&self, name: &SessionName) -> Result<bool, AppError> {
             if self.reject_names {
                 return Err(AppError::InvalidInput("bad name"));
             }
             self.log(format!("has:{name}"));
-            Ok(self.existing.iter().any(|n| n == name))
+            Ok(self.existing.iter().any(|n| n == name.as_str()))
         }
 
-        fn kill_session(&self, name: &str) -> Result<(), AppError> {
+        fn kill_session(&self, name: &SessionName) -> Result<(), AppError> {
             if self.reject_names {
                 return Err(AppError::InvalidInput("bad name"));
             }
@@ -638,7 +646,7 @@ mod tests {
             self.max_in_flight.fetch_max(inside, Ordering::SeqCst);
             std::thread::sleep(self.kill_delay);
             self.in_flight.fetch_sub(1, Ordering::SeqCst);
-            self.killed.lock().map_err(|_| AppError::Runtime)?.push(name.to_owned());
+            self.killed.lock().map_err(|_| AppError::Runtime)?.push(name.to_string());
             if self.kill_fails { Err(AppError::Runtime) } else { Ok(()) }
         }
     }
@@ -655,9 +663,9 @@ mod tests {
     struct Seq(AtomicUsize);
 
     impl IdSource for Seq {
-        fn uuid(&self) -> String {
-            let n = self.0.fetch_add(1, Ordering::SeqCst) + 1;
-            format!("{n:06x}00-0000-4000-8000-000000000000")
+        fn uuid_bytes(&self) -> [u8; 16] {
+            let n = u32::try_from(self.0.fetch_add(1, Ordering::SeqCst) + 1).unwrap_or(0).to_be_bytes();
+            [n[1], n[2], n[3], 0, 0, 0, 0x40, 0, 0x80, 0, 0, 0, 0, 0, 0, 0]
         }
     }
 
@@ -681,9 +689,9 @@ mod tests {
     fn create_starts_a_session_with_the_launch_argv_and_saves_the_task() {
         let (mem, tmux) = (Mem::default(), FakeTmux::default());
         let made = make(&mem, &tmux).create_task(&input("/w/My Proj/")).unwrap();
-        assert_eq!(made.task_id, "00000100-0000-4000-8000-000000000000");
-        assert_eq!(made.runtime_id, "00000200-0000-4000-8000-000000000000");
-        assert_eq!(made.tmux_session, "lb-000001-my-proj");
+        assert_eq!(made.task_id.as_str(), "00000100-0000-4000-8000-000000000000");
+        assert_eq!(made.runtime_id.as_str(), "00000200-0000-4000-8000-000000000000");
+        assert_eq!(made.tmux_session.as_str(), "lb-000001-my-proj");
         let spec = tmux.created.lock().unwrap()[0].clone();
         assert_eq!(spec.name, made.tmux_session);
         assert_eq!(spec.cwd, "/w/My Proj/");
@@ -698,8 +706,8 @@ mod tests {
                 "--x"
             ]
         );
-        assert!(spec.env.contains(&("LOBSTAH_TASK_ID".to_owned(), made.task_id.clone())));
-        assert!(spec.env.contains(&("LOBSTAH_RUNTIME_ID".to_owned(), made.runtime_id)));
+        assert!(spec.env.contains(&("LOBSTAH_TASK_ID".to_owned(), made.task_id.to_string())));
+        assert!(spec.env.contains(&("LOBSTAH_RUNTIME_ID".to_owned(), made.runtime_id.to_string())));
         assert!(spec.env.contains(&("LOBSTAH_SOCKET".to_owned(), "/run/l.sock".to_owned())));
         let row = mem.rows.lock().unwrap()[0].clone();
         assert_eq!(
@@ -820,7 +828,7 @@ mod tests {
         let rows = mem.rows.lock().unwrap().clone();
         assert_eq!((rows[0].slug.as_str(), rows[1].slug.as_str()), ("p", "p-000004"));
         assert_ne!(first.tmux_session, second.tmux_session);
-        assert_eq!(second.tmux_session, "lb-000004-p-000004");
+        assert_eq!(second.tmux_session.as_str(), "lb-000004-p-000004");
         assert_eq!(app.get_task("p").unwrap().id, first.task_id);
         assert_eq!(app.get_task("p-000004").unwrap().id, second.task_id);
     }
@@ -958,7 +966,7 @@ mod tests {
         let app = two(&mem, &tmux);
         tmux.calls.lock().unwrap().clear();
         let Ok(Deleted::Preview(task)) = app.delete_task("000001", false, Force::No) else { panic!("not a preview") };
-        assert_eq!(task.tmux_session, "lb-000001-a");
+        assert_eq!(task.tmux_session.as_str(), "lb-000001-a");
         assert_eq!(mem.rows.lock().unwrap().len(), 2);
         assert!(tmux.calls.lock().unwrap().is_empty());
     }
@@ -1001,7 +1009,7 @@ mod tests {
 
     #[test]
     fn the_fake_store_reports_not_found_for_a_missing_delete() {
-        assert_eq!(Mem::default().delete("zz"), Err(AppError::NotFound));
+        assert_eq!(Mem::default().delete(&unknown_task()), Err(AppError::NotFound));
     }
 
     #[test]
@@ -1104,11 +1112,19 @@ mod tests {
         assert_eq!(tmux.max_in_flight.load(Ordering::SeqCst), 1, "two actions ran at the same time");
     }
 
-    fn event(name: &str, session: &str) -> HookEvent {
-        HookEvent { name: name.to_owned(), session_id: session.to_owned() }
+    fn unknown_task() -> TaskId {
+        TaskId::from_bytes([7; 16])
     }
 
-    fn session_of(mem: &Mem, index: usize) -> String {
+    fn unknown_runtime() -> RuntimeId {
+        RuntimeId::from_bytes([7; 16])
+    }
+
+    fn event(name: &str, session: Option<&ClaudeSessionId>) -> HookEvent {
+        HookEvent { name: name.to_owned(), session_id: session.cloned() }
+    }
+
+    fn session_of(mem: &Mem, index: usize) -> ClaudeSessionId {
         row(mem, index).claude_session_id
     }
 
@@ -1117,11 +1133,11 @@ mod tests {
         let (mem, tmux) = (Mem::default(), FakeTmux::default());
         let app = two(&mem, &tmux);
         let (id, sid) = (row(&mem, 0).id, session_of(&mem, 0));
-        app.hook_event(&id, "", &event("SessionStart", &sid)).unwrap();
+        app.hook_event(Some(&id), None, &event("SessionStart", Some(&sid))).unwrap();
         assert_eq!((row(&mem, 0).runtime, row(&mem, 0).turn), (Runtime::Live, Turn::New));
-        app.hook_event(&id, "", &event("UserPromptSubmit", &sid)).unwrap();
+        app.hook_event(Some(&id), None, &event("UserPromptSubmit", Some(&sid))).unwrap();
         assert_eq!(row(&mem, 0).turn, Turn::Working);
-        app.hook_event(&id, "", &event("Stop", &sid)).unwrap();
+        app.hook_event(Some(&id), None, &event("Stop", Some(&sid))).unwrap();
         assert_eq!((row(&mem, 0).runtime, row(&mem, 0).turn), (Runtime::Live, Turn::Waiting));
         assert_eq!(row(&mem, 0).updated_at, "2030-01-02T03:04:05Z");
         assert_eq!((row(&mem, 1).runtime, row(&mem, 1).turn), (Runtime::Starting, Turn::New));
@@ -1133,10 +1149,13 @@ mod tests {
         let app = two(&mem, &tmux);
         let (id, sid) = (row(&mem, 0).id, session_of(&mem, 0));
         let before = row(&mem, 0);
-        assert_eq!(app.hook_event(&id, "", &event("UserPromptSubmit", &sid)), Ok(()));
-        assert_eq!(app.hook_event(&id, "", &event("Stop", &sid)), Ok(()));
-        assert_eq!(app.hook_event(&id, "", &event("PreToolUse", &sid)), Ok(()));
-        assert_eq!(app.hook_event(&id, "", &event("SessionStart", "another-session")), Ok(()));
+        assert_eq!(app.hook_event(Some(&id), None, &event("UserPromptSubmit", Some(&sid))), Ok(()));
+        assert_eq!(app.hook_event(Some(&id), None, &event("Stop", Some(&sid))), Ok(()));
+        assert_eq!(app.hook_event(Some(&id), None, &event("PreToolUse", Some(&sid))), Ok(()));
+        assert_eq!(
+            app.hook_event(Some(&id), None, &event("SessionStart", Some(&ClaudeSessionId::from_bytes([9; 16])))),
+            Ok(())
+        );
         assert_eq!(row(&mem, 0), before);
     }
 
@@ -1144,8 +1163,11 @@ mod tests {
     fn a_hook_for_an_unknown_task_is_not_found() {
         let (mem, tmux) = (Mem::default(), FakeTmux::default());
         let app = two(&mem, &tmux);
-        assert_eq!(app.hook_event("nope", "nope", &event("Stop", "nope")), Err(AppError::NotFound));
-        assert_eq!(app.hook_event("", "", &event("Stop", "")), Err(AppError::NotFound));
+        assert_eq!(
+            app.hook_event(Some(&unknown_task()), Some(&unknown_runtime()), &event("Stop", None)),
+            Err(AppError::NotFound)
+        );
+        assert_eq!(app.hook_event(None, None, &event("Stop", None)), Err(AppError::NotFound));
     }
 
     #[test]
@@ -1153,12 +1175,27 @@ mod tests {
         let (mem, tmux) = (Mem::default(), FakeTmux::default());
         let app = two(&mem, &tmux);
         let (first, second) = (row(&mem, 0), row(&mem, 1));
-        app.hook_event(&first.id, &second.runtime_id, &event("SessionStart", &first.claude_session_id)).unwrap();
+        app.hook_event(
+            Some(&first.id),
+            second.runtime_id.as_ref(),
+            &event("SessionStart", Some(&first.claude_session_id)),
+        )
+        .unwrap();
         assert_eq!((row(&mem, 0).runtime, row(&mem, 1).runtime), (Runtime::Live, Runtime::Starting));
-        app.hook_event("unknown", &second.runtime_id, &event("SessionStart", &second.claude_session_id)).unwrap();
+        app.hook_event(
+            Some(&unknown_task()),
+            second.runtime_id.as_ref(),
+            &event("SessionStart", Some(&second.claude_session_id)),
+        )
+        .unwrap();
         assert_eq!(row(&mem, 1).runtime, Runtime::Live);
         let third = row(&mem, 0);
-        app.hook_event("unknown", "unknown", &event("UserPromptSubmit", &third.claude_session_id)).unwrap();
+        app.hook_event(
+            Some(&unknown_task()),
+            Some(&unknown_runtime()),
+            &event("UserPromptSubmit", Some(&third.claude_session_id)),
+        )
+        .unwrap();
         assert_eq!(row(&mem, 0).turn, Turn::Working);
     }
 
@@ -1168,7 +1205,7 @@ mod tests {
         let app = two(&mem, &tmux);
         let (id, sid) = (row(&mem, 0).id, session_of(&mem, 0));
         app.complete_task("000001", Force::No).unwrap();
-        app.hook_event(&id, "", &event("SessionStart", &sid)).unwrap();
+        app.hook_event(Some(&id), None, &event("SessionStart", Some(&sid))).unwrap();
         assert_eq!((row(&mem, 0).lifecycle, row(&mem, 0).runtime), (Lifecycle::Done, Runtime::None));
     }
 
@@ -1221,7 +1258,7 @@ mod tests {
         set_turn(&mem, 0, Turn::Waiting);
         let (id, sid) = (row(&mem, 0).id, session_of(&mem, 0));
         std::thread::scope(|s| {
-            s.spawn(|| app.hook_event(&id, "", &event("UserPromptSubmit", &sid)));
+            s.spawn(|| app.hook_event(Some(&id), None, &event("UserPromptSubmit", Some(&sid))));
             std::thread::sleep(std::time::Duration::from_millis(40));
             s.spawn(|| app.complete_task("000001", Force::No));
         });

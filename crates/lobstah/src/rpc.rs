@@ -110,6 +110,8 @@ pub enum FrameError {
     Io(io::Error),
 }
 
+impl std::error::Error for FrameError {}
+
 impl From<io::Error> for FrameError {
     fn from(e: io::Error) -> Self {
         Self::Io(e)
