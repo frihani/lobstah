@@ -1,6 +1,6 @@
 //! Black-box acceptance harness. The binary under test starts only in `Sandbox::spawn`, tmux only in `tmux_run`, and `/bin/kill` only to stop the daemon.
 //!
-//! `tmux_run` takes `list-sessions` and `kill-server` with no arguments, `has-session -t <target>`, and `capture-pane -t <target>` with an optional `-p`.
+//! `tmux_run` takes `list-sessions` and `kill-server` with no arguments, `has-session -t <target>`, `kill-session -t <target>`, and `capture-pane -t <target>` with an optional `-p`.
 //! A target is one or more letters, digits, `.`, `_`, `:` or `-`, and does not start with `-`.
 
 mod daemon;

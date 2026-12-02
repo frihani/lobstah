@@ -13,10 +13,16 @@ Stage 3 covers the Claude settings file, the hook command in it, and the session
 It runs `lobstah runtime` inside tmux. The cases are in `tests/settings.rs`.
 They record what the Go original does, and they are the contract for the next Rust slice.
 
+Stage 4 covers resume of a task's Claude session: attach, reopen, and recovery after the session or the daemon went away.
+The cases are in `tests/resume.rs`. They call the `task.attach` RPC, which the `attach` command calls before it attaches a terminal.
+The tests never attach a terminal. The fake claude logs its arguments, so a case can tell `--resume <id>` from `--session-id <id>`.
+These cases also record what the Go original does, and they are the contract for the next Rust slice.
+
 ## Run it
 
 ```sh
-LOBSTAH_BIN=<path to binary> make acceptance          # stages 1 to 3
+LOBSTAH_BIN=<path to binary> make acceptance          # stages 1 to 4
+LOBSTAH_BIN=<path to binary> make acceptance-stage3   # guard tests, stages 1 to 3 only
 LOBSTAH_BIN=<path to binary> make acceptance-stage2   # guard tests, stage 1 and stage 2 only
 LOBSTAH_BIN=<path to binary> make acceptance-stage1   # guard tests and stage 1 only
 ```
@@ -59,13 +65,16 @@ It passes `-L <name>`. It refuses unless all of these hold:
 
 - The name starts with `acc-` and has more after the prefix. It refuses `lobstah` and the empty name.
 - `TMUX_TMPDIR` and the tmux binary sit inside the sandbox.
-- The subcommand is `list-sessions`, `has-session`, `capture-pane` or `kill-server`.
+- The subcommand is `list-sessions`, `has-session`, `capture-pane`, `kill-session` or `kill-server`.
 - The arguments match the subcommand. `list-sessions` and `kill-server` take none.
-  `has-session` takes `-t <target>`. `capture-pane` takes `-t <target>` and an optional `-p`.
+  `has-session` and `kill-session` take `-t <target>`. `capture-pane` takes `-t <target>` and an optional `-p`.
 - A target is one or more letters, digits, `.`, `_`, `:` or `-`. It does not start with `-`.
 
 `tmux_check` holds these checks as a pure function. It returns a typed reason, and each guard test asserts the reason.
 There is no separate chain check, because the argument rule already refuses `;` and newlines.
+
+`kill-session` exists for stage 4. A case uses it to make a task's session vanish without the daemon acting.
+This imitates a reboot or a crashed session. It runs on the sandbox socket only, with the same target rule.
 
 On drop, the sandbox stops the daemon, runs `kill-server` on its private socket, then removes its directory.
 
@@ -114,3 +123,4 @@ The guard tests in `tests/guards.rs` check these rules and need no binary.
 - `tests/acceptance.rs`: stage 1 cases.
 - `tests/tasks.rs`: stage 2 cases.
 - `tests/settings.rs`: stage 3 cases (s01 to s09).
+- `tests/resume.rs`: stage 4 cases (r01 to r09).

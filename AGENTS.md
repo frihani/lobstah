@@ -23,9 +23,10 @@ make vuln       # cargo deny check, skipped when cargo-deny is not installed
 make ci         # check, then vuln
 make build      # release binary in target/release/
 make install    # cargo install --locked --path crates/lobstah
-LOBSTAH_BIN=<path to binary> make acceptance   # black-box suite, stages 1 to 3, one test at a time
+LOBSTAH_BIN=<path to binary> make acceptance   # black-box suite, stages 1 to 4, one test at a time
 LOBSTAH_BIN=<path to binary> make acceptance-stage1   # guard tests and stage 1 only
 LOBSTAH_BIN=<path to binary> make acceptance-stage2   # guard tests, stages 1 and 2 only
+LOBSTAH_BIN=<path to binary> make acceptance-stage3   # guard tests, stages 1 to 3 only
 LOBSTAH_ACC_ORIGINAL=1 LOBSTAH_BIN=<path to Go original> make acceptance   # the original is run with LOBSTAH_ACC_ORIGINAL=1
 cargo run -p lobstah -- --version
 ```
@@ -40,7 +41,7 @@ Cargo rejects a use of a crate that is not a declared dependency, so the compile
 | `lobstah-domain` | Task identity and state rules. No dependencies. `no_std`, so no IO. | `task` lifecycle, `state` (runtime and turn states, hook rules), `naming` (short id, slug, session name, selector match) |
 | `lobstah-app` | Use cases and the port traits that adapters implement. Depends on `lobstah-domain` only. | `Tasks` service, ports `TaskStore`, `Tmux`, `Clock`, `IdSource`, `AppError` |
 | `lobstah-adapters` | SQLite store, tmux, Claude launcher, Telegram, service text. | `sqlite` store, `tmux`, `ids`, `service`, in-memory `store` (tests). `claude` and `telegram` are empty |
-| `lobstah-acceptance` | Black-box suite. Runs any `lobstah` binary in a sandbox. Not part of the layers. See its README. | stage 1: daemon, CLI, socket. stage 2: task lifecycle, fake claude, private tmux. stage 3: settings file, hook command, session wrapper |
+| `lobstah-acceptance` | Black-box suite. Runs any `lobstah` binary in a sandbox. Not part of the layers. See its README. | stage 1: daemon, CLI, socket. stage 2: task lifecycle, fake claude, private tmux. stage 3: settings file, hook command, session wrapper. stage 4: resume after attach, reopen, a lost session or a daemon restart |
 | `lobstah` | Binary and surfaces: `daemon`, `rpc`, `cli`, `hooks`, `runtime`, plus `output` and `paths`. | `daemon`, `rpc`, `cli`, `hooks`, `paths`, `output`, `timefmt` |
 
 Surface roles:

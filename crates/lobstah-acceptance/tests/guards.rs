@@ -289,7 +289,7 @@ fn tmux_refuses_an_empty_argument_list() {
 
 #[test]
 fn tmux_refuses_a_subcommand_off_the_list() {
-    for sub in ["new-session", "send-keys", "kill-session", "attach"] {
+    for sub in ["new-session", "send-keys", "kill-window", "attach"] {
         assert_eq!(check_args(&[sub]), Err(TmuxRefusal::UnknownSubcommand), "{sub} was allowed");
     }
 }
@@ -343,6 +343,40 @@ fn tmux_accepts_a_normal_call() {
     ] {
         assert_eq!(check_args(args), Ok(()), "{args:?} was refused");
     }
+}
+
+#[test]
+fn tmux_kill_session_is_accepted_with_a_valid_target() {
+    for t in ["acc-1", "lb-abc123-my-task", "lb-a:0.1", "a_b"] {
+        assert_eq!(check_args(&["kill-session", "-t", t]), Ok(()), "{t} was refused");
+    }
+}
+
+#[test]
+fn tmux_kill_session_refuses_extra_arguments() {
+    for args in [
+        &["kill-session"][..],
+        &["kill-session", "-t"],
+        &["kill-session", "-a", "-t", "x"],
+        &["kill-session", "-t", "x", "-a"],
+        &["kill-session", "-t", "x", "y"],
+        &["kill-session", "x"],
+        &["kill-session", "-C", "-t", "x"],
+    ] {
+        assert_eq!(check_args(args), Err(TmuxRefusal::BadArguments), "{args:?} was allowed");
+    }
+}
+
+#[test]
+fn tmux_kill_session_refuses_a_bad_target() {
+    for t in ["-x", "", "a b", "a;b", "#{x}", "=acc-x", "%1", "$x", "a\nb"] {
+        assert_eq!(check_args(&["kill-session", "-t", t]), Err(TmuxRefusal::BadTarget), "{t:?} was allowed");
+    }
+}
+
+#[test]
+fn tmux_kill_session_refuses_the_live_socket_name() {
+    assert_eq!(check("lobstah", "/sb/root/t", &["kill-session", "-t", "x"]), Err(TmuxRefusal::BadName));
 }
 
 #[test]
