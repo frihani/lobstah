@@ -112,3 +112,10 @@ Add a row when you add a pattern that others should copy.
 - Tests that need a directory use `crate::testdir`, which lives under `target/`, never `/tmp`.
 - The app refuses `#` in a task directory and in launch arguments, the Claude path and the settings path.
 - `done` and `archive` kill only that task's tmux session, by its exact stored name. `task.delete` does the same, only with `confirm`.
+- `lobstah runtime --task-id <id> --runtime-id <id> -- <claude argv>` is the command every tmux session runs. It runs Claude as a child, tells the daemon `runtime.started` and `runtime.exited`, and always exits 0. Its environment is the same `HookEnv` value as the hook uses.
+- On SIGHUP or SIGTERM the wrapper waits briefly for its child, then ends it through the child handle. It ignores SIGINT, which also reaches Claude. It kills no other process.
+- Exit rule (`lobstah_domain::state::on_exit`): a clean exit marks an open task done. A failing exit or a signal leaves it open. Both set the runtime to `NONE` and end a `WORKING` turn.
+- An exit report never overrides a state the daemon chose. The daemon acts only when the runtime id is current and the runtime is `STARTING` or `LIVE`. After `task.stop`, `done` or `archive` it changes nothing.
+- `task.stop` (RPC only) saves runtime `PAUSED` and ends a `WORKING` turn in one write, then kills that task's session by its exact stored name. It never changes the lifecycle and needs no `force`. A repeat succeeds.
+- The daemon writes `<config dir>/claude-settings.json` at start with mode 0600. It holds 10 hook events in exec form (`command` plus `args: ["hook"]`). The binary path comes from `current_exe`, resolved once in `main`. The file is replaced through a rename. A file whose `hooks` already match is left alone, so other keys survive.
+- The task view adds `tmux_alive` (one `has-session` call per open task with a `STARTING` or `LIVE` runtime) and `completed_at` (set when the task becomes done, cleared on reopen).

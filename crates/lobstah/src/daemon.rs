@@ -15,7 +15,7 @@ use lobstah_adapters::sqlite::SqliteStore;
 use lobstah_adapters::tmux::TmuxClient;
 use lobstah_app::{AppError, Clock, Deleted, Force, HookEvent, LaunchConfig, NewTask, TaskRecord, Tasks};
 use lobstah_domain::ids::{ClaudeSessionId, RuntimeId, TaskId};
-use lobstah_domain::state::{States, needs_force};
+use lobstah_domain::state::{ExitStatus, States, needs_force};
 use rustix::fs::{FlockOperation, Mode, flock};
 use rustix::io::Errno;
 use serde::de::DeserializeOwned;
@@ -25,6 +25,7 @@ use signal_hook::consts::{SIGINT, SIGTERM};
 
 use crate::paths::{Dirs, PathError};
 use crate::rpc::{self, ErrorCode, FrameError, Request, Response};
+use crate::settings;
 use crate::timefmt;
 
 const LOCK_NAME: &str = "daemon.lock";
@@ -149,7 +150,7 @@ pub fn code_for(error: &AppError) -> ErrorCode {
     }
 }
 
-fn task_json(task: &TaskRecord) -> Value {
+fn task_json(task: &TaskRecord, alive: bool) -> Value {
     json!({
         "id": task.id.as_str(),
         "short_id": task.short_id.as_str(),
@@ -164,7 +165,14 @@ fn task_json(task: &TaskRecord) -> Value {
         "tmux_session": task.tmux_session.as_str(),
         "created_at": task.created_at,
         "updated_at": task.updated_at,
+        "completed_at": task.completed_at,
+        "tmux_alive": alive,
     })
+}
+
+/// The task view. `tmux_alive` costs one tmux call for a task that should have a session.
+fn view(tasks: &Tasks, task: &TaskRecord) -> Value {
+    task_json(task, tasks.session_alive(task))
 }
 
 #[derive(Deserialize)]
@@ -192,6 +200,19 @@ struct DeleteParams {
     confirm: bool,
     #[serde(default)]
     force: bool,
+}
+
+#[derive(Deserialize)]
+struct RuntimeParams {
+    task_id: String,
+    runtime_id: String,
+    #[serde(default)]
+    clean: bool,
+}
+
+fn ids_of(p: &RuntimeParams) -> Result<(TaskId, RuntimeId), AppError> {
+    let bad = AppError::InvalidInput("the task id or runtime id is not valid");
+    Ok((TaskId::parse(&p.task_id).map_err(|_| bad.clone())?, RuntimeId::parse(&p.runtime_id).map_err(|_| bad)?))
 }
 
 #[derive(Deserialize)]
@@ -260,10 +281,12 @@ fn dispatch(state: &State, request: &Request) -> Response {
         }),
         "task.list" => with(id, params, |p: ListParams| {
             let list = tasks.list_tasks(p.all)?;
-            Ok(json!({"tasks": list.iter().map(task_json).collect::<Vec<_>>()}))
+            Ok(json!({"tasks": list.iter().map(|t| view(tasks, t)).collect::<Vec<_>>()}))
         }),
-        "task.get" => with(id, params, |p: GetParams| Ok(json!({"task": task_json(&tasks.get_task(&p.selector)?)}))),
-        "task.rename" => with(id, params, |p: RenameParams| Ok(task_json(&tasks.rename_task(&p.selector, &p.title)?))),
+        "task.get" => with(id, params, |p: GetParams| Ok(json!({"task": view(tasks, &tasks.get_task(&p.selector)?)}))),
+        "task.rename" => {
+            with(id, params, |p: RenameParams| Ok(view(tasks, &tasks.rename_task(&p.selector, &p.title)?)))
+        }
         "task.complete" => with(id, params, |p: ForceParams| {
             let m = tasks.complete_task(&p.selector, force_of(p.force))?;
             Ok(
@@ -296,6 +319,23 @@ fn dispatch(state: &State, request: &Request) -> Response {
                 }
                 Deleted::Removed(t) => json!({"task_id": t.id.as_str(), "title": t.title}),
             })
+        }),
+        "task.stop" => with(id, params, |p: GetParams| {
+            let t = tasks.stop_task(&p.selector)?;
+            Ok(
+                json!({"task_id": t.id.as_str(), "title": t.title, "lifecycle": t.lifecycle.as_str(), "turn": t.turn.as_str()}),
+            )
+        }),
+        "runtime.started" => with(id, params, |p: RuntimeParams| {
+            let (task_id, runtime_id) = ids_of(&p)?;
+            tasks.runtime_started(&task_id, &runtime_id)?;
+            Ok(json!({}))
+        }),
+        "runtime.exited" => with(id, params, |p: RuntimeParams| {
+            let (task_id, runtime_id) = ids_of(&p)?;
+            let status = if p.clean { ExitStatus::Success } else { ExitStatus::Failure };
+            tasks.runtime_exited(&task_id, &runtime_id, status)?;
+            Ok(json!({}))
         }),
         "hook.event" => with(id, params, |p: HookParams| {
             let (task_id, runtime_id) = (TaskId::parse(&p.task_id).ok(), RuntimeId::parse(&p.runtime_id).ok());
@@ -366,15 +406,14 @@ fn remove_socket(path: &Path) -> io::Result<()> {
     }
 }
 
-fn build_tasks(dirs: &Dirs, socket: &Path) -> io::Result<Tasks> {
+fn build_tasks(dirs: &Dirs, socket: &Path, exe: &Path) -> io::Result<Tasks> {
     let settings = Settings::resolve(|name| std::env::var(name).ok());
     let settings_path = dirs.config.join(SETTINGS_NAME);
     fs::create_dir_all(&dirs.config)?;
-    if !settings_path.exists() {
-        fs::write(&settings_path, "{}\n")?;
-    }
+    settings::ensure(&settings_path, &settings::generate(&exe.to_string_lossy()))?;
     let store = SqliteStore::open(&dirs.state.join(DB_NAME)).map_err(io::Error::other)?;
     let launch = LaunchConfig {
+        exe: exe.to_string_lossy().into_owned(),
         claude_path: settings.claude_path,
         settings_path: settings_path.to_string_lossy().into_owned(),
         socket: socket.to_string_lossy().into_owned(),
@@ -389,12 +428,12 @@ fn build_tasks(dirs: &Dirs, socket: &Path) -> io::Result<Tasks> {
 ///
 /// Fails with [`DaemonError::AlreadyRunning`] when another daemon holds the lock, and with
 /// the path or IO error that stopped startup or serving.
-pub fn run(dirs: &Dirs) -> Result<(), DaemonError> {
+pub fn run(dirs: &Dirs, exe: &Path) -> Result<(), DaemonError> {
     let socket = dirs.socket()?;
     ensure_state_dir(&dirs.state)?;
     let _lock = try_lock(&dirs.state.join(LOCK_NAME))?;
     // The store opens before the socket exists, so a refused file leaves nothing of ours behind.
-    let tasks = build_tasks(dirs, &socket)?;
+    let tasks = build_tasks(dirs, &socket, exe)?;
     remove_socket(&socket)?;
     let previous = rustix::process::umask(Mode::from_raw_mode(0o177));
     let bound = UnixListener::bind(&socket);
@@ -428,6 +467,7 @@ mod tests {
             Box::new(SystemClock),
             Box::new(UuidSource),
             LaunchConfig {
+                exe: "/x/lobstah".to_owned(),
                 claude_path: "claude".to_owned(),
                 settings_path: "/s.json".to_owned(),
                 socket: "/x".to_owned(),

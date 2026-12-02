@@ -33,6 +33,8 @@ pub struct HookEnv {
     pub socket: Option<PathBuf>,
     pub task_id: String,
     pub runtime_id: String,
+    /// The canonical path of this program. `main` resolves it once. `resolve` leaves it unset.
+    pub exe: Option<PathBuf>,
 }
 
 impl HookEnv {
@@ -45,6 +47,7 @@ impl HookEnv {
             socket: text("LOBSTAH_SOCKET").map(PathBuf::from),
             task_id: text("LOBSTAH_TASK_ID").map(|v| v.to_string_lossy().into_owned()).unwrap_or_default(),
             runtime_id: text("LOBSTAH_RUNTIME_ID").map(|v| v.to_string_lossy().into_owned()).unwrap_or_default(),
+            exe: None,
         }
     }
 }
@@ -108,19 +111,24 @@ pub fn forward(
     }
     let socket = env.socket.clone().or_else(fallback).ok_or(HookError::NoSocket)?;
     let params = json!({"task_id": env.task_id, "runtime_id": env.runtime_id, "event": event});
-    call_within(socket, params, timeout)
+    call_within(socket, METHOD, params, timeout)
 }
 
 /// Runs the call on a helper thread and stops waiting after `timeout`, whatever the daemon does.
 ///
 /// A stuck helper thread ends with the process.
-fn call_within(socket: PathBuf, params: Value, timeout: Duration) -> Result<(), HookError> {
+pub(crate) fn call_within(
+    socket: PathBuf,
+    method: &'static str,
+    params: Value,
+    timeout: Duration,
+) -> Result<(), HookError> {
     let late =
         || HookError::Call(CallError::Io(io::Error::new(io::ErrorKind::TimedOut, "the daemon did not answer in time")));
     let (tx, rx) = mpsc::channel();
     thread::Builder::new()
         .spawn(move || {
-            let _ = tx.send(rpc::call_timeout(&socket, METHOD, &params, timeout));
+            let _ = tx.send(rpc::call_timeout(&socket, method, &params, timeout));
         })
         .map_err(|e| HookError::Call(CallError::Io(e)))?;
     match rx.recv_timeout(timeout) {
@@ -159,7 +167,7 @@ mod tests {
     const EVENT: &str = r#"{"hook_event_name":"Stop","session_id":"s1"}"#;
 
     fn env_for(socket: &Path) -> HookEnv {
-        HookEnv { socket: Some(socket.to_path_buf()), task_id: "t1".to_owned(), runtime_id: "r1".to_owned() }
+        HookEnv { socket: Some(socket.to_path_buf()), task_id: "t1".to_owned(), runtime_id: "r1".to_owned(), exe: None }
     }
 
     fn no_fallback() -> Option<PathBuf> {

@@ -35,6 +35,9 @@ impl TaskStore for MemoryStore {
         let mut guard = self.tasks.lock().map_err(|_| AppError::Storage)?; // no-mut: the guard is edited in place
         let task = guard.iter_mut().find(|t| t.id == *id).ok_or(AppError::NotFound)?;
         task.lifecycle = lifecycle;
+        if lifecycle == Lifecycle::Open {
+            task.completed_at = None;
+        }
         updated_at.clone_into(&mut task.updated_at);
         Ok(())
     }
@@ -58,6 +61,9 @@ impl TaskStore for MemoryStore {
         let mut guard = self.tasks.lock().map_err(|_| AppError::Storage)?; // no-mut: the guard is edited in place
         let task = guard.iter_mut().find(|t| t.id == *id).ok_or(AppError::NotFound)?;
         (task.lifecycle, task.runtime, task.turn) = (lifecycle, runtime, turn);
+        if lifecycle == Lifecycle::Done {
+            task.completed_at = Some(updated_at.to_owned());
+        }
         updated_at.clone_into(&mut task.updated_at);
         Ok(())
     }
@@ -95,6 +101,7 @@ mod tests {
             tmux_session: SessionName::parse("x").unwrap(),
             created_at: s("a"),
             updated_at: s("a"),
+            completed_at: None,
         }
     }
 

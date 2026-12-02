@@ -35,13 +35,16 @@ const MIGRATIONS: &[&str] = &[
     // The turn starts as NEW, as the spec names it. Rows written before this slice hold NONE.
     "ALTER TABLE tasks ADD COLUMN runtime_id TEXT NOT NULL DEFAULT '';
     UPDATE tasks SET turn = 'NEW' WHERE turn = 'NONE';",
+    // Empty text means not done. Rows already done get their last update time.
+    "ALTER TABLE tasks ADD COLUMN completed_at TEXT NOT NULL DEFAULT '';
+    UPDATE tasks SET completed_at = updated_at WHERE lifecycle = 'DONE';",
 ];
 
 /// The ownership mark in `PRAGMA application_id`: the ASCII bytes of `LBSR`.
 const APPLICATION_ID: i64 = 0x4C42_5352;
 
 const COLUMNS: &str = "id, short_id, title, slug, origin, cwd, lifecycle, runtime, turn, \
-                       claude_session_id, tmux_session, created_at, updated_at, runtime_id";
+                       claude_session_id, tmux_session, created_at, updated_at, runtime_id, completed_at";
 
 /// Why the database could not be opened.
 #[derive(Debug)]
@@ -206,6 +209,12 @@ fn runtime_id(r: &Row<'_>) -> rusqlite::Result<Option<RuntimeId>> {
     if raw.is_empty() { Ok(None) } else { RuntimeId::parse(&raw).map(Some).map_err(|_| rusqlite::Error::InvalidQuery) }
 }
 
+/// Empty text means the task is not done.
+fn completed_at(r: &Row<'_>) -> rusqlite::Result<Option<String>> {
+    let raw: String = r.get(14)?;
+    Ok(if raw.is_empty() { None } else { Some(raw) })
+}
+
 fn row_to_task(r: &Row<'_>) -> rusqlite::Result<TaskRecord> {
     let lifecycle: String = r.get(6)?;
     let runtime: String = r.get(7)?;
@@ -225,13 +234,14 @@ fn row_to_task(r: &Row<'_>) -> rusqlite::Result<TaskRecord> {
         created_at: r.get(11)?,
         updated_at: r.get(12)?,
         runtime_id: runtime_id(r)?,
+        completed_at: completed_at(r)?,
     })
 }
 
 impl TaskStore for SqliteStore {
     fn insert(&self, t: &TaskRecord) -> Result<(), AppError> {
         let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
-        let sql = format!("INSERT INTO tasks ({COLUMNS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)");
+        let sql = format!("INSERT INTO tasks ({COLUMNS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)");
         conn.execute(
             &sql,
             params![
@@ -248,7 +258,8 @@ impl TaskStore for SqliteStore {
                 t.tmux_session.as_str(),
                 t.created_at,
                 t.updated_at,
-                t.runtime_id.as_ref().map_or("", RuntimeId::as_str)
+                t.runtime_id.as_ref().map_or("", RuntimeId::as_str),
+                t.completed_at.as_deref().unwrap_or("")
             ],
         )
         .map(|_| ())
@@ -278,7 +289,8 @@ impl TaskStore for SqliteStore {
         let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
         let changed = conn
             .execute(
-                "UPDATE tasks SET lifecycle = ?1, updated_at = ?2 WHERE id = ?3",
+                "UPDATE tasks SET lifecycle = ?1, updated_at = ?2, \
+                 completed_at = CASE WHEN ?1 = 'OPEN' THEN '' ELSE completed_at END WHERE id = ?3",
                 params![lifecycle.as_str(), updated_at, id.as_str()],
             )
             .map_err(|_| AppError::Storage)?;
@@ -307,7 +319,8 @@ impl TaskStore for SqliteStore {
         let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
         let changed = conn
             .execute(
-                "UPDATE tasks SET lifecycle = ?1, runtime = ?2, turn = ?3, updated_at = ?4 WHERE id = ?5",
+                "UPDATE tasks SET lifecycle = ?1, runtime = ?2, turn = ?3, updated_at = ?4, \
+                 completed_at = CASE WHEN ?1 = 'DONE' THEN ?4 ELSE completed_at END WHERE id = ?5",
                 params![lifecycle.as_str(), runtime.as_str(), turn.as_str(), updated_at, id.as_str()],
             )
             .map_err(|_| AppError::Storage)?;
@@ -372,6 +385,7 @@ mod tests {
             claude_session_id: ClaudeSessionId::from_bytes([n; 16]),
             created_at: "2030-01-01T00:00:00Z".to_owned(),
             updated_at: "2030-01-01T00:00:00Z".to_owned(),
+            completed_at: None,
         }
     }
 

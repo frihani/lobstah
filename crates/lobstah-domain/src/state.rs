@@ -147,6 +147,85 @@ pub fn end_turn(turn: Turn) -> Turn {
     if turn == Turn::Working { Turn::Waiting } else { turn }
 }
 
+/// How Claude ended, as the wrapper reports it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExitStatus {
+    /// Claude exited with status 0.
+    Success,
+    /// Claude exited with a non-zero status, or a signal ended it.
+    Failure,
+}
+
+/// What an exit report changes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExitEffect {
+    /// The daemon chose the state before the session ended, or no session was expected. Change nothing.
+    Nothing,
+    /// Claude ended by itself. The runtime becomes `None` and the turn becomes `turn`. A clean end also finishes the task.
+    Ended { done: bool, turn: Turn },
+}
+
+/// Decides what an exit report changes.
+///
+/// Only a runtime that was expected to be alive (`Starting` or `Live`) is touched. After a stop, done or
+/// archive the daemon has already saved its state, so the report that follows changes nothing.
+pub fn on_exit(now: States, status: ExitStatus) -> ExitEffect {
+    match now.runtime {
+        Runtime::Starting | Runtime::Live => {
+            ExitEffect::Ended { done: status == ExitStatus::Success, turn: end_turn(now.turn) }
+        }
+        Runtime::Paused | Runtime::Interrupted | Runtime::None => ExitEffect::Nothing,
+    }
+}
+
+/// The states after the daemon stops a session. A task with no runtime keeps none. Any other runtime is `Paused`.
+pub fn stop_states(now: States) -> States {
+    let runtime = if now.runtime == Runtime::None { Runtime::None } else { Runtime::Paused };
+    States { runtime, turn: end_turn(now.turn) }
+}
+
+#[cfg(test)]
+mod exit_tests {
+    use super::*;
+
+    fn at(runtime: Runtime, turn: Turn) -> States {
+        States { runtime, turn }
+    }
+
+    #[test]
+    fn a_clean_exit_of_an_expected_runtime_finishes_the_task() {
+        for runtime in [Runtime::Starting, Runtime::Live] {
+            let got = on_exit(at(runtime, Turn::Working), ExitStatus::Success);
+            assert_eq!(got, ExitEffect::Ended { done: true, turn: Turn::Waiting });
+        }
+    }
+
+    #[test]
+    fn a_failing_exit_ends_the_runtime_and_leaves_the_task_open() {
+        let got = on_exit(at(Runtime::Live, Turn::Working), ExitStatus::Failure);
+        assert_eq!(got, ExitEffect::Ended { done: false, turn: Turn::Waiting });
+        let idle = on_exit(at(Runtime::Starting, Turn::New), ExitStatus::Failure);
+        assert_eq!(idle, ExitEffect::Ended { done: false, turn: Turn::New });
+    }
+
+    #[test]
+    fn a_report_after_the_daemon_chose_the_state_changes_nothing() {
+        for runtime in [Runtime::Paused, Runtime::Interrupted, Runtime::None] {
+            for status in [ExitStatus::Success, ExitStatus::Failure] {
+                assert_eq!(on_exit(at(runtime, Turn::Working), status), ExitEffect::Nothing, "{runtime}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_stop_pauses_the_runtime_and_ends_a_working_turn() {
+        assert_eq!(stop_states(at(Runtime::Live, Turn::Working)), at(Runtime::Paused, Turn::Waiting));
+        assert_eq!(stop_states(at(Runtime::Starting, Turn::New)), at(Runtime::Paused, Turn::New));
+        assert_eq!(stop_states(at(Runtime::Paused, Turn::Waiting)), at(Runtime::Paused, Turn::Waiting));
+        assert_eq!(stop_states(at(Runtime::None, Turn::Waiting)), at(Runtime::None, Turn::Waiting));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -45,6 +45,7 @@ lobstah done <task> [--force]   # mark done, stop its tmux session
 lobstah reopen <task>           # back to open, session not restarted
 lobstah archive <task> [--force]  # archive, stop its tmux session
 lobstah hook                    # Claude hook: reads one event on stdin, always exits 0
+lobstah runtime --task-id <id> --runtime-id <id> -- <claude...>   # session wrapper
 lobstah help
 ```
 
@@ -52,7 +53,12 @@ The daemon does not detach yet. Start it from a service manager or tmux.
 
 The daemon stores tasks in SQLite. `task.create` starts a tmux session that runs Claude.
 `list`, `rename`, `done`, `reopen` and `archive` work on these tasks.
-`--force` stops a task while Claude is working on it. `hook` runs inside the task's session, not by hand.
+`--force` stops a task while Claude is working on it. `hook` and `runtime` run inside the task's session, not by hand.
+
+Each session runs `lobstah runtime`, which runs Claude as a child process.
+When Claude exits with status 0, the task is marked done. Any other exit leaves the task open.
+The RPC method `task.stop` ends a session and keeps the task open. It has no CLI command yet.
+The daemon writes `claude-settings.json` in the config directory at start. It holds only the hooks.
 
 ## Configuration
 

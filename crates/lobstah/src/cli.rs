@@ -13,6 +13,7 @@ use crate::hooks::{self, HookEnv};
 use crate::output;
 use crate::paths::Dirs;
 use crate::rpc;
+use crate::runtime::{self, Launch};
 
 #[derive(Parser)]
 #[command(name = "lobstah", version, about = "Local task and session manager for Claude Code")]
@@ -63,6 +64,16 @@ enum Command {
         /// Stop the task even when Claude is working
         #[arg(long)]
         force: bool,
+    },
+    /// Run Claude in this terminal and tell the daemon how it ended. The daemon starts it in each session
+    Runtime {
+        #[arg(long)]
+        task_id: String,
+        #[arg(long)]
+        runtime_id: String,
+        /// The Claude program and its arguments
+        #[arg(last = true, required = true)]
+        claude: Vec<String>,
     },
     /// Send a Claude hook event from stdin to the daemon. Always exits 0
     Hook,
@@ -132,7 +143,8 @@ fn execute(
     match command {
         Command::Version => output::line(out, &format!("lobstah {}", env!("CARGO_PKG_VERSION")))?,
         Command::Daemon { detached } => {
-            return match daemon::run(&resolve_dirs()?) {
+            let exe = hook_env.exe.as_deref().ok_or("cannot resolve the path of this program")?;
+            return match daemon::run(&resolve_dirs()?, exe) {
                 Err(DaemonError::AlreadyRunning) if *detached => Ok(ExitCode::SUCCESS),
                 Err(e) => Err(e.into()),
                 Ok(()) => Ok(ExitCode::SUCCESS),
@@ -145,6 +157,10 @@ fn execute(
         Command::Done { task, force } => finish(out, Verb::Done, &task.join(" "), *force)?,
         Command::Reopen { task } => finish(out, Verb::Reopen, &task.join(" "), false)?,
         Command::Archive { task, force } => finish(out, Verb::Archive, &task.join(" "), *force)?,
+        Command::Runtime { task_id, runtime_id, claude } => {
+            let launch = Launch { task_id: task_id.clone(), runtime_id: runtime_id.clone(), argv: claude.clone() };
+            return Ok(runtime::run(hook_env, &launch));
+        }
         Command::Hook => {
             let default_socket = || resolve_dirs().ok().and_then(|dirs| dirs.socket().ok());
             return Ok(hooks::run(hook_env, default_socket, stdin));
