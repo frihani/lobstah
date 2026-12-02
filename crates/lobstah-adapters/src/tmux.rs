@@ -31,6 +31,22 @@ impl TmuxClient {
     }
 }
 
+/// What `has-session` prints when the session is gone, as tmux 3.6 words it (`strings` on the binary).
+/// Each entry is a list of substrings that must all appear. Any other failure is a fault, not "gone".
+const GONE: &[&[&str]] =
+    &[&["can't find session"], &["no server running"], &["error connecting to", "(No such file or directory)"]];
+
+/// Reads one `has-session` result. `Ok(false)` only when tmux says the session or server is missing.
+fn read_has_session(success: bool, stderr: &str) -> Result<bool, AppError> {
+    if success {
+        Ok(true)
+    } else if GONE.iter().any(|parts| parts.iter().all(|p| stderr.contains(p))) {
+        Ok(false)
+    } else {
+        Err(AppError::Runtime)
+    }
+}
+
 fn base(socket: &str, rest: &[&str]) -> Vec<String> {
     ["-L", socket].iter().chain(rest.iter()).map(|s| (*s).to_owned()).collect()
 }
@@ -80,7 +96,14 @@ impl Tmux for TmuxClient {
     }
 
     fn has_session(&self, name: &SessionName) -> Result<bool, AppError> {
-        self.run(&has_session_args(&self.socket, name))
+        let out = Command::new(&self.binary)
+            .args(has_session_args(&self.socket, name))
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .output()
+            .map_err(|_| AppError::Runtime)?;
+        read_has_session(out.status.success(), &String::from_utf8_lossy(&out.stderr))
     }
 
     fn kill_session(&self, name: &SessionName) -> Result<(), AppError> {
@@ -102,6 +125,34 @@ mod tests {
             cwd: "/w/x".to_owned(),
             env: vec![("A".to_owned(), "1".to_owned()), ("B".to_owned(), "two words".to_owned())],
             command: vec!["/bin/claude".to_owned(), "--session-id".to_owned(), "u".to_owned()],
+        }
+    }
+
+    #[test]
+    fn has_session_gone_only_for_the_messages_tmux_uses() {
+        for gone in [
+            "can't find session: lb-1-x",
+            "no server running on /tmp/tmux-1000/lobstah",
+            "error connecting to /tmp/tmux-1000/lobstah (No such file or directory)",
+        ] {
+            assert_eq!(read_has_session(false, gone), Ok(false), "{gone}");
+        }
+    }
+
+    #[test]
+    fn has_session_exit_zero_is_true() {
+        assert_eq!(read_has_session(true, ""), Ok(true));
+    }
+
+    #[test]
+    fn has_session_unknown_failures_are_errors() {
+        for fault in [
+            "protocol version mismatch (client 8, server 7)",
+            "permission denied",
+            "error connecting to /s (Permission denied)",
+            "",
+        ] {
+            assert_eq!(read_has_session(false, fault), Err(AppError::Runtime), "{fault}");
         }
     }
 

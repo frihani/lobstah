@@ -2,7 +2,7 @@
 
 use std::sync::Mutex;
 
-use lobstah_app::{AppError, TaskRecord, TaskStore};
+use lobstah_app::{AppError, RuntimeInfo, TaskRecord, TaskStore};
 use lobstah_domain::ids::TaskId;
 use lobstah_domain::state::{Runtime, Turn};
 use lobstah_domain::task::Lifecycle;
@@ -68,6 +68,15 @@ impl TaskStore for MemoryStore {
         Ok(())
     }
 
+    fn set_runtime(&self, id: &TaskId, info: &RuntimeInfo, updated_at: &str) -> Result<(), AppError> {
+        let mut guard = self.tasks.lock().map_err(|_| AppError::Storage)?; // no-mut: the guard is edited in place
+        let task = guard.iter_mut().find(|t| t.id == *id).ok_or(AppError::NotFound)?;
+        task.runtime_id.clone_from(&info.runtime_id);
+        (task.runtime, task.recovery, task.claude_started) = (info.runtime, info.recovery, info.claude_started);
+        updated_at.clone_into(&mut task.updated_at);
+        Ok(())
+    }
+
     fn delete(&self, id: &TaskId) -> Result<(), AppError> {
         let mut guard = self.tasks.lock().map_err(|_| AppError::Storage)?; // no-mut: the guard is edited in place
         let before = guard.len();
@@ -97,6 +106,8 @@ mod tests {
             runtime: Runtime::Starting,
             turn: Turn::New,
             runtime_id: None,
+            recovery: lobstah_domain::state::Recovery::None,
+            claude_started: false,
             claude_session_id: ClaudeSessionId::from_bytes([0; 16]),
             tmux_session: SessionName::parse("x").unwrap(),
             created_at: s("a"),
@@ -159,6 +170,24 @@ mod tests {
         assert_eq!((got[1].lifecycle, got[1].runtime, got[1].turn), (Lifecycle::Done, Runtime::None, Turn::Waiting));
         assert_eq!(got[1].updated_at, "z");
         assert_eq!(s.set_ended(&tid(3), Lifecycle::Done, Runtime::None, Turn::New, "z"), Err(AppError::NotFound));
+    }
+
+    #[test]
+    fn set_runtime_changes_only_the_named_task() {
+        let s = MemoryStore::default();
+        s.insert(&task(&tid(1))).unwrap();
+        s.insert(&task(&tid(2))).unwrap();
+        let info = RuntimeInfo {
+            runtime_id: None,
+            runtime: Runtime::Paused,
+            recovery: lobstah_domain::state::Recovery::Resumable,
+            claude_started: true,
+        };
+        s.set_runtime(&tid(2), &info, "z").unwrap();
+        let got = s.list().unwrap();
+        assert_eq!((got[0].runtime, got[0].claude_started), (Runtime::Starting, false));
+        assert_eq!((got[1].runtime, got[1].claude_started, got[1].updated_at.as_str()), (Runtime::Paused, true, "z"));
+        assert_eq!(s.set_runtime(&tid(3), &info, "z"), Err(AppError::NotFound));
     }
 
     #[test]

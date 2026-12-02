@@ -4,9 +4,9 @@
 
 Lobstah is a local daemon and CLI that runs many independent Claude Code tasks on one
 machine. A terminal and a Telegram topic are peer control surfaces for the same task.
-This repository is a from-scratch Rust rewrite. It is in early development. The daemon runs and answers `daemon.ping`, `task.create`, `task.list`, `task.get`, `task.rename`, `task.complete`, `task.reopen`, `task.archive`, `task.delete` and `hook.event`.
+This repository is a from-scratch Rust rewrite. It is in early development. The daemon runs and answers `daemon.ping`, `task.create`, `task.list`, `task.get`, `task.rename`, `task.complete`, `task.reopen`, `task.archive`, `task.delete`, `task.attach` and `hook.event`.
 Tasks live in SQLite, and each task runs Claude in a tmux session. The CLI has
-`daemon`, `version`, `list`, `rename`, `done`, `reopen`, `archive`, `hook` and `help`. Delete has an RPC method and no CLI command yet.
+`daemon`, `version`, `list`, `rename`, `done`, `reopen`, `archive`, `attach`, `hook` and `help`. Delete has an RPC method and no CLI command yet.
 
 ## Tech stack
 
@@ -50,7 +50,7 @@ Surface roles:
 |---|---|
 | `daemon` | Single writer of state. Owns the socket and the lock. Maps app errors to wire codes in `code_for`. |
 | `rpc` | Local protocol: frames, error codes, request parsing, and the client `call`. |
-| `cli` | Argument parsing with `clap`. Holds no state. Commands: `daemon [--detached]`, `version`, `list [--json] [--all]`, `rename`, `done [--force]`, `reopen`, `archive [--force]`, `hook`, `help`. |
+| `cli` | Argument parsing with `clap`. Holds no state. Commands: `daemon [--detached]`, `version`, `list [--json] [--all]`, `rename`, `done [--force]`, `reopen`, `archive [--force]`, `attach [--reopen]`, `hook`, `help`. |
 | `timefmt` | RFC 3339 UTC timestamps without a time crate. |
 | `hooks` | The `hook` command. Reads one Claude event from stdin and sends `hook.event`. Always exits 0 and prints nothing. |
 | `runtime` | The tmux-resident wrapper around `claude`. |
@@ -120,3 +120,16 @@ Add a row when you add a pattern that others should copy.
 - `task.stop` (RPC only) saves runtime `PAUSED` and ends a `WORKING` turn in one write, then kills that task's session by its exact stored name. It never changes the lifecycle and needs no `force`. A repeat succeeds.
 - The daemon writes `<config dir>/claude-settings.json` at start with mode 0600. It holds 10 hook events in exec form (`command` plus `args: ["hook"]`). The binary path comes from `current_exe`, resolved once in `main`. The file is replaced through a rename. A file whose `hooks` already match is left alone, so other keys survive.
 - The task view adds `tmux_alive` (one `has-session` call per open task with a `STARTING` or `LIVE` runtime) and `completed_at` (set when the task becomes done, cleared on reopen).
+- Restart safety: a daemon start or stop never kills a tmux session. Attach and recovery never kill or relaunch a session whose runtime is `STARTING` or `LIVE`.
+- Attach decision is one pure function, `lobstah_domain::state::plan_attach`. It returns the session, refuses (`TASK_DONE`, `RECOVERY_REQUIRED`) or resumes. `Tasks::attach_task` runs it.
+- Attach order: selector errors, done or archived (`TASK_DONE`, unless `reopen`), interrupted work (`RECOVERY_REQUIRED`), live session (return it), else resume. `reopen` starts nothing by itself.
+- Resume starts a new session with the same name and a new runtime id. The turn is kept. The command uses `--resume <id>` once `runtime.started` arrived for that Claude session id, else `--session-id <id>` again.
+- Resume drops the launch arguments of `task.create`, because the store does not keep them yet.
+- Attach kills a session only when the exact session exists and the runtime is not `STARTING` or `LIVE`. That session is stale. A tmux failure kills nothing.
+- The boot check (`Tasks::reconcile_boot`) runs once at daemon start, before the socket serves. It asks `has-session` with the exact name, once per task recorded `STARTING` or `LIVE`.
+- The boot check keeps a found session as it is. For a missing one it sets `INTERRUPTED` and `INTERRUPTED_WORK` when the turn is `WORKING`, `QUESTION` or `PERMISSION`, else `PAUSED` and `RESUMABLE`.
+- The boot check never starts or kills a session. When tmux cannot run, it changes nothing. It never uses `list-sessions`.
+- Task view adds `recovery`: `NONE`, `RESUMABLE` or `INTERRUPTED_WORK`. Nothing clears `INTERRUPTED_WORK` yet, because `lobstah recover` is not built.
+- `lobstah attach <task> [--reopen]` calls `task.attach`, then replaces the process with `tmux -L <socket> attach-session -t =<name>`. It exits 1 with `attach needs a terminal` when input is not a terminal.
+- `runtime.started` and `runtime.exited` act only for the task's current runtime id. A late report from a replaced session changes nothing.
+- The wrapper sends no `runtime.exited` after SIGHUP or SIGTERM. The daemon or tmux ended that session, so a killed session keeps its recorded runtime until the boot check or attach acts.

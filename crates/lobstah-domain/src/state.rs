@@ -4,6 +4,8 @@
 
 use core::fmt;
 
+use crate::task::Lifecycle;
+
 /// What the operating-system process behind a task is doing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Runtime {
@@ -184,6 +186,104 @@ pub fn stop_states(now: States) -> States {
     States { runtime, turn: end_turn(now.turn) }
 }
 
+/// What the boot check found out about a task whose session is gone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Recovery {
+    /// Nothing to recover.
+    None,
+    /// The session ended with no work in flight. Attach resumes it.
+    Resumable,
+    /// The session vanished while Claude was working. Attach refuses until the user confirms.
+    InterruptedWork,
+}
+
+impl Recovery {
+    /// The wire and storage name.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::None => "NONE",
+            Self::Resumable => "RESUMABLE",
+            Self::InterruptedWork => "INTERRUPTED_WORK",
+        }
+    }
+
+    /// The state with this name, if any.
+    pub fn parse(name: &str) -> Option<Self> {
+        [Self::None, Self::Resumable, Self::InterruptedWork].into_iter().find(|s| s.as_str() == name)
+    }
+}
+
+/// The states for a task that the daemon recorded as running but whose session is gone at boot.
+///
+/// A turn that was cut off (working, a question or a permission prompt) is interrupted work.
+/// Any other turn pauses the task, and attach can resume it.
+pub fn classify_lost(turn: Turn) -> (Runtime, Recovery) {
+    match turn {
+        Turn::Working | Turn::Question | Turn::Permission => (Runtime::Interrupted, Recovery::InterruptedWork),
+        Turn::New | Turn::Waiting | Turn::Error => (Runtime::Paused, Recovery::Resumable),
+    }
+}
+
+/// The facts that decide an attach.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AttachFacts {
+    pub lifecycle: Lifecycle,
+    pub recovery: Recovery,
+    /// The runtime state the daemon recorded.
+    pub runtime: Runtime,
+    /// A tmux session with the task's exact name exists now.
+    pub session_exists: bool,
+    /// The wrapper reported that Claude started under the task's Claude session id.
+    pub claude_started: bool,
+}
+
+/// Why an attach is refused.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    /// The task is done or archived.
+    Done,
+    /// The task was interrupted mid-turn and needs confirmation.
+    RecoveryRequired,
+}
+
+/// Which flag the new Claude command gets.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ClaudeArg {
+    /// `--resume <id>`: Claude already ran under this id.
+    Resume,
+    /// `--session-id <id>`: Claude never started under this id.
+    SessionId,
+}
+
+/// What an attach does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AttachPlan {
+    /// Hand back the live session. Start nothing.
+    Return,
+    /// Do nothing and report the reason.
+    Refuse(Refusal),
+    /// Start a new runtime in a session of the same name.
+    ///
+    /// `stale_session` is true when a session of that name exists although the runtime is not
+    /// `Starting` or `Live`. Only then may the caller kill it first.
+    Resume { claude: ClaudeArg, stale_session: bool },
+}
+
+/// Decides an attach. A recorded `Starting` or `Live` runtime with an existing session is never replaced.
+pub fn plan_attach(f: AttachFacts) -> AttachPlan {
+    if f.lifecycle != Lifecycle::Open {
+        return AttachPlan::Refuse(Refusal::Done);
+    }
+    if f.recovery == Recovery::InterruptedWork {
+        return AttachPlan::Refuse(Refusal::RecoveryRequired);
+    }
+    if matches!(f.runtime, Runtime::Starting | Runtime::Live) && f.session_exists {
+        return AttachPlan::Return;
+    }
+    let claude = if f.claude_started { ClaudeArg::Resume } else { ClaudeArg::SessionId };
+    AttachPlan::Resume { claude, stale_session: f.session_exists }
+}
+
 #[cfg(test)]
 mod exit_tests {
     use super::*;
@@ -316,5 +416,96 @@ mod tests {
             assert_eq!(HookKind::from_name(name), HookKind::Other, "{name}");
         }
         assert_eq!(apply_hook(HookKind::Other, at(Runtime::Live, Turn::Working), true), None);
+    }
+}
+
+#[cfg(test)]
+mod attach_tests {
+    use super::*;
+
+    fn facts(runtime: Runtime, session_exists: bool) -> AttachFacts {
+        AttachFacts {
+            lifecycle: Lifecycle::Open,
+            recovery: Recovery::None,
+            runtime,
+            session_exists,
+            claude_started: true,
+        }
+    }
+
+    #[test]
+    fn a_live_or_starting_runtime_with_its_session_is_returned() {
+        for runtime in [Runtime::Starting, Runtime::Live] {
+            assert_eq!(plan_attach(facts(runtime, true)), AttachPlan::Return, "{runtime}");
+        }
+    }
+
+    #[test]
+    fn a_recorded_runtime_whose_session_is_gone_resumes_without_a_kill() {
+        for runtime in [Runtime::Starting, Runtime::Live] {
+            let want = AttachPlan::Resume { claude: ClaudeArg::Resume, stale_session: false };
+            assert_eq!(plan_attach(facts(runtime, false)), want, "{runtime}");
+        }
+    }
+
+    #[test]
+    fn a_session_with_no_live_runtime_is_stale_and_replaced() {
+        for runtime in [Runtime::Paused, Runtime::Interrupted, Runtime::None] {
+            let want = AttachPlan::Resume { claude: ClaudeArg::Resume, stale_session: true };
+            assert_eq!(plan_attach(facts(runtime, true)), want, "{runtime}");
+        }
+    }
+
+    #[test]
+    fn a_paused_task_without_a_session_resumes_with_no_stale_session() {
+        let want = AttachPlan::Resume { claude: ClaudeArg::Resume, stale_session: false };
+        assert_eq!(plan_attach(facts(Runtime::Paused, false)), want);
+    }
+
+    #[test]
+    fn claude_that_never_started_gets_the_session_id_flag_again() {
+        let f = AttachFacts { claude_started: false, ..facts(Runtime::Paused, false) };
+        assert_eq!(plan_attach(f), AttachPlan::Resume { claude: ClaudeArg::SessionId, stale_session: false });
+    }
+
+    #[test]
+    fn a_done_or_archived_task_is_refused() {
+        for lifecycle in [Lifecycle::Done, Lifecycle::Archived] {
+            let f = AttachFacts { lifecycle, ..facts(Runtime::None, false) };
+            assert_eq!(plan_attach(f), AttachPlan::Refuse(Refusal::Done));
+        }
+    }
+
+    #[test]
+    fn interrupted_work_is_refused_even_with_a_session() {
+        for session_exists in [false, true] {
+            let f = AttachFacts { recovery: Recovery::InterruptedWork, ..facts(Runtime::Interrupted, session_exists) };
+            assert_eq!(plan_attach(f), AttachPlan::Refuse(Refusal::RecoveryRequired));
+        }
+    }
+
+    #[test]
+    fn a_resumable_task_is_resumed() {
+        let f = AttachFacts { recovery: Recovery::Resumable, ..facts(Runtime::Paused, false) };
+        assert!(matches!(plan_attach(f), AttachPlan::Resume { .. }));
+    }
+
+    #[test]
+    fn a_lost_session_is_classified_by_the_turn() {
+        for turn in [Turn::Working, Turn::Question, Turn::Permission] {
+            assert_eq!(classify_lost(turn), (Runtime::Interrupted, Recovery::InterruptedWork), "{turn}");
+        }
+        for turn in [Turn::New, Turn::Waiting, Turn::Error] {
+            assert_eq!(classify_lost(turn), (Runtime::Paused, Recovery::Resumable), "{turn}");
+        }
+    }
+
+    #[test]
+    fn recovery_names_round_trip() {
+        for r in [Recovery::None, Recovery::Resumable, Recovery::InterruptedWork] {
+            assert_eq!(Recovery::parse(r.as_str()), Some(r));
+        }
+        assert_eq!(Recovery::InterruptedWork.as_str(), "INTERRUPTED_WORK");
+        assert_eq!(Recovery::parse("resumable"), None);
     }
 }

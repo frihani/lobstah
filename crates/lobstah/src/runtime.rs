@@ -77,6 +77,14 @@ pub fn supervise(argv: &[String], stop: &AtomicBool, grace: Duration, started: i
     Report::of(status)
 }
 
+/// Whether the wrapper reports the exit to the daemon. `stopped` is true after SIGHUP or SIGTERM.
+///
+/// When tmux ends the session, the daemon either asked for it and already saved the state it wants,
+/// or the session was lost and the next attach or daemon start classifies it.
+fn sends_exit_report(stopped: bool) -> bool {
+    !stopped
+}
+
 /// The body of `lobstah runtime`. It exits 0 whatever happened and prints nothing.
 ///
 /// `runtime.started` goes out after the child starts, so a slow daemon never delays Claude.
@@ -99,7 +107,9 @@ pub fn run(env: &HookEnv, launch: &Launch) -> ExitCode {
         "task_id": launch.task_id, "runtime_id": launch.runtime_id,
         "exit_code": report.exit_code, "clean": report.clean,
     });
-    tell("runtime.exited", exited);
+    if sends_exit_report(stop.load(Ordering::Relaxed)) {
+        tell("runtime.exited", exited);
+    }
     ExitCode::SUCCESS
 }
 
@@ -130,6 +140,12 @@ mod tests {
         let stop = AtomicBool::new(true);
         let report = supervise(&argv(&["/bin/sleep", "30"]), &stop, Duration::from_millis(100), || {});
         assert_eq!(report, Report { exit_code: -1, clean: false });
+    }
+
+    #[test]
+    fn an_exit_report_goes_out_only_when_the_child_ended_by_itself() {
+        assert!(sends_exit_report(false));
+        assert!(!sends_exit_report(true));
     }
 
     #[test]

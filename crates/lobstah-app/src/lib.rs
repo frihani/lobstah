@@ -6,7 +6,8 @@ use std::sync::{Mutex, MutexGuard};
 use lobstah_domain::ids::{ClaudeSessionId, RuntimeId, SessionName, ShortId, TaskId};
 use lobstah_domain::naming::{self, Candidate, Selection};
 use lobstah_domain::state::{
-    ExitEffect, ExitStatus, HookKind, Runtime, States, Turn, apply_hook, end_turn, needs_force, on_exit, stop_states,
+    AttachFacts, AttachPlan, ClaudeArg, ExitEffect, ExitStatus, HookKind, Recovery, Refusal, Runtime, States, Turn,
+    apply_hook, classify_lost, end_turn, needs_force, on_exit, plan_attach, stop_states,
 };
 use lobstah_domain::task::{Action, Lifecycle, transition};
 
@@ -32,6 +33,10 @@ pub struct TaskRecord {
     pub updated_at: String,
     /// RFC 3339 UTC. Set when the task becomes done.
     pub completed_at: Option<String>,
+    /// What the boot check found. `None` unless it found the session gone.
+    pub recovery: Recovery,
+    /// True once the wrapper reported that Claude started under `claude_session_id`. Resume then uses `--resume`.
+    pub claude_started: bool,
 }
 
 /// The input of `create_task`.
@@ -49,6 +54,25 @@ pub struct Created {
     pub task_id: TaskId,
     pub runtime_id: RuntimeId,
     pub tmux_session: SessionName,
+}
+
+/// What `attach_task` returns.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Attached {
+    pub task_id: TaskId,
+    pub tmux_session: SessionName,
+    pub runtime_id: RuntimeId,
+    /// True only when this call started a new session.
+    pub resumed: bool,
+}
+
+/// The runtime fields of a task, written together.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RuntimeInfo {
+    pub runtime_id: Option<RuntimeId>,
+    pub runtime: Runtime,
+    pub recovery: Recovery,
+    pub claude_started: bool,
 }
 
 /// A terminal session to start. The command is an argument vector, never a shell string.
@@ -87,6 +111,10 @@ pub enum AppError {
     Runtime,
     /// Claude is working. The action needs `Force::Yes`.
     Working,
+    /// The task is done or archived. Reopen it first.
+    TaskDone,
+    /// The task was interrupted mid-turn and needs confirmation.
+    RecoveryRequired,
 }
 
 impl fmt::Display for AppError {
@@ -99,6 +127,10 @@ impl fmt::Display for AppError {
             Self::InvalidTransition => f.write_str("the task state does not allow this action"),
             Self::Runtime => f.write_str("the terminal session failed"),
             Self::Working => f.write_str("Claude is still working on this task. Run again with --force to stop it"),
+            Self::TaskDone => f.write_str("the task is done or archived. Reopen it first"),
+            Self::RecoveryRequired => {
+                f.write_str("Claude was working when this task was interrupted. It needs recovery first")
+            }
         }
     }
 }
@@ -155,6 +187,13 @@ pub trait TaskStore: Send + Sync {
         turn: Turn,
         updated_at: &str,
     ) -> Result<(), AppError>;
+
+    /// Sets the runtime id, runtime state, recovery state and started flag of the task with exactly this id.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`AppError::NotFound`] or [`AppError::Storage`].
+    fn set_runtime(&self, id: &TaskId, info: &RuntimeInfo, updated_at: &str) -> Result<(), AppError>;
 
     /// Removes the task with exactly this id.
     ///
@@ -285,6 +324,40 @@ impl Tasks {
         self.changing.lock().map_err(|_| AppError::Storage)
     }
 
+    /// The wrapper command. `claude` is the flag and the Claude session id: `--session-id` or `--resume`.
+    fn wrapper_command(
+        &self,
+        id: &TaskId,
+        runtime_id: &RuntimeId,
+        claude: (&str, &ClaudeSessionId),
+        extra: &[String],
+    ) -> Vec<String> {
+        let fixed = [
+            self.launch.exe.as_str(),
+            "runtime",
+            "--task-id",
+            id.as_str(),
+            "--runtime-id",
+            runtime_id.as_str(),
+            "--",
+            self.launch.claude_path.as_str(),
+            claude.0,
+            claude.1.as_str(),
+            "--settings",
+            self.launch.settings_path.as_str(),
+        ];
+        fixed.iter().map(|s| (*s).to_owned()).chain(extra.iter().cloned()).collect()
+    }
+
+    /// The environment of a session. The hook and the wrapper read it.
+    fn session_env(&self, id: &TaskId, runtime_id: &RuntimeId) -> Vec<(String, String)> {
+        vec![
+            ("LOBSTAH_TASK_ID".to_owned(), id.to_string()),
+            ("LOBSTAH_RUNTIME_ID".to_owned(), runtime_id.to_string()),
+            ("LOBSTAH_SOCKET".to_owned(), self.launch.socket.clone()),
+        ]
+    }
+
     /// Creates a task and starts its terminal session. The title is the last part of the directory.
     ///
     /// # Errors
@@ -317,26 +390,8 @@ impl Tasks {
         let slug = naming::unique_slug(&naming::slug(&title, short_id.as_str()), short_id.as_str(), &taken);
         let tmux_session = naming::session_name(&short_id, &slug)
             .map_err(|_| AppError::InvalidInput("the session name has a character tmux treats as special"))?;
-        let fixed = [
-            self.launch.exe.as_str(),
-            "runtime",
-            "--task-id",
-            id.as_str(),
-            "--runtime-id",
-            runtime_id.as_str(),
-            "--",
-            self.launch.claude_path.as_str(),
-            "--session-id",
-            claude_session_id.as_str(),
-            "--settings",
-            self.launch.settings_path.as_str(),
-        ];
-        let command = fixed.iter().map(|s| (*s).to_owned()).chain(input.launch_args.iter().cloned()).collect();
-        let env = vec![
-            ("LOBSTAH_TASK_ID".to_owned(), id.to_string()),
-            ("LOBSTAH_RUNTIME_ID".to_owned(), runtime_id.to_string()),
-            ("LOBSTAH_SOCKET".to_owned(), self.launch.socket.clone()),
-        ];
+        let command = self.wrapper_command(&id, &runtime_id, ("--session-id", &claude_session_id), &input.launch_args);
+        let env = self.session_env(&id, &runtime_id);
         let spec = SessionSpec { name: tmux_session.clone(), cwd: cwd.to_owned(), env, command };
         if self.tmux.has_session(&tmux_session)? {
             return Err(AppError::Runtime);
@@ -364,6 +419,8 @@ impl Tasks {
             created_at: now.clone(),
             updated_at: now,
             completed_at: None,
+            recovery: Recovery::None,
+            claude_started: false,
         };
         if let Err(e) = self.store.insert(&record) {
             let _ = self.tmux.kill_session(&tmux_session);
@@ -504,24 +561,148 @@ impl Tasks {
 
     /// Tells whether the task's session exists: an open task with a `Starting` or `Live` runtime and a tmux session.
     ///
-    /// This costs one tmux call per such task, which is fine for a local list. A tmux failure counts as not alive.
+    /// This costs one tmux call per such task, which is fine for a local list. A tmux failure counts as not alive, which only shows in the list and changes no state.
     pub fn session_alive(&self, task: &TaskRecord) -> bool {
         task.lifecycle == Lifecycle::Open
             && matches!(task.runtime, Runtime::Starting | Runtime::Live)
             && self.tmux.has_session(&task.tmux_session).unwrap_or(false)
     }
 
-    /// Checks that the wrapper's runtime id belongs to a task. It changes nothing.
+    /// Records that Claude started under the task's session id. A later resume then uses `--resume`.
+    ///
+    /// A report from a runtime id that is not the task's current one is refused, so a replaced session cannot set it.
     ///
     /// # Errors
     ///
     /// Fails with [`AppError::NotFound`] when no task has this id and runtime id, or with the store error.
     pub fn runtime_started(&self, task_id: &TaskId, runtime_id: &RuntimeId) -> Result<(), AppError> {
+        let _changing = self.guard()?;
         let all = self.store.list()?;
-        all.iter()
-            .any(|t| t.id == *task_id && t.runtime_id.as_ref() == Some(runtime_id))
-            .then_some(())
-            .ok_or(AppError::NotFound)
+        let task = all
+            .iter()
+            .find(|t| t.id == *task_id && t.runtime_id.as_ref() == Some(runtime_id))
+            .ok_or(AppError::NotFound)?;
+        if task.claude_started {
+            return Ok(());
+        }
+        let info = RuntimeInfo {
+            runtime_id: task.runtime_id.clone(),
+            runtime: task.runtime,
+            recovery: task.recovery,
+            claude_started: true,
+        };
+        self.store.set_runtime(&task.id, &info, &self.clock.now())
+    }
+
+    /// Hands back the task's live session, or starts a new one that resumes Claude. `plan_attach` decides.
+    ///
+    /// With `reopen`, a done or archived task is planned as open, and the reopen is saved only after the
+    /// attach succeeds. A refusal or a tmux failure leaves the lifecycle as it was. A session is killed
+    /// only when its runtime is not `STARTING` or `LIVE`. A tmux failure kills nothing and fails the call.
+    ///
+    /// # Errors
+    ///
+    /// Fails with the lookup or store error, [`AppError::TaskDone`], [`AppError::RecoveryRequired`], or
+    /// [`AppError::Runtime`] when tmux cannot be used.
+    pub fn attach_task(&self, selector: &str, reopen: bool) -> Result<Attached, AppError> {
+        let _changing = self.guard()?;
+        let found = self.get_task(selector)?;
+        let reopening = reopen && found.lifecycle != Lifecycle::Open;
+        let task = if reopening {
+            TaskRecord { lifecycle: Lifecycle::Open, completed_at: None, updated_at: self.clock.now(), ..found }
+        } else {
+            found
+        };
+        let facts = |session_exists: bool| AttachFacts {
+            lifecycle: task.lifecycle,
+            recovery: task.recovery,
+            runtime: task.runtime,
+            session_exists,
+            claude_started: task.claude_started,
+        };
+        // A refusal does not depend on tmux, so tmux is asked only when the plan needs the answer.
+        let plan = match plan_attach(facts(false)) {
+            refused @ AttachPlan::Refuse(_) => refused,
+            _ => plan_attach(facts(self.tmux.has_session(&task.tmux_session)?)),
+        };
+        let attached = match plan {
+            AttachPlan::Refuse(Refusal::Done) => Err(AppError::TaskDone),
+            AttachPlan::Refuse(Refusal::RecoveryRequired) => Err(AppError::RecoveryRequired),
+            AttachPlan::Return => {
+                let runtime_id = task.runtime_id.clone().ok_or(AppError::Runtime)?;
+                Ok(Attached {
+                    task_id: task.id.clone(),
+                    tmux_session: task.tmux_session.clone(),
+                    runtime_id,
+                    resumed: false,
+                })
+            }
+            AttachPlan::Resume { claude, stale_session } => self.resume(&task, claude, stale_session),
+        }?;
+        if reopening {
+            self.store.set_lifecycle(&task.id, Lifecycle::Open, &task.updated_at)?;
+        }
+        Ok(attached)
+    }
+
+    /// Starts a new runtime for the task in a session of the same name. The caller holds the lock.
+    fn resume(&self, task: &TaskRecord, claude: ClaudeArg, stale_session: bool) -> Result<Attached, AppError> {
+        check_cwd(&task.cwd)?;
+        check_launch(&[&self.launch.exe, &self.launch.claude_path, &self.launch.settings_path])?;
+        let runtime_id = RuntimeId::from_bytes(self.ids.uuid_bytes());
+        let flag = match claude {
+            ClaudeArg::Resume => "--resume",
+            ClaudeArg::SessionId => "--session-id",
+        };
+        let spec = SessionSpec {
+            name: task.tmux_session.clone(),
+            cwd: task.cwd.clone(),
+            env: self.session_env(&task.id, &runtime_id),
+            command: self.wrapper_command(&task.id, &runtime_id, (flag, &task.claude_session_id), &[]),
+        };
+        if stale_session {
+            // `plan_attach` sets this only when the exact session exists and the runtime is not STARTING or LIVE.
+            // A boot check that saw the session gone now finds it again only if the daemon made it, so no extra guard.
+            self.tmux.kill_session(&task.tmux_session)?;
+        }
+        self.tmux.create_session(&spec)?;
+        let info = RuntimeInfo {
+            runtime_id: Some(runtime_id.clone()),
+            runtime: Runtime::Starting,
+            recovery: Recovery::None,
+            claude_started: task.claude_started,
+        };
+        if let Err(e) = self.store.set_runtime(&task.id, &info, &self.clock.now()) {
+            // The name is the one this call just created, so this kills only that session.
+            let _ = self.tmux.kill_session(&task.tmux_session);
+            return Err(e);
+        }
+        Ok(Attached { task_id: task.id.clone(), tmux_session: task.tmux_session.clone(), runtime_id, resumed: true })
+    }
+
+    /// Checks each task recorded `STARTING` or `LIVE` once, at daemon start. It never starts or kills a session.
+    ///
+    /// A session that still exists changes nothing. A missing one is classified by `classify_lost`.
+    /// When tmux cannot be run, nothing changes.
+    pub fn reconcile_boot(&self) {
+        let Ok(_changing) = self.guard() else { return };
+        let Ok(all) = self.store.list() else { return };
+        for task in all.iter().filter(|t| matches!(t.runtime, Runtime::Starting | Runtime::Live)) {
+            match self.tmux.has_session(&task.tmux_session) {
+                Ok(true) => {}
+                Ok(false) => {
+                    let (runtime, recovery) = classify_lost(task.turn);
+                    let info = RuntimeInfo {
+                        runtime_id: task.runtime_id.clone(),
+                        runtime,
+                        recovery,
+                        claude_started: task.claude_started,
+                    };
+                    let _ = self.store.set_runtime(&task.id, &info, &self.clock.now());
+                }
+                Err(_) => return,
+            }
+        }
     }
 
     /// Applies the wrapper's report that Claude ended.
@@ -659,6 +840,15 @@ mod tests {
             let mut rows = self.rows.lock().map_err(|_| AppError::Storage)?; // no-mut: edited in place
             let row = rows.iter_mut().find(|t| t.id == *id).ok_or(AppError::NotFound)?;
             (row.lifecycle, row.runtime, row.turn) = (lc, rt, turn);
+            at.clone_into(&mut row.updated_at);
+            Ok(())
+        }
+
+        fn set_runtime(&self, id: &TaskId, info: &RuntimeInfo, at: &str) -> Result<(), AppError> {
+            let mut rows = self.rows.lock().map_err(|_| AppError::Storage)?; // no-mut: edited in place
+            let row = rows.iter_mut().find(|t| t.id == *id).ok_or(AppError::NotFound)?;
+            row.runtime_id.clone_from(&info.runtime_id);
+            (row.runtime, row.recovery, row.claude_started) = (info.runtime, info.recovery, info.claude_started);
             at.clone_into(&mut row.updated_at);
             Ok(())
         }
@@ -967,6 +1157,202 @@ mod tests {
         mem.rows.lock().unwrap()[1].lifecycle = Lifecycle::Done;
         assert_eq!(app.list_tasks(false).unwrap().len(), 1);
         assert_eq!(app.list_tasks(true).unwrap().len(), 2);
+    }
+
+    const NAME: &str = "lb-000001-p";
+
+    /// One task in `mem` with the given states. Returns its runtime id.
+    fn seed(mem: &Mem, runtime: Runtime, turn: Turn) -> RuntimeId {
+        make(mem, &FakeTmux::default()).create_task(&input("/w/p")).unwrap();
+        mem.rows.lock().unwrap()[0].runtime = runtime;
+        mem.rows.lock().unwrap()[0].turn = turn;
+        mem.rows.lock().unwrap()[0].runtime_id.clone().unwrap()
+    }
+
+    fn with_sessions(mem: &Mem, existing: &[&str]) -> (Tasks, FakeTmux) {
+        let tmux = FakeTmux { existing: existing.iter().map(|s| (*s).to_owned()).collect(), ..FakeTmux::default() };
+        (make(mem, &tmux), tmux)
+    }
+
+    fn nothing_started_or_killed(tmux: &FakeTmux) -> bool {
+        tmux.created.lock().unwrap().is_empty() && tmux.killed.lock().unwrap().is_empty()
+    }
+
+    #[test]
+    fn attach_returns_a_live_session_and_starts_nothing() {
+        let mem = Mem::default();
+        let old = seed(&mem, Runtime::Live, Turn::Waiting);
+        let (app, tmux) = with_sessions(&mem, &[NAME]);
+        let got = app.attach_task("000001", false).unwrap();
+        assert_eq!((got.runtime_id, got.resumed), (old, false));
+        assert!(nothing_started_or_killed(&tmux));
+    }
+
+    #[test]
+    fn attach_never_kills_a_starting_or_live_session() {
+        for runtime in [Runtime::Starting, Runtime::Live] {
+            let mem = Mem::default();
+            seed(&mem, runtime, Turn::New);
+            let (app, tmux) = with_sessions(&mem, &[NAME]);
+            assert!(!app.attach_task("000001", false).unwrap().resumed, "{runtime}");
+            assert!(nothing_started_or_killed(&tmux), "{runtime}");
+        }
+    }
+
+    #[test]
+    fn attach_resumes_with_resume_once_claude_started_and_keeps_the_turn() {
+        let mem = Mem::default();
+        let old = seed(&mem, Runtime::Paused, Turn::Waiting);
+        mem.rows.lock().unwrap()[0].claude_started = true;
+        let (app, tmux) = with_sessions(&mem, &[]);
+        let got = app.attach_task("000001", false).unwrap();
+        assert!(got.resumed);
+        assert_ne!(got.runtime_id, old);
+        let spec = tmux.created.lock().unwrap()[0].clone();
+        let at = spec.command.iter().position(|w| w == "--resume").unwrap();
+        assert_eq!(spec.command[at + 1], row(&mem, 0).claude_session_id.as_str());
+        assert!(!spec.command.iter().any(|w| w == "--session-id"));
+        assert!(spec.env.contains(&("LOBSTAH_RUNTIME_ID".to_owned(), got.runtime_id.to_string())));
+        let after = row(&mem, 0);
+        assert_eq!(
+            (after.runtime, after.turn, after.runtime_id),
+            (Runtime::Starting, Turn::Waiting, Some(got.runtime_id))
+        );
+        assert!(tmux.killed.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn attach_uses_the_session_id_flag_when_claude_never_started() {
+        let mem = Mem::default();
+        seed(&mem, Runtime::Paused, Turn::New);
+        let (app, tmux) = with_sessions(&mem, &[]);
+        app.attach_task("000001", false).unwrap();
+        let spec = tmux.created.lock().unwrap()[0].clone();
+        assert!(spec.command.iter().any(|w| w == "--session-id"));
+        assert!(!spec.command.iter().any(|w| w == "--resume"));
+    }
+
+    #[test]
+    fn attach_replaces_a_stale_session_by_its_exact_name() {
+        let mem = Mem::default();
+        seed(&mem, Runtime::Paused, Turn::Waiting);
+        let (app, tmux) = with_sessions(&mem, &[NAME]);
+        assert!(app.attach_task("000001", false).unwrap().resumed);
+        assert_eq!(
+            *tmux.calls.lock().unwrap(),
+            [format!("has:{NAME}"), format!("kill:{NAME}"), format!("create:{NAME}")]
+        );
+    }
+
+    #[test]
+    fn a_recorded_live_runtime_whose_session_is_gone_resumes_without_a_kill() {
+        let mem = Mem::default();
+        seed(&mem, Runtime::Live, Turn::Waiting);
+        let (app, tmux) = with_sessions(&mem, &[]);
+        assert!(app.attach_task("000001", false).unwrap().resumed);
+        assert_eq!(*tmux.calls.lock().unwrap(), [format!("has:{NAME}"), format!("create:{NAME}")]);
+    }
+
+    #[test]
+    fn attach_refuses_a_done_task_without_reopen_and_resumes_it_with_reopen() {
+        let mem = Mem::default();
+        seed(&mem, Runtime::None, Turn::Waiting);
+        mem.rows.lock().unwrap()[0].lifecycle = Lifecycle::Done;
+        let (app, tmux) = with_sessions(&mem, &[]);
+        assert_eq!(app.attach_task("000001", false), Err(AppError::TaskDone));
+        assert!(tmux.calls.lock().unwrap().is_empty());
+        assert!(app.attach_task("000001", true).unwrap().resumed);
+        assert_eq!(row(&mem, 0).lifecycle, Lifecycle::Open);
+    }
+
+    #[test]
+    fn attach_with_reopen_leaves_a_done_task_done_when_tmux_fails() {
+        let mem = Mem::default();
+        seed(&mem, Runtime::None, Turn::Waiting);
+        mem.rows.lock().unwrap()[0].lifecycle = Lifecycle::Done;
+        let tmux = FakeTmux { reject_names: true, ..FakeTmux::default() };
+        assert!(make(&mem, &tmux).attach_task("000001", true).is_err());
+        assert_eq!(row(&mem, 0).lifecycle, Lifecycle::Done);
+    }
+
+    #[test]
+    fn attach_refuses_interrupted_work_and_changes_nothing() {
+        let mem = Mem::default();
+        seed(&mem, Runtime::Interrupted, Turn::Working);
+        mem.rows.lock().unwrap()[0].recovery = Recovery::InterruptedWork;
+        let (app, tmux) = with_sessions(&mem, &[NAME]);
+        assert_eq!(app.attach_task("000001", false), Err(AppError::RecoveryRequired));
+        assert!(tmux.calls.lock().unwrap().is_empty());
+        assert_eq!(row(&mem, 0).runtime, Runtime::Interrupted);
+    }
+
+    #[test]
+    fn a_tmux_failure_fails_attach_and_kills_nothing() {
+        let mem = Mem::default();
+        seed(&mem, Runtime::Paused, Turn::Waiting);
+        let tmux = FakeTmux { reject_names: true, ..FakeTmux::default() };
+        assert!(make(&mem, &tmux).attach_task("000001", false).is_err());
+        assert!(nothing_started_or_killed(&tmux));
+        assert_eq!(row(&mem, 0).runtime, Runtime::Paused);
+    }
+
+    #[test]
+    fn a_late_exit_report_from_a_replaced_runtime_changes_nothing() {
+        let mem = Mem::default();
+        let old = seed(&mem, Runtime::Paused, Turn::Waiting);
+        let (app, _) = with_sessions(&mem, &[]);
+        app.attach_task("000001", false).unwrap();
+        let id = row(&mem, 0).id;
+        assert_eq!(app.runtime_exited(&id, &old, ExitStatus::Failure), Err(AppError::NotFound));
+        assert_eq!(row(&mem, 0).runtime, Runtime::Starting);
+    }
+
+    #[test]
+    fn runtime_started_marks_claude_started_for_the_current_runtime_only() {
+        let mem = Mem::default();
+        let current = seed(&mem, Runtime::Starting, Turn::New);
+        let (app, _) = with_sessions(&mem, &[]);
+        let id = row(&mem, 0).id;
+        assert_eq!(app.runtime_started(&id, &unknown_runtime()), Err(AppError::NotFound));
+        assert!(!row(&mem, 0).claude_started);
+        app.runtime_started(&id, &current).unwrap();
+        assert!(row(&mem, 0).claude_started);
+    }
+
+    #[test]
+    fn the_boot_check_keeps_a_live_session_and_classifies_a_lost_one() {
+        let mem = Mem::default();
+        drop(two(&mem, &FakeTmux::default()));
+        for (index, turn) in [(0, Turn::Working), (1, Turn::Waiting)] {
+            mem.rows.lock().unwrap()[index].runtime = Runtime::Live;
+            mem.rows.lock().unwrap()[index].turn = turn;
+        }
+        let (kept, lost) = (row(&mem, 1).tmux_session.to_string(), row(&mem, 0).tmux_session.to_string());
+        let (app, tmux) = with_sessions(&mem, &[kept.as_str()]);
+        app.reconcile_boot();
+        let (a, b) = (row(&mem, 0), row(&mem, 1));
+        assert_eq!((a.runtime, a.recovery), (Runtime::Interrupted, Recovery::InterruptedWork));
+        assert_eq!((b.runtime, b.recovery), (Runtime::Live, Recovery::None));
+        assert_eq!(*tmux.calls.lock().unwrap(), [format!("has:{lost}"), format!("has:{kept}")]);
+        assert!(nothing_started_or_killed(&tmux));
+    }
+
+    #[test]
+    fn the_boot_check_pauses_a_lost_idle_task_as_resumable() {
+        let mem = Mem::default();
+        seed(&mem, Runtime::Starting, Turn::New);
+        let (app, _) = with_sessions(&mem, &[]);
+        app.reconcile_boot();
+        assert_eq!((row(&mem, 0).runtime, row(&mem, 0).recovery), (Runtime::Paused, Recovery::Resumable));
+    }
+
+    #[test]
+    fn the_boot_check_changes_nothing_when_tmux_cannot_run() {
+        let mem = Mem::default();
+        seed(&mem, Runtime::Live, Turn::Working);
+        let tmux = FakeTmux { reject_names: true, ..FakeTmux::default() };
+        make(&mem, &tmux).reconcile_boot();
+        assert_eq!((row(&mem, 0).runtime, row(&mem, 0).recovery), (Runtime::Live, Recovery::None));
     }
 
     fn two(mem: &Mem, tmux: &FakeTmux) -> Tasks {

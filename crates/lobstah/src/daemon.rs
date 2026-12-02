@@ -146,6 +146,8 @@ pub fn code_for(error: &AppError) -> ErrorCode {
         AppError::InvalidInput(_) => ErrorCode::InvalidRequest,
         AppError::InvalidTransition => ErrorCode::InvalidTransition,
         AppError::Working => ErrorCode::ConfirmationRequired,
+        AppError::TaskDone => ErrorCode::TaskDone,
+        AppError::RecoveryRequired => ErrorCode::RecoveryRequired,
         AppError::Storage | AppError::Runtime => ErrorCode::Internal,
     }
 }
@@ -166,6 +168,7 @@ fn task_json(task: &TaskRecord, alive: bool) -> Value {
         "created_at": task.created_at,
         "updated_at": task.updated_at,
         "completed_at": task.completed_at,
+        "recovery": task.recovery.as_str(),
         "tmux_alive": alive,
     })
 }
@@ -200,6 +203,13 @@ struct DeleteParams {
     confirm: bool,
     #[serde(default)]
     force: bool,
+}
+
+#[derive(Deserialize)]
+struct AttachParams {
+    selector: String,
+    #[serde(default)]
+    reopen: bool,
 }
 
 #[derive(Deserialize)]
@@ -326,6 +336,12 @@ fn dispatch(state: &State, request: &Request) -> Response {
                 json!({"task_id": t.id.as_str(), "title": t.title, "lifecycle": t.lifecycle.as_str(), "turn": t.turn.as_str()}),
             )
         }),
+        "task.attach" => with(id, params, |p: AttachParams| {
+            let a = tasks.attach_task(&p.selector, p.reopen)?;
+            Ok(
+                json!({"task_id": a.task_id.as_str(), "tmux_session": a.tmux_session.as_str(), "runtime_id": a.runtime_id.as_str(), "resumed": a.resumed}),
+            )
+        }),
         "runtime.started" => with(id, params, |p: RuntimeParams| {
             let (task_id, runtime_id) = ids_of(&p)?;
             tasks.runtime_started(&task_id, &runtime_id)?;
@@ -434,6 +450,8 @@ pub fn run(dirs: &Dirs, exe: &Path) -> Result<(), DaemonError> {
     let _lock = try_lock(&dirs.state.join(LOCK_NAME))?;
     // The store opens before the socket exists, so a refused file leaves nothing of ours behind.
     let tasks = build_tasks(dirs, &socket, exe)?;
+    // One boot check, before the socket serves. It reads tmux and never starts or kills a session.
+    tasks.reconcile_boot();
     remove_socket(&socket)?;
     let previous = rustix::process::umask(Mode::from_raw_mode(0o177));
     let bound = UnixListener::bind(&socket);
@@ -549,6 +567,16 @@ mod tests {
         File::create(&path).unwrap();
         remove_socket(&path).unwrap();
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn attach_resumes_a_task_whose_session_is_gone_and_maps_errors() {
+        let s = state_with(&["one"]);
+        let v = ask(&s, "task.attach", &json!({"selector": "one"})).result.unwrap();
+        assert_eq!(v["resumed"], true);
+        assert!(v["tmux_session"].as_str().is_some() && v["runtime_id"].as_str().is_some());
+        assert_eq!(code(&ask(&s, "task.attach", &json!({"selector": "nope"}))), Some(ErrorCode::TaskNotFound));
+        assert_eq!(task_of(&s, "one")["recovery"], "NONE");
     }
 
     #[test]

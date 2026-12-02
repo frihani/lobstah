@@ -8,9 +8,9 @@ use std::path::Path;
 use std::sync::Mutex;
 use std::time::Duration;
 
-use lobstah_app::{AppError, TaskRecord, TaskStore};
+use lobstah_app::{AppError, RuntimeInfo, TaskRecord, TaskStore};
 use lobstah_domain::ids::{ClaudeSessionId, IdError, RuntimeId, SessionName, ShortId, TaskId};
-use lobstah_domain::state::{Runtime, Turn};
+use lobstah_domain::state::{Recovery, Runtime, Turn};
 use lobstah_domain::task::Lifecycle;
 use rusqlite::{Connection, Row, params};
 
@@ -38,13 +38,18 @@ const MIGRATIONS: &[&str] = &[
     // Empty text means not done. Rows already done get their last update time.
     "ALTER TABLE tasks ADD COLUMN completed_at TEXT NOT NULL DEFAULT '';
     UPDATE tasks SET completed_at = updated_at WHERE lifecycle = 'DONE';",
+    // Recovery state after a restart, and whether Claude ever started under the task's session id.
+    // A LIVE runtime or a turn past NEW proves Claude started.
+    "ALTER TABLE tasks ADD COLUMN recovery TEXT NOT NULL DEFAULT 'NONE';
+    ALTER TABLE tasks ADD COLUMN claude_started INTEGER NOT NULL DEFAULT 0;
+    UPDATE tasks SET claude_started = 1 WHERE runtime = 'LIVE' OR turn <> 'NEW';",
 ];
 
 /// The ownership mark in `PRAGMA application_id`: the ASCII bytes of `LBSR`.
 const APPLICATION_ID: i64 = 0x4C42_5352;
 
 const COLUMNS: &str = "id, short_id, title, slug, origin, cwd, lifecycle, runtime, turn, \
-                       claude_session_id, tmux_session, created_at, updated_at, runtime_id, completed_at";
+                       claude_session_id, tmux_session, created_at, updated_at, runtime_id, completed_at, recovery, claude_started";
 
 /// Why the database could not be opened.
 #[derive(Debug)]
@@ -219,6 +224,7 @@ fn row_to_task(r: &Row<'_>) -> rusqlite::Result<TaskRecord> {
     let lifecycle: String = r.get(6)?;
     let runtime: String = r.get(7)?;
     let turn: String = r.get(8)?;
+    let recovery: String = r.get(15)?;
     Ok(TaskRecord {
         id: parsed(r, 0, TaskId::parse)?,
         short_id: parsed(r, 1, ShortId::parse)?,
@@ -235,13 +241,17 @@ fn row_to_task(r: &Row<'_>) -> rusqlite::Result<TaskRecord> {
         updated_at: r.get(12)?,
         runtime_id: runtime_id(r)?,
         completed_at: completed_at(r)?,
+        recovery: Recovery::parse(&recovery).ok_or(rusqlite::Error::InvalidQuery)?,
+        claude_started: r.get::<_, i64>(16)? != 0,
     })
 }
 
 impl TaskStore for SqliteStore {
     fn insert(&self, t: &TaskRecord) -> Result<(), AppError> {
         let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
-        let sql = format!("INSERT INTO tasks ({COLUMNS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)");
+        let sql = format!(
+            "INSERT INTO tasks ({COLUMNS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17)"
+        );
         conn.execute(
             &sql,
             params![
@@ -259,7 +269,9 @@ impl TaskStore for SqliteStore {
                 t.created_at,
                 t.updated_at,
                 t.runtime_id.as_ref().map_or("", RuntimeId::as_str),
-                t.completed_at.as_deref().unwrap_or("")
+                t.completed_at.as_deref().unwrap_or(""),
+                t.recovery.as_str(),
+                i64::from(t.claude_started)
             ],
         )
         .map(|_| ())
@@ -327,6 +339,25 @@ impl TaskStore for SqliteStore {
         if changed == 0 { Err(AppError::NotFound) } else { Ok(()) }
     }
 
+    fn set_runtime(&self, id: &TaskId, info: &RuntimeInfo, updated_at: &str) -> Result<(), AppError> {
+        let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
+        let changed = conn
+            .execute(
+                "UPDATE tasks SET runtime_id = ?1, runtime = ?2, recovery = ?3, claude_started = ?4, \
+                 updated_at = ?5 WHERE id = ?6",
+                params![
+                    info.runtime_id.as_ref().map_or("", RuntimeId::as_str),
+                    info.runtime.as_str(),
+                    info.recovery.as_str(),
+                    i64::from(info.claude_started),
+                    updated_at,
+                    id.as_str()
+                ],
+            )
+            .map_err(|_| AppError::Storage)?;
+        if changed == 0 { Err(AppError::NotFound) } else { Ok(()) }
+    }
+
     fn delete(&self, id: &TaskId) -> Result<(), AppError> {
         let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
         let changed =
@@ -382,6 +413,8 @@ mod tests {
             runtime: Runtime::Starting,
             turn: Turn::New,
             runtime_id: Some(RuntimeId::from_bytes([n; 16])),
+            recovery: Recovery::None,
+            claude_started: false,
             claude_session_id: ClaudeSessionId::from_bytes([n; 16]),
             created_at: "2030-01-01T00:00:00Z".to_owned(),
             updated_at: "2030-01-01T00:00:00Z".to_owned(),
@@ -618,6 +651,44 @@ mod tests {
         assert_eq!(store.schema_version().unwrap(), MIGRATIONS.len());
         let got = &store.list().unwrap()[0];
         assert_eq!((got.turn, got.runtime_id.as_ref()), (Turn::New, None));
+    }
+
+    #[test]
+    fn set_runtime_round_trips_and_reports_a_missing_id() {
+        let dir = scratch();
+        let store = SqliteStore::open(&dir.db()).unwrap();
+        store.insert(&task(1, "one")).unwrap();
+        let info = RuntimeInfo {
+            runtime_id: Some(RuntimeId::from_bytes([9; 16])),
+            runtime: Runtime::Paused,
+            recovery: Recovery::Resumable,
+            claude_started: true,
+        };
+        store.set_runtime(&tid(1), &info, "2031-01-01T00:00:00Z").unwrap();
+        let got = &store.list().unwrap()[0];
+        assert_eq!((got.runtime, got.recovery, got.claude_started), (Runtime::Paused, Recovery::Resumable, true));
+        assert_eq!(got.runtime_id, info.runtime_id);
+        assert_eq!(store.set_runtime(&tid(9), &info, "t"), Err(AppError::NotFound));
+    }
+
+    #[test]
+    fn migration_four_marks_live_or_past_new_rows_as_started() {
+        let dir = scratch();
+        let path = dir.db();
+        let conn = Connection::open(&path).unwrap();
+        let old = MIGRATIONS[..3].join("\n");
+        conn.execute_batch(&format!("{old}\nPRAGMA application_id = {APPLICATION_ID}; PRAGMA user_version = 3;"))
+            .unwrap();
+        conn.execute_batch(
+            "INSERT INTO tasks (id, short_id, title, slug, origin, cwd, lifecycle, runtime, turn, claude_session_id, \
+             tmux_session, created_at, updated_at) VALUES ('00000000-0000-4000-8000-000000000001','000001','t','sl1','o','/w','OPEN','LIVE','NEW','00000000-0000-4000-8000-000000000011','lb-1','a','a'),('00000000-0000-4000-8000-000000000002','000002','t','sl2','o','/w','OPEN','NONE','WAITING','00000000-0000-4000-8000-000000000012','lb-2','a','a'),('00000000-0000-4000-8000-000000000003','000003','t','sl3','o','/w','OPEN','NONE','NEW','00000000-0000-4000-8000-000000000013','lb-3','a','a')",
+        )
+        .unwrap();
+        drop(conn);
+        let got = SqliteStore::open(&path).unwrap().list().unwrap();
+        assert_eq!((got[0].recovery, got[0].claude_started), (Recovery::None, true));
+        assert!(got[1].claude_started, "a turn past NEW proves Claude ran");
+        assert!(!got[2].claude_started, "a NEW turn with no live runtime proves nothing");
     }
 
     #[test]

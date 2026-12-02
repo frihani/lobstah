@@ -1,14 +1,17 @@
 //! Command line surface. Holds no state. Talks to the daemon for task commands.
 
 use std::error::Error;
-use std::io::{Read, Write};
+use std::io::{IsTerminal, Read, Write};
+use std::os::unix::process::CommandExt;
 use std::process::ExitCode;
 
 use clap::error::ErrorKind;
 use clap::{CommandFactory, Parser, Subcommand};
 use serde_json::{Value, json};
 
-use crate::daemon::{self, DaemonError};
+use lobstah_domain::ids::SessionName;
+
+use crate::daemon::{self, DaemonError, Settings};
 use crate::hooks::{self, HookEnv};
 use crate::output;
 use crate::paths::Dirs;
@@ -77,6 +80,15 @@ enum Command {
     },
     /// Send a Claude hook event from stdin to the daemon. Always exits 0
     Hook,
+    /// Attach this terminal to a task's session. Resumes Claude when the session is gone
+    Attach {
+        /// Task id, short id, slug or part of the title
+        #[arg(required = true, num_args = 1..)]
+        task: Vec<String>,
+        /// Reopen a done or archived task first
+        #[arg(long)]
+        reopen: bool,
+    },
     /// Rename a task
     Rename {
         /// Task id, short id, slug or part of the title
@@ -165,12 +177,34 @@ fn execute(
             let default_socket = || resolve_dirs().ok().and_then(|dirs| dirs.socket().ok());
             return Ok(hooks::run(hook_env, default_socket, stdin));
         }
+        Command::Attach { task, reopen } => {
+            attach_check(std::io::stdin().is_terminal())?;
+            let result = call("task.attach", &json!({"selector": task.join(" "), "reopen": reopen}))?;
+            let name = SessionName::parse(result["tmux_session"].as_str().unwrap_or_default())?;
+            let socket = Settings::resolve(|n| std::env::var(n).ok()).tmux_socket;
+            let args = attach_args(&socket, &name).ok_or("the tmux socket is not usable")?;
+            // exec replaces this process, so it returns only when tmux cannot start.
+            return Err(std::process::Command::new("tmux").args(args).exec().into());
+        }
         Command::Rename { task, title } => {
             let done = call("task.rename", &json!({"selector": task, "title": title.join(" ")}))?;
             output::line(out, &format!("Renamed: {}", done["title"].as_str().unwrap_or("")))?;
         }
     }
     Ok(ExitCode::SUCCESS)
+}
+
+/// Attach needs a terminal, so it never hangs when input is a pipe.
+fn attach_check(terminal: bool) -> Result<(), Failure> {
+    if terminal { Ok(()) } else { Err("attach needs a terminal".into()) }
+}
+
+/// The tmux arguments that attach to one session by exact name. `None` when the socket has `#`.
+fn attach_args(socket: &str, name: &SessionName) -> Option<Vec<String>> {
+    if socket.is_empty() || socket.contains('#') {
+        return None;
+    }
+    Some(["-L", socket, "attach-session", "-t", &format!("={name}")].iter().map(|s| (*s).to_owned()).collect())
 }
 
 #[derive(Clone, Copy)]
@@ -352,6 +386,24 @@ mod tests {
             assert_eq!((code, out.is_empty()), (ExitCode::FAILURE, true), "{cmd}");
             assert!(err.starts_with("lobstah: "), "{err}");
         }
+    }
+
+    #[test]
+    fn a_session_name_with_tmux_target_syntax_is_refused_before_exec() {
+        for bad in ["lb:1", "lb.1", "lb 1", "", "a#b", "=x"] {
+            assert!(SessionName::parse(bad).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn attach_needs_a_terminal_and_builds_an_exact_tmux_vector() {
+        assert_eq!(attach_check(false).unwrap_err().to_string(), "attach needs a terminal");
+        assert!(attach_check(true).is_ok());
+        let name = SessionName::parse("lb-000001-p").unwrap();
+        assert_eq!(attach_args("sock", &name).unwrap(), ["-L", "sock", "attach-session", "-t", "=lb-000001-p"]);
+        assert_eq!(attach_args("so#ck", &name), None);
+        assert_eq!(attach_args("", &name), None);
+        assert!(run_with(&["help", "attach"]).1.contains("--reopen"));
     }
 
     #[test]
