@@ -14,6 +14,7 @@ use lobstah_core::ids::SessionName;
 use crate::daemon::{self, DaemonError, Settings};
 use crate::output;
 use crate::paths::Dirs;
+use crate::recover::{self, Outcome};
 use lobstah_claude::hooks::{self, HookEnv};
 use lobstah_claude::runtime::{self, Launch};
 use lobstah_rpc as rpc;
@@ -88,6 +89,14 @@ enum Command {
         /// Reopen a done or archived task first
         #[arg(long)]
         reopen: bool,
+    },
+    /// Show interrupted work and recover it or leave it paused
+    Recover {
+        /// Task id, short id, slug or part of the title. Omit it to list interrupted tasks
+        task: Vec<String>,
+        /// Recover without asking
+        #[arg(long)]
+        yes: bool,
     },
     /// Rename a task
     Rename {
@@ -180,11 +189,17 @@ fn execute(
         Command::Attach { task, reopen } => {
             attach_check(std::io::stdin().is_terminal())?;
             let result = call("task.attach", &json!({"selector": task.join(" "), "reopen": reopen}))?;
-            let name = SessionName::parse(result["tmux_session"].as_str().unwrap_or_default())?;
-            let socket = Settings::resolve(|n| std::env::var(n).ok()).tmux_socket;
-            let args = attach_args(&socket, &name).ok_or("the tmux socket is not usable")?;
-            // exec replaces this process, so it returns only when tmux cannot start.
-            return Err(std::process::Command::new("tmux").args(args).exec().into());
+            return Err(exec_attach(&result));
+        }
+        Command::Recover { task, yes } => {
+            let outcome = recover::run(call, stdin, out, &task.join(" "), *yes)?;
+            if let Outcome::Attach(result) = outcome {
+                if std::io::stdin().is_terminal() {
+                    return Err(exec_attach(&result));
+                }
+                let id = result["task_id"].as_str().unwrap_or_default();
+                output::line(out, &format!("Run `lobstah attach {id}` to join the session."))?;
+            }
         }
         Command::Rename { task, title } => {
             let done = call("task.rename", &json!({"selector": task, "title": title.join(" ")}))?;
@@ -192,6 +207,19 @@ fn execute(
         }
     }
     Ok(ExitCode::SUCCESS)
+}
+
+/// Replaces this process with `tmux attach` to the session in `result`. It returns only on failure.
+fn exec_attach(result: &Value) -> Failure {
+    let name = match SessionName::parse(result["tmux_session"].as_str().unwrap_or_default()) {
+        Ok(name) => name,
+        Err(e) => return e.into(),
+    };
+    let socket = Settings::resolve(|n| std::env::var(n).ok()).tmux_socket;
+    match attach_args(&socket, &name) {
+        Some(args) => std::process::Command::new("tmux").args(args).exec().into(),
+        None => "the tmux socket is not usable".into(),
+    }
 }
 
 /// Attach needs a terminal, so it never hangs when input is a pipe.
@@ -251,7 +279,7 @@ fn resolve_dirs() -> Result<Dirs, Failure> {
     Ok(Dirs::resolve(|name| std::env::var_os(name), |path| path.is_dir())?)
 }
 
-fn call(method: &str, params: &Value) -> Result<Value, Failure> {
+pub(crate) fn call(method: &str, params: &Value) -> Result<Value, Failure> {
     let socket = resolve_dirs()?.socket()?;
     Ok(rpc::call(&socket, method, params)?)
 }

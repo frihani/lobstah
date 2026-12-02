@@ -76,6 +76,44 @@ struct AttachParams {
     reopen: bool,
 }
 
+#[derive(Deserialize, Default)]
+struct RecoverParams {
+    #[serde(default)]
+    selector: String,
+    #[serde(default)]
+    action: String,
+}
+
+fn action_of(name: &str) -> Result<RecoverAction, AppError> {
+    match name.to_ascii_lowercase().as_str() {
+        "" | "report" => Ok(RecoverAction::Report),
+        "recover" | "retry" => Ok(RecoverAction::Recover),
+        "leave" => Ok(RecoverAction::Leave),
+        _ => Err(AppError::InvalidInput("the action must be report, recover or leave")),
+    }
+}
+
+fn recovered_json(tasks: &Tasks, recovered: &Recovered) -> Value {
+    match recovered {
+        Recovered::Summary(list) if list.is_empty() => json!({"summary": {}}),
+        Recovered::Summary(list) => {
+            json!({"summary": {"interrupted": list.iter().map(|t| view(tasks, t)).collect::<Vec<_>>()}})
+        }
+        Recovered::Report(t) => {
+            json!({"summary": {}, "report": {"task_id": t.id.as_str(), "title": t.title, "recovery": t.recovery.as_str()}})
+        }
+        Recovered::Left => json!({"summary": {}, "notice": "Left paused."}),
+        Recovered::Session(a) => {
+            let notice = if a.resumed {
+                "Recovering. Claude resumes the same session."
+            } else {
+                "The session is already running."
+            };
+            json!({"summary": {}, "started": a.resumed, "task_id": a.task_id.as_str(), "tmux_session": a.tmux_session.as_str(), "notice": notice})
+        }
+    }
+}
+
 #[derive(Deserialize)]
 struct RuntimeParams {
     task_id: String,
@@ -205,6 +243,10 @@ fn dispatch(state: &State, request: &Request) -> Response {
             Ok(
                 json!({"task_id": a.task_id.as_str(), "tmux_session": a.tmux_session.as_str(), "runtime_id": a.runtime_id.as_str(), "resumed": a.resumed}),
             )
+        }),
+        "task.recover" => with(id, params, |p: RecoverParams| {
+            let action = action_of(&p.action)?;
+            Ok(recovered_json(tasks, &tasks.recover_task(&p.selector, action)?))
         }),
         "runtime.started" => with(id, params, |p: RuntimeParams| {
             let (task_id, runtime_id) = ids_of(&p)?;

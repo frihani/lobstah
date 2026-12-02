@@ -6,6 +6,7 @@ mod errors;
 mod hooks;
 mod lifecycle;
 mod ports;
+mod recover;
 mod tasks;
 #[cfg(test)]
 mod tests;
@@ -15,4 +16,5 @@ pub use ports::{
     Attached, Clock, Created, Deleted, Force, HookEvent, IdSource, LaunchConfig, Moved, NewTask, RuntimeInfo,
     SessionSpec, TaskRecord, TaskStore, Tmux,
 };
+pub use recover::{RecoverAction, Recovered};
 pub use tasks::Tasks;

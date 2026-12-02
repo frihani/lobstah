@@ -45,6 +45,7 @@ fn task(n: u8, title: &str) -> TaskRecord {
         runtime_id: Some(RuntimeId::from_bytes([n; 16])),
         recovery: Recovery::None,
         claude_started: false,
+        launch_args: Vec::new(),
         claude_session_id: ClaudeSessionId::from_bytes([n; 16]),
         created_at: "2030-01-01T00:00:00Z".to_owned(),
         updated_at: "2030-01-01T00:00:00Z".to_owned(),
@@ -347,4 +348,36 @@ fn the_database_and_its_wal_files_are_owner_only() {
         let mode = fs::metadata(&file).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o600, "{}", file.display());
     }
+}
+
+#[test]
+fn migration_five_gives_existing_rows_no_launch_arguments() {
+    let dir = scratch();
+    let path = dir.db();
+    let conn = Connection::open(&path).unwrap();
+    let old = MIGRATIONS[..4].join("\n");
+    conn.execute_batch(&format!("{old}\nPRAGMA application_id = {APPLICATION_ID}; PRAGMA user_version = 4;")).unwrap();
+    conn.execute_batch(
+        "INSERT INTO tasks (id, short_id, title, slug, origin, cwd, lifecycle, runtime, turn, claude_session_id, \
+         tmux_session, created_at, updated_at) VALUES ('00000000-0000-4000-8000-000000000001','000001','t','sl1','o','/w','OPEN','LIVE','NEW','00000000-0000-4000-8000-000000000011','lb-1','a','a')",
+    )
+    .unwrap();
+    drop(conn);
+    let got = SqliteStore::open(&path).unwrap().list().unwrap();
+    assert!(got[0].launch_args.is_empty());
+}
+
+#[test]
+fn launch_arguments_round_trip_including_an_empty_argument() {
+    assert!(decode_args(&encode_args(&[])).is_empty());
+    for args in
+        [vec![String::new()], vec!["--effort".to_owned(), "low".to_owned()], vec!["a b".to_owned(), String::new()]]
+    {
+        assert_eq!(decode_args(&encode_args(&args)), args);
+    }
+    let dir = scratch();
+    let store = SqliteStore::open(&dir.db()).unwrap();
+    let t = TaskRecord { launch_args: vec!["--effort".to_owned(), "low".to_owned()], ..task(1, "one") };
+    store.insert(&t).unwrap();
+    assert_eq!(store.list().unwrap()[0].launch_args, t.launch_args);
 }

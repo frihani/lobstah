@@ -195,6 +195,8 @@ pub enum Recovery {
     Resumable,
     /// The session vanished while Claude was working. Attach refuses until the user confirms.
     InterruptedWork,
+    /// The user chose to recover and the runtime is starting. It ends when Claude reports again.
+    Recovering,
 }
 
 impl Recovery {
@@ -204,12 +206,13 @@ impl Recovery {
             Self::None => "NONE",
             Self::Resumable => "RESUMABLE",
             Self::InterruptedWork => "INTERRUPTED_WORK",
+            Self::Recovering => "RECOVERING",
         }
     }
 
     /// The state with this name, if any.
     pub fn parse(name: &str) -> Option<Self> {
-        [Self::None, Self::Resumable, Self::InterruptedWork].into_iter().find(|s| s.as_str() == name)
+        [Self::None, Self::Resumable, Self::InterruptedWork, Self::Recovering].into_iter().find(|s| s.as_str() == name)
     }
 }
 
@@ -502,7 +505,7 @@ mod attach_tests {
 
     #[test]
     fn recovery_names_round_trip() {
-        for r in [Recovery::None, Recovery::Resumable, Recovery::InterruptedWork] {
+        for r in [Recovery::None, Recovery::Resumable, Recovery::InterruptedWork, Recovery::Recovering] {
             assert_eq!(Recovery::parse(r.as_str()), Some(r));
         }
         assert_eq!(Recovery::InterruptedWork.as_str(), "INTERRUPTED_WORK");

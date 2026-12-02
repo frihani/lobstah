@@ -4,6 +4,7 @@ use crate::errors::AppError;
 use crate::ports::{HookEvent, RuntimeInfo};
 use crate::tasks::Tasks;
 use lobstah_core::ids::{RuntimeId, TaskId};
+use lobstah_core::recover::recovery_after_hook;
 use lobstah_core::state::{ExitEffect, ExitStatus, HookKind, Runtime, States, apply_hook, on_exit};
 use lobstah_core::task::Lifecycle;
 
@@ -88,7 +89,22 @@ impl Tasks {
         let matches = session.is_some_and(|s| task.claude_session_id == *s);
         let now_states = States { runtime: task.runtime, turn: task.turn };
         match apply_hook(HookKind::from_name(&event.name), now_states, matches) {
-            Some(next) => self.store.set_states(&task.id, next.runtime, next.turn, &self.clock.now()),
+            Some(next) => {
+                let now = self.clock.now();
+                self.store.set_states(&task.id, next.runtime, next.turn, &now)?;
+                // Claude reporting again ends RECOVERING.
+                let recovery = recovery_after_hook(task.recovery, next.runtime);
+                if recovery == task.recovery {
+                    return Ok(());
+                }
+                let info = RuntimeInfo {
+                    runtime_id: task.runtime_id.clone(),
+                    runtime: next.runtime,
+                    recovery,
+                    claude_started: task.claude_started,
+                };
+                self.store.set_runtime(&task.id, &info, &now)
+            }
             None => Ok(()),
         }
     }

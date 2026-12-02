@@ -22,7 +22,9 @@ pub(crate) fn check_cwd(cwd: &str) -> Result<(), AppError> {
 
 /// Refuses a launch argument or path with `#`, because tmux format expansion there is not settled.
 pub(crate) fn check_launch(args: &[&str]) -> Result<(), AppError> {
-    if args.iter().any(|a| a.contains('#')) {
+    if args.iter().any(|a| a.contains('\u{1f}')) {
+        Err(AppError::InvalidInput("the unit separator is not supported in a launch argument"))
+    } else if args.iter().any(|a| a.contains('#')) {
         Err(AppError::InvalidInput("`#` is not supported in a launch argument or Claude path"))
     } else {
         Ok(())

@@ -5,6 +5,7 @@ pub mod daemon;
 pub mod ids;
 pub mod output;
 pub mod paths;
+pub mod recover;
 pub mod secret;
 pub mod service;
 #[cfg(test)]

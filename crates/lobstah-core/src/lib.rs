@@ -13,5 +13,6 @@ extern crate std;
 
 pub mod ids;
 pub mod naming;
+pub mod recover;
 pub mod state;
 pub mod task;

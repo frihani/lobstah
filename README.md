@@ -44,6 +44,7 @@ lobstah rename <task> <title>
 lobstah done <task> [--force]   # mark done, stop its tmux session
 lobstah reopen <task>           # back to open, session not restarted
 lobstah attach <task> [--reopen]  # attach this terminal, resume Claude if the session is gone
+lobstah recover [task] [--yes]    # show interrupted work, then recover it or leave it paused
 lobstah archive <task> [--force]  # archive, stop its tmux session
 lobstah hook                    # Claude hook: reads one event on stdin, always exits 0
 lobstah runtime --task-id <id> --runtime-id <id> -- <claude...>   # session wrapper
@@ -59,7 +60,7 @@ The daemon stores tasks in SQLite. `task.create` starts a tmux session that runs
 Each session runs `lobstah runtime`, which runs Claude as a child process.
 When Claude exits with status 0, the task is marked done. Any other exit leaves the task open.
 `attach` needs a terminal. It returns a live session and starts nothing. It resumes a stopped task with `claude --resume`.
-After a daemon restart, a task whose session is gone is paused. If Claude was working, `attach` refuses it.
+After a daemon restart, a task whose session is gone is paused. If Claude was working, `attach` refuses it. `recover` resumes it after you choose.
 A daemon start or stop never kills a tmux session.
 The RPC method `task.stop` ends a session and keeps the task open. It has no CLI command yet.
 The daemon writes `claude-settings.json` in the config directory at start. It holds only the hooks.

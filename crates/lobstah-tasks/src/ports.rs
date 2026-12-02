@@ -31,6 +31,8 @@ pub struct TaskRecord {
     pub recovery: Recovery,
     /// True once the wrapper reported that Claude started under `claude_session_id`. Resume then uses `--resume`.
     pub claude_started: bool,
+    /// The extra Claude arguments from create. Every resume appends them.
+    pub launch_args: Vec<String>,
 }
 
 /// The input of `create_task`.

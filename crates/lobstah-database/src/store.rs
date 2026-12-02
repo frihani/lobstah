@@ -108,6 +108,7 @@ mod tests {
             runtime_id: None,
             recovery: lobstah_core::state::Recovery::None,
             claude_started: false,
+            launch_args: Vec::new(),
             claude_session_id: ClaudeSessionId::from_bytes([0; 16]),
             tmux_session: SessionName::parse("x").unwrap(),
             created_at: s("a"),

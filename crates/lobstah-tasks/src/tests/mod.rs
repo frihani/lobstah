@@ -2,6 +2,7 @@ mod attach;
 mod create;
 mod exits;
 mod lifecycle;
+mod recover;
 use crate::*;
 use exits::*;
 use lifecycle::*;

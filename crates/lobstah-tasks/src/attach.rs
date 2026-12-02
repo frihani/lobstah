@@ -51,7 +51,7 @@ impl Tasks {
                     resumed: false,
                 })
             }
-            AttachPlan::Resume { claude, stale_session } => self.resume(&task, claude, stale_session),
+            AttachPlan::Resume { claude, stale_session } => self.resume(&task, claude, stale_session, Recovery::None),
         }?;
         if reopening {
             self.store.set_lifecycle(&task.id, Lifecycle::Open, &task.updated_at)?;
@@ -60,14 +60,18 @@ impl Tasks {
     }
 
     /// Starts a new runtime for the task in a session of the same name. The caller holds the lock.
+    /// It appends the stored launch arguments after re-checking them, and saves `recovery`.
     pub(crate) fn resume(
         &self,
         task: &TaskRecord,
         claude: ClaudeArg,
         stale_session: bool,
+        recovery: Recovery,
     ) -> Result<Attached, AppError> {
         check_cwd(&task.cwd)?;
         check_launch(&[&self.launch.exe, &self.launch.claude_path, &self.launch.settings_path])?;
+        let stored: Vec<&str> = task.launch_args.iter().map(String::as_str).collect();
+        check_launch(&stored)?;
         let runtime_id = RuntimeId::from_bytes(self.ids.uuid_bytes());
         let flag = match claude {
             ClaudeArg::Resume => "--resume",
@@ -77,7 +81,7 @@ impl Tasks {
             name: task.tmux_session.clone(),
             cwd: task.cwd.clone(),
             env: self.session_env(&task.id, &runtime_id),
-            command: self.wrapper_command(&task.id, &runtime_id, (flag, &task.claude_session_id), &[]),
+            command: self.wrapper_command(&task.id, &runtime_id, (flag, &task.claude_session_id), &task.launch_args),
         };
         if stale_session {
             // `plan_attach` sets this only when the exact session exists and the runtime is not STARTING or LIVE.
@@ -88,7 +92,7 @@ impl Tasks {
         let info = RuntimeInfo {
             runtime_id: Some(runtime_id.clone()),
             runtime: Runtime::Starting,
-            recovery: Recovery::None,
+            recovery,
             claude_started: task.claude_started,
         };
         if let Err(e) = self.store.set_runtime(&task.id, &info, &self.clock.now()) {

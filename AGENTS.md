@@ -4,9 +4,9 @@
 
 Lobstah is a local daemon and CLI that runs many independent Claude Code tasks on one
 machine. A terminal and a Telegram topic are peer control surfaces for the same task.
-This repository is a from-scratch Rust rewrite. It is in early development. The daemon runs and answers `daemon.ping`, `task.create`, `task.list`, `task.get`, `task.rename`, `task.complete`, `task.reopen`, `task.archive`, `task.delete`, `task.attach` and `hook.event`.
+This repository is a from-scratch Rust rewrite. It is in early development. The daemon runs and answers `daemon.ping`, `task.create`, `task.list`, `task.get`, `task.rename`, `task.complete`, `task.reopen`, `task.archive`, `task.delete`, `task.attach`, `task.recover` and `hook.event`.
 Tasks live in SQLite, and each task runs Claude in a tmux session. The CLI has
-`daemon`, `version`, `list`, `rename`, `done`, `reopen`, `archive`, `attach`, `hook` and `help`. Delete has an RPC method and no CLI command yet.
+`daemon`, `version`, `list`, `rename`, `done`, `reopen`, `archive`, `attach`, `recover`, `hook` and `help`. Delete has an RPC method and no CLI command yet.
 
 ## Tech stack
 
@@ -22,7 +22,7 @@ make vuln       # cargo deny check, skipped when cargo-deny is not installed
 make ci         # check, then vuln
 make build      # release binary in target/release/
 make install    # cargo install --locked --path tools/lobstah
-LOBSTAH_BIN=<path to binary> make acceptance   # black-box suite, stages 1 to 4, one test at a time
+LOBSTAH_BIN=<path to binary> make acceptance   # black-box suite, stages 1 to 5, one test at a time
 LOBSTAH_BIN=<path to binary> make acceptance-stage1   # guard tests and stage 1 only
 LOBSTAH_BIN=<path to binary> make acceptance-stage2   # guard tests, stages 1 and 2 only
 LOBSTAH_BIN=<path to binary> make acceptance-stage3   # guard tests, stages 1 to 3 only
@@ -39,12 +39,12 @@ Dependencies point one way: `lobstah-core` <- `lobstah-tasks` <- `lobstah-databa
 | Package | Role | Modules |
 |---|---|---|
 | `lobstah-core` | Task identity and state rules. No dependencies. `no_std`, so no IO. | `task` lifecycle, `state` (runtime and turn states, hook rules), `naming` (short id, slug, session name, selector match), `ids` |
-| `lobstah-tasks` | Use cases and the port traits. Depends on `lobstah-core` only. | `ports` (records, traits), `errors` (`AppError`), `tasks` (`Tasks` service), `create`, `lifecycle`, `attach`, `hooks` |
+| `lobstah-tasks` | Use cases and the port traits. Depends on `lobstah-core` only. | `ports` (records, traits), `errors` (`AppError`), `tasks` (`Tasks` service), `create`, `lifecycle`, `attach`, `recover`, `hooks` |
 | `lobstah-database` | SQLite store and the in-memory store for tests. | `sqlite`, `store` |
 | `lobstah-tmux` | The tmux adapter. | `client` |
 | `lobstah-rpc` | Local protocol: frames, error codes, request parsing, the client `call`. | `wire` |
 | `lobstah-claude` | Everything about Claude: the settings file, the hook command and the session wrapper. | `settings`, `hooks`, `runtime` |
-| `lobstah-e2e` | Black-box suite. Runs any `lobstah` binary in a sandbox. Not part of the layers. See its README. | stage 1: daemon, CLI, socket. stage 2: task lifecycle, fake claude, private tmux. stage 3: settings file, hook command, session wrapper. stage 4: resume after attach, reopen, a lost session or a daemon restart |
+| `lobstah-e2e` | Black-box suite. Runs any `lobstah` binary in a sandbox. Not part of the layers. See its README. | stage 1: daemon, CLI, socket. stage 2: task lifecycle, fake claude, private tmux. stage 3: settings file, hook command, session wrapper. stage 4: resume after attach, reopen, a lost session or a daemon restart. stage 5: `recover` and launch arguments kept across a resume |
 | `lobstah` (`tools/lobstah`) | The binary. CLI, daemon and helpers. | `cli`, `daemon` (`dispatch`), `ids` (UUID id source), `paths`, `output`, `secret`, `service` (unit text for the future `setup`), `timefmt` |
 
 Tool module roles:
@@ -52,7 +52,7 @@ Tool module roles:
 | Module | Role |
 |---|---|
 | `daemon` | Single writer of state. Owns the socket and the lock. `dispatch` is the method table and maps app errors to wire codes in `code_for`. |
-| `cli` | Argument parsing with `clap`. Holds no state. Commands: `daemon [--detached]`, `version`, `list [--json] [--all]`, `rename`, `done [--force]`, `reopen`, `archive [--force]`, `attach [--reopen]`, `hook`, `help`. |
+| `cli` | Argument parsing with `clap`. Holds no state. Commands: `daemon [--detached]`, `version`, `list [--json] [--all]`, `rename`, `done [--force]`, `reopen`, `archive [--force]`, `attach [--reopen]`, `recover [--yes]`, `hook`, `help`. |
 | `ids` | The UUID id source for tasks, runtimes and Claude sessions. |
 | `timefmt` | RFC 3339 UTC timestamps without a time crate. |
 | `paths` | Config and state directories, socket path length check. |

@@ -72,6 +72,7 @@ impl Tasks {
             completed_at: None,
             recovery: Recovery::None,
             claude_started: false,
+            launch_args: input.launch_args.clone(),
         };
         if let Err(e) = self.store.insert(&record) {
             let _ = self.tmux.kill_session(&tmux_session);

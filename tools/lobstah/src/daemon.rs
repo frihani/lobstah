@@ -14,7 +14,9 @@ use crate::ids::UuidSource;
 use lobstah_core::ids::{ClaudeSessionId, RuntimeId, TaskId};
 use lobstah_core::state::{ExitStatus, States, needs_force};
 use lobstah_database::SqliteStore;
-use lobstah_tasks::{AppError, Clock, Deleted, Force, HookEvent, LaunchConfig, NewTask, TaskRecord, Tasks};
+use lobstah_tasks::{
+    AppError, Clock, Deleted, Force, HookEvent, LaunchConfig, NewTask, RecoverAction, Recovered, TaskRecord, Tasks,
+};
 use lobstah_tmux::TmuxClient;
 use rustix::fs::{FlockOperation, Mode, flock};
 use rustix::io::Errno;

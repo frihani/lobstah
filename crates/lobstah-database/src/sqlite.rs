@@ -43,13 +43,15 @@ const MIGRATIONS: &[&str] = &[
     "ALTER TABLE tasks ADD COLUMN recovery TEXT NOT NULL DEFAULT 'NONE';
     ALTER TABLE tasks ADD COLUMN claude_started INTEGER NOT NULL DEFAULT 0;
     UPDATE tasks SET claude_started = 1 WHERE runtime = 'LIVE' OR turn <> 'NEW';",
+    // The extra Claude arguments from create. Each is stored after a unit separator. Empty text is no arguments.
+    "ALTER TABLE tasks ADD COLUMN launch_args TEXT NOT NULL DEFAULT '';",
 ];
 
 /// The ownership mark in `PRAGMA application_id`: the ASCII bytes of `LBSR`.
 const APPLICATION_ID: i64 = 0x4C42_5352;
 
 const COLUMNS: &str = "id, short_id, title, slug, origin, cwd, lifecycle, runtime, turn, \
-                       claude_session_id, tmux_session, created_at, updated_at, runtime_id, completed_at, recovery, claude_started";
+                       claude_session_id, tmux_session, created_at, updated_at, runtime_id, completed_at, recovery, claude_started, launch_args";
 
 /// Why the database could not be opened.
 #[derive(Debug)]
@@ -220,6 +222,15 @@ fn completed_at(r: &Row<'_>) -> rusqlite::Result<Option<String>> {
     Ok(if raw.is_empty() { None } else { Some(raw) })
 }
 
+/// Each argument follows one unit separator, so an empty list and a list of one empty argument differ.
+fn encode_args(args: &[String]) -> String {
+    args.iter().flat_map(|a| ["\u{1f}", a.as_str()]).collect()
+}
+
+fn decode_args(raw: &str) -> Vec<String> {
+    raw.split('\u{1f}').skip(1).map(str::to_owned).collect()
+}
+
 fn row_to_task(r: &Row<'_>) -> rusqlite::Result<TaskRecord> {
     let lifecycle: String = r.get(6)?;
     let runtime: String = r.get(7)?;
@@ -243,6 +254,7 @@ fn row_to_task(r: &Row<'_>) -> rusqlite::Result<TaskRecord> {
         completed_at: completed_at(r)?,
         recovery: Recovery::parse(&recovery).ok_or(rusqlite::Error::InvalidQuery)?,
         claude_started: r.get::<_, i64>(16)? != 0,
+        launch_args: decode_args(&r.get::<_, String>(17)?),
     })
 }
 
@@ -250,7 +262,7 @@ impl TaskStore for SqliteStore {
     fn insert(&self, t: &TaskRecord) -> Result<(), AppError> {
         let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
         let sql = format!(
-            "INSERT INTO tasks ({COLUMNS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17)"
+            "INSERT INTO tasks ({COLUMNS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18)"
         );
         conn.execute(
             &sql,
@@ -271,7 +283,8 @@ impl TaskStore for SqliteStore {
                 t.runtime_id.as_ref().map_or("", RuntimeId::as_str),
                 t.completed_at.as_deref().unwrap_or(""),
                 t.recovery.as_str(),
-                i64::from(t.claude_started)
+                i64::from(t.claude_started),
+                encode_args(&t.launch_args)
             ],
         )
         .map(|_| ())
