@@ -18,10 +18,21 @@ The cases are in `tests/resume.rs`. They call the `task.attach` RPC, which the `
 The tests never attach a terminal. The fake claude logs its arguments, so a case can tell `--resume <id>` from `--session-id <id>`.
 These cases also record what the Go original does, and they are the contract for the next Rust slice.
 
+Stage 5 covers the `recover` command, which is the `task.recover` RPC, and launch arguments that survive a resume.
+The cases are in `tests/recover.rs` (v01 to v14).
+They check that a report changes nothing, that `recover` resumes the same Claude session, and that `leave` changes no state.
+They check the unknown and done task errors, the CLI report, and the extra Claude arguments after stop, restart and recover.
+The Rust binary has no `recover` yet, so it fails the cases that need it. The original passes all of them.
+Case v03 records that `leave` does not clear interrupted work. The state rules forbid that change.
+Cases v10 to v13 cover `recover` with no selector: the summary list and the bare command output.
+Case v14 covers `recover` on a stopped task. It resumes the same session and sets no recovery state.
+
 ## Run it
 
 ```sh
-LOBSTAH_BIN=<path to binary> make acceptance          # stages 1 to 4
+LOBSTAH_BIN=<path to binary> make acceptance          # stages 1 to 5
+LOBSTAH_BIN=<path to binary> make acceptance-stage5   # guard tests, stages 1 to 5
+LOBSTAH_BIN=<path to binary> make acceptance-stage4   # guard tests, stages 1 to 4
 LOBSTAH_BIN=<path to binary> make acceptance-stage3   # guard tests, stages 1 to 3 only
 LOBSTAH_BIN=<path to binary> make acceptance-stage2   # guard tests, stage 1 and stage 2 only
 LOBSTAH_BIN=<path to binary> make acceptance-stage1   # guard tests and stage 1 only
@@ -124,3 +135,4 @@ The guard tests in `tests/guards.rs` check these rules and need no binary.
 - `tests/tasks.rs`: stage 2 cases.
 - `tests/settings.rs`: stage 3 cases (s01 to s09).
 - `tests/resume.rs`: stage 4 cases (r01 to r09).
+- `tests/recover.rs`: stage 5 cases (v01 to v14).
