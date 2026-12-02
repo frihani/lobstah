@@ -16,3 +16,20 @@ allow = [
 
 [bans]
 wildcards = "deny"
+
+# Layer rules: only the listed packages may depend on each crate.
+[[bans.deny]]
+crate = "lobstah-database"
+wrappers = ["lobstah"]
+
+[[bans.deny]]
+crate = "lobstah-tmux"
+wrappers = ["lobstah"]
+
+[[bans.deny]]
+crate = "lobstah-claude"
+wrappers = ["lobstah"]
+
+[[bans.deny]]
+crate = "lobstah-rpc"
+wrappers = ["lobstah", "lobstah-claude"]

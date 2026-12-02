@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Scans crates/*/src and crates/*/tests for `let mut`, `mut` parameters and `mut` patterns, and skips `&mut`.
+# Scans crates/*/src, crates/*/tests, tools/*/src and tools/*/tests for `let mut`, `mut` parameters and `mut` patterns, and skips `&mut`.
 # A line is accepted when it, or the line above, carries `// no-mut: <reason>`.
 set -euo pipefail
 
-found=$(find crates/*/src crates/*/tests -name '*.rs' | sort | while read -r file; do
+found=$(find crates/*/src crates/*/tests tools/*/src tools/*/tests -name '*.rs' | sort | while read -r file; do
   awk -v file="$file" '
     {
       code = $0

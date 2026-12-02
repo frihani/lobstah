@@ -1,0 +1,119 @@
+//! Done, archive, reopen, delete and stop.
+
+use crate::errors::AppError;
+use crate::ports::{Deleted, Force, Moved, TaskRecord};
+use crate::tasks::Tasks;
+use lobstah_core::state::{Runtime, States, end_turn, needs_force, stop_states};
+use lobstah_core::task::{Action, Lifecycle, transition};
+
+impl Tasks {
+    /// Marks the task done and stops its session. The runtime becomes `NONE`.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`AppError::InvalidTransition`] for an archived task, [`AppError::Working`] when the
+    /// turn is `WORKING` and `force` is `No`, or with the lookup or store error.
+    pub fn complete_task(&self, selector: &str, force: Force) -> Result<Moved, AppError> {
+        self.apply(selector, Action::MarkDone, force)
+    }
+
+    /// Archives the task and stops its session. The runtime becomes `NONE`.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`AppError::Working`] when the turn is `WORKING` and `force` is `No`, or with the lookup or store error.
+    pub fn archive_task(&self, selector: &str, force: Force) -> Result<Moved, AppError> {
+        self.apply(selector, Action::Archive, force)
+    }
+
+    /// Moves a done or archived task back to open. The session is not started again.
+    ///
+    /// # Errors
+    ///
+    /// Fails with the lookup or store error.
+    pub fn reopen_task(&self, selector: &str) -> Result<Moved, AppError> {
+        self.apply(selector, Action::Reopen, Force::No)
+    }
+
+    pub(crate) fn apply(&self, selector: &str, action: Action, force: Force) -> Result<Moved, AppError> {
+        let _changing = self.guard()?;
+        let task = self.get_task(selector)?;
+        let outcome = transition(task.lifecycle, action).map_err(|_| AppError::InvalidTransition)?;
+        let to = outcome.state();
+        if to == task.lifecycle {
+            return Ok(Moved { task, changed: false });
+        }
+        let finishing = action != Action::Reopen;
+        if finishing && force == Force::No && needs_force(States { runtime: task.runtime, turn: task.turn }) {
+            return Err(AppError::Working);
+        }
+        let now = self.clock.now();
+        if !finishing {
+            self.store.set_lifecycle(&task.id, to, &now)?;
+            return Ok(Moved { task: TaskRecord { lifecycle: to, updated_at: now, ..task }, changed: true });
+        }
+        // One write: a finished task has no runtime and no turn in flight. Save first, then stop the session.
+        let turn = end_turn(task.turn);
+        self.store.set_ended(&task.id, to, Runtime::None, turn, &now)?;
+        // Best effort: the state is saved, and the session may already be gone.
+        let _ = self.tmux.kill_session(&task.tmux_session);
+        Ok(Moved {
+            task: TaskRecord { lifecycle: to, runtime: Runtime::None, turn, updated_at: now, ..task },
+            changed: true,
+        })
+    }
+
+    /// Without `confirm`, returns the task and changes nothing. With it, kills the task's
+    /// session by its exact stored name, then removes the task.
+    ///
+    /// # Errors
+    ///
+    /// Fails with the lookup or store error, with [`AppError::Working`] when the turn is `WORKING`
+    /// and `force` is `No`, and with [`AppError::Runtime`] when the
+    /// session cannot be killed and still exists. The task is then kept.
+    pub fn delete_task(&self, selector: &str, confirm: bool, force: Force) -> Result<Deleted, AppError> {
+        let _changing = self.guard()?;
+        let task = self.get_task(selector)?;
+        if !confirm {
+            return Ok(Deleted::Preview(task));
+        }
+        if force == Force::No && needs_force(States { runtime: task.runtime, turn: task.turn }) {
+            return Err(AppError::Working);
+        }
+        if let Err(e) = self.tmux.kill_session(&task.tmux_session)
+            && self.tmux.has_session(&task.tmux_session)?
+        {
+            return Err(e);
+        }
+        self.store.delete(&task.id)?;
+        Ok(Deleted::Removed(task))
+    }
+
+    /// Tells whether the task's session exists: an open task with a `Starting` or `Live` runtime and a tmux session.
+    ///
+    /// This costs one tmux call per such task, which is fine for a local list. A tmux failure counts as not alive, which only shows in the list and changes no state.
+    pub fn session_alive(&self, task: &TaskRecord) -> bool {
+        task.lifecycle == Lifecycle::Open
+            && matches!(task.runtime, Runtime::Starting | Runtime::Live)
+            && self.tmux.has_session(&task.tmux_session).unwrap_or(false)
+    }
+
+    /// Stops the session and keeps the task open. The runtime becomes `PAUSED` and a working turn ends.
+    ///
+    /// The state is saved in one write, then the session is killed by its exact stored name. A repeat on a
+    /// task with no session succeeds. No `force` is needed: the task stays open and can resume.
+    ///
+    /// # Errors
+    ///
+    /// Fails with the lookup or store error.
+    pub fn stop_task(&self, selector: &str) -> Result<TaskRecord, AppError> {
+        let _changing = self.guard()?;
+        let task = self.get_task(selector)?;
+        let next = stop_states(States { runtime: task.runtime, turn: task.turn });
+        let now = self.clock.now();
+        self.store.set_states(&task.id, next.runtime, next.turn, &now)?;
+        // Best effort: the state is saved, and the session may already be gone.
+        let _ = self.tmux.kill_session(&task.tmux_session);
+        Ok(TaskRecord { runtime: next.runtime, turn: next.turn, updated_at: now, ..task })
+    }
+}

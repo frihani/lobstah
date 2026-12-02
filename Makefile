@@ -30,21 +30,21 @@ build:
 	cargo build --release --locked --workspace
 
 install:
-	cargo install --locked --path crates/lobstah
+	cargo install --locked --path tools/lobstah
 
 # Set LOBSTAH_ACC_ORIGINAL=1 when LOBSTAH_BIN is the Go original. Case s07 expects the original behavior then.
 acceptance:
 	@test -n "$(LOBSTAH_BIN)" || { echo "acceptance: set LOBSTAH_BIN to the binary under test"; exit 1; }
-	cargo test --locked -p lobstah-acceptance -- --test-threads=1
+	cargo test --locked -p lobstah-e2e -- --test-threads=1
 
 acceptance-stage1:
 	@test -n "$(LOBSTAH_BIN)" || { echo "acceptance-stage1: set LOBSTAH_BIN to the binary under test"; exit 1; }
-	cargo test --locked -p lobstah-acceptance --test guards --test acceptance -- --test-threads=1
+	cargo test --locked -p lobstah-e2e --test guards --test acceptance -- --test-threads=1
 
 acceptance-stage2:
 	@test -n "$(LOBSTAH_BIN)" || { echo "acceptance-stage2: set LOBSTAH_BIN to the binary under test"; exit 1; }
-	cargo test --locked -p lobstah-acceptance --test guards --test acceptance --test tasks -- --test-threads=1
+	cargo test --locked -p lobstah-e2e --test guards --test acceptance --test tasks -- --test-threads=1
 
 acceptance-stage3:
 	@test -n "$(LOBSTAH_BIN)" || { echo "acceptance-stage3: set LOBSTAH_BIN to the binary under test"; exit 1; }
-	cargo test --locked -p lobstah-acceptance --test guards --test acceptance --test tasks --test settings -- --test-threads=1
+	cargo test --locked -p lobstah-e2e --test guards --test acceptance --test tasks --test settings -- --test-threads=1

@@ -1,0 +1,130 @@
+//! Create, list, get and rename.
+
+use crate::errors::AppError;
+use crate::ports::{Created, NewTask, SessionSpec, TaskRecord};
+use crate::tasks::{Tasks, check_cwd, check_launch};
+use lobstah_core::ids::{ClaudeSessionId, RuntimeId, TaskId};
+use lobstah_core::naming::{self, Candidate, Selection};
+use lobstah_core::state::{Recovery, Runtime, Turn};
+use lobstah_core::task::Lifecycle;
+
+impl Tasks {
+    /// Creates a task and starts its terminal session. The title is the last part of the directory.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`AppError::InvalidInput`] for a directory that is empty, not absolute, or has a
+    /// NUL, newline or `#`, or a launch argument with `#`, [`AppError::Runtime`] when the session does not start, and [`AppError::Storage`] when the task is not saved. A session
+    /// that was started is then killed by its exact name.
+    pub fn create_task(&self, input: &NewTask) -> Result<Created, AppError> {
+        let cwd = input.cwd.as_str();
+        check_cwd(cwd)?;
+        let launch_args: Vec<&str> = input.launch_args.iter().map(String::as_str).collect();
+        check_launch(&launch_args)?;
+        check_launch(&[&self.launch.exe, &self.launch.claude_path, &self.launch.settings_path])?;
+        let _changing = self.guard()?;
+        let existing = self.store.list()?;
+        let id = (0..8)
+            .map(|_| TaskId::from_bytes(self.ids.uuid_bytes()))
+            .find(|id| {
+                let short = naming::short_id(id);
+                !existing.iter().any(|t| t.short_id == short)
+            })
+            .ok_or(AppError::Storage)?;
+        let runtime_id = RuntimeId::from_bytes(self.ids.uuid_bytes());
+        let claude_session_id = ClaudeSessionId::from_bytes(self.ids.uuid_bytes());
+        let short_id = naming::short_id(&id);
+        let part = cwd.rsplit('/').find(|part| !part.is_empty()).unwrap_or("");
+        let cleaned = naming::clean_title(part);
+        let title = if cleaned.is_empty() { naming::untitled(short_id.as_str()) } else { cleaned };
+        let taken: Vec<&str> = existing.iter().map(|t| t.slug.as_str()).collect();
+        let slug = naming::unique_slug(&naming::slug(&title, short_id.as_str()), short_id.as_str(), &taken);
+        let tmux_session = naming::session_name(&short_id, &slug)
+            .map_err(|_| AppError::InvalidInput("the session name has a character tmux treats as special"))?;
+        let command = self.wrapper_command(&id, &runtime_id, ("--session-id", &claude_session_id), &input.launch_args);
+        let env = self.session_env(&id, &runtime_id);
+        let spec = SessionSpec { name: tmux_session.clone(), cwd: cwd.to_owned(), env, command };
+        if self.tmux.has_session(&tmux_session)? {
+            return Err(AppError::Runtime);
+        }
+        if let Err(e) = self.tmux.create_session(&spec) {
+            // The name is one this call made, so this kills only a half-made session.
+            let _ = self.tmux.kill_session(&tmux_session);
+            return Err(e);
+        }
+        let now = self.clock.now();
+        let origin = if input.origin.trim().is_empty() { "desktop" } else { input.origin.trim() };
+        let record = TaskRecord {
+            id: id.clone(),
+            short_id,
+            title,
+            slug,
+            origin: origin.to_owned(),
+            cwd: cwd.to_owned(),
+            lifecycle: Lifecycle::Open,
+            runtime: Runtime::Starting,
+            turn: Turn::New,
+            runtime_id: Some(runtime_id.clone()),
+            claude_session_id,
+            tmux_session: tmux_session.clone(),
+            created_at: now.clone(),
+            updated_at: now,
+            completed_at: None,
+            recovery: Recovery::None,
+            claude_started: false,
+        };
+        if let Err(e) = self.store.insert(&record) {
+            let _ = self.tmux.kill_session(&tmux_session);
+            return Err(e);
+        }
+        Ok(Created { task_id: id, runtime_id, tmux_session })
+    }
+
+    /// Lists open tasks, or every task when `all` is set.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the store fails.
+    pub fn list_tasks(&self, all: bool) -> Result<Vec<TaskRecord>, AppError> {
+        let tasks = self.store.list()?;
+        Ok(tasks.into_iter().filter(|t| all || t.lifecycle == Lifecycle::Open).collect())
+    }
+
+    /// Finds the one task that `selector` matches, in any lifecycle state.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`AppError::InvalidInput`] for an empty selector, [`AppError::NotFound`],
+    /// [`AppError::Ambiguous`] or the store's error.
+    pub fn get_task(&self, selector: &str) -> Result<TaskRecord, AppError> {
+        let selector = selector.trim();
+        if selector.is_empty() {
+            return Err(AppError::InvalidInput("the task selector is empty"));
+        }
+        let all = self.store.list()?;
+        let candidates: Vec<Candidate<'_>> =
+            all.iter().map(|t| Candidate { id: t.id.as_str(), slug: &t.slug, title: &t.title }).collect();
+        match naming::select(selector, &candidates) {
+            Selection::One(i) => all.get(i).cloned().ok_or(AppError::NotFound),
+            Selection::Many => Err(AppError::Ambiguous),
+            Selection::NoMatch => Err(AppError::NotFound),
+        }
+    }
+
+    /// Renames the task that `selector` matches.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`AppError::InvalidInput`] for an empty selector or title,
+    /// and with the lookup or store error otherwise.
+    pub fn rename_task(&self, selector: &str, title: &str) -> Result<TaskRecord, AppError> {
+        let title = naming::clean_title(title);
+        if title.is_empty() {
+            return Err(AppError::InvalidInput("the title is empty"));
+        }
+        let task = self.get_task(selector)?;
+        let now = self.clock.now();
+        self.store.set_title(&task.id, &title, &now)?;
+        Ok(TaskRecord { title, updated_at: now, ..task })
+    }
+}

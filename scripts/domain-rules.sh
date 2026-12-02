@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Checks the dependency lists and that the domain crate stays no_std.
+# Checks the layer rules: dependency lists between crates, and that lobstah-core stays no_std.
 set -euo pipefail
 
-domain=crates/lobstah-domain
+domain=crates/lobstah-core
 
 # Prints the dependency names of workspace package $1, one per line, read from cargo metadata.
 metadata=$(cargo metadata --no-deps --format-version 1 --offline | tr -d '\n')
@@ -19,15 +19,31 @@ dep_names() {
 
 fail=0
 
-domain_deps=$(dep_names lobstah-domain)
+domain_deps=$(dep_names lobstah-core)
 if [ -n "$domain_deps" ]; then
-  echo "lobstah-domain must have no dependencies, found: $(echo "$domain_deps" | tr '\n' ' ')" >&2
+  echo "lobstah-core must have no dependencies, found: $(echo "$domain_deps" | tr '\n' ' ')" >&2
   fail=1
 fi
 
-app_deps=$(dep_names lobstah-app)
-if [ "$app_deps" != "lobstah-domain" ]; then
-  echo "lobstah-app must depend on lobstah-domain only, found: $(echo "$app_deps" | tr '\n' ' ')" >&2
+app_deps=$(dep_names lobstah-tasks)
+if [ "$app_deps" != "lobstah-core" ]; then
+  echo "lobstah-tasks must depend on lobstah-core only, found: $(echo "$app_deps" | tr '\n' ' ')" >&2
+  fail=1
+fi
+
+# No library crate may depend on the tool.
+for dir in crates/*/; do
+  pkg=$(basename "$dir")
+  if dep_names "$pkg" | grep -qx 'lobstah'; then
+    echo "$pkg must not depend on the lobstah tool." >&2
+    fail=1
+  fi
+done
+
+# The e2e suite runs a binary and depends on no workspace crate.
+e2e_deps=$(dep_names lobstah-e2e | grep '^lobstah' || true)
+if [ -n "$e2e_deps" ]; then
+  echo "lobstah-e2e must depend on no workspace crate, found: $(echo "$e2e_deps" | tr '\n' ' ')" >&2
   fail=1
 fi
 

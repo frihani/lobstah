@@ -213,42 +213,70 @@ name = "lobstah"
 version = "0.1.0"
 dependencies = [
  "clap",
- "lobstah-adapters",
- "lobstah-app",
- "lobstah-domain",
+ "lobstah-claude",
+ "lobstah-core",
+ "lobstah-database",
+ "lobstah-rpc",
+ "lobstah-tasks",
+ "lobstah-tmux",
  "rustix",
  "serde",
+ "serde_json",
+ "signal-hook",
+ "uuid",
+]
+
+[[package]]
+name = "lobstah-claude"
+version = "0.1.0"
+dependencies = [
+ "lobstah-rpc",
  "serde_json",
  "signal-hook",
 ]
 
 [[package]]
-name = "lobstah-acceptance"
+name = "lobstah-core"
+version = "0.1.0"
+
+[[package]]
+name = "lobstah-database"
+version = "0.1.0"
+dependencies = [
+ "lobstah-core",
+ "lobstah-tasks",
+ "rusqlite",
+]
+
+[[package]]
+name = "lobstah-e2e"
 version = "0.1.0"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
-name = "lobstah-adapters"
+name = "lobstah-rpc"
 version = "0.1.0"
 dependencies = [
- "lobstah-app",
- "lobstah-domain",
- "rusqlite",
- "uuid",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
-name = "lobstah-app"
+name = "lobstah-tasks"
 version = "0.1.0"
 dependencies = [
- "lobstah-domain",
+ "lobstah-core",
 ]
 
 [[package]]
-name = "lobstah-domain"
+name = "lobstah-tmux"
 version = "0.1.0"
+dependencies = [
+ "lobstah-core",
+ "lobstah-tasks",
+]
 
 [[package]]
 name = "memchr"

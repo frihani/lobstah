@@ -31,7 +31,7 @@ command in the directory installs it. A C compiler is needed to build. SQLite is
 ```sh
 git clone <repository-url>
 cd lobstah
-make install   # cargo install --locked --path crates/lobstah
+make install   # cargo install --locked --path tools/lobstah
 ```
 
 ## Usage
@@ -79,7 +79,7 @@ No configuration file is read yet. The planned locations are below. When both `~
 make check
 ```
 
-This runs format, clippy, tests and two repo checks. Read [AGENTS.md](AGENTS.md) for the
+This runs format, clippy, tests and two repo checks. The workspace has one library crate per capability in `crates/` and the `lobstah` tool in `tools/`. Read [AGENTS.md](AGENTS.md) for the
 crate map and conventions.
 
 ## License

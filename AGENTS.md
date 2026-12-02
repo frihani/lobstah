@@ -10,8 +10,7 @@ Tasks live in SQLite, and each task runs Claude in a tmux session. The CLI has
 
 ## Tech stack
 
-Rust 2024 edition. The toolchain is pinned to 1.100.0 in `rust-toolchain.toml`. Cargo workspace
-with five crates. No async runtime. `unsafe_code` is forbidden. Dependencies in use: `rustix`, `signal-hook`, `serde`, `serde_json`, `clap` (derive),
+Rust 2024 edition. The toolchain is pinned to 1.100.0 in `rust-toolchain.toml`. Cargo workspace. No async runtime. `unsafe_code` is forbidden. Dependencies in use: `rustix`, `signal-hook`, `serde`, `serde_json`, `clap` (derive),
 `rusqlite` (bundled, so a C compiler is required), `uuid` (v4). Planned: `ureq` (rustls).
 Add a crate only in the change that uses it. Cargo fails the build on an unused one.
 
@@ -22,7 +21,7 @@ make check      # fmt-check, lint, test, layers, no-mut (run before every commit
 make vuln       # cargo deny check, skipped when cargo-deny is not installed
 make ci         # check, then vuln
 make build      # release binary in target/release/
-make install    # cargo install --locked --path crates/lobstah
+make install    # cargo install --locked --path tools/lobstah
 LOBSTAH_BIN=<path to binary> make acceptance   # black-box suite, stages 1 to 4, one test at a time
 LOBSTAH_BIN=<path to binary> make acceptance-stage1   # guard tests and stage 1 only
 LOBSTAH_BIN=<path to binary> make acceptance-stage2   # guard tests, stages 1 and 2 only
@@ -33,46 +32,51 @@ cargo run -p lobstah -- --version
 
 ## Crate map
 
-Dependencies point one way: `lobstah-domain` <- `lobstah-app` <- `lobstah-adapters` <- `lobstah`.
-Cargo rejects a use of a crate that is not a declared dependency, so the compiler enforces this.
+Model: one library crate per capability in `crates/`, thin tools in `tools/`, modules of about 400 lines at most.
+Dependencies point one way: `lobstah-core` <- `lobstah-tasks` <- `lobstah-database` and `lobstah-tmux`.
+`lobstah-rpc` <- `lobstah-claude`. The `lobstah` tool uses all of them. Cargo rejects an undeclared dependency.
 
-| Crate | Role | State |
+| Package | Role | Modules |
 |---|---|---|
-| `lobstah-domain` | Task identity and state rules. No dependencies. `no_std`, so no IO. | `task` lifecycle, `state` (runtime and turn states, hook rules), `naming` (short id, slug, session name, selector match) |
-| `lobstah-app` | Use cases and the port traits that adapters implement. Depends on `lobstah-domain` only. | `Tasks` service, ports `TaskStore`, `Tmux`, `Clock`, `IdSource`, `AppError` |
-| `lobstah-adapters` | SQLite store, tmux, Claude launcher, Telegram, service text. | `sqlite` store, `tmux`, `ids`, `service`, in-memory `store` (tests). `claude` and `telegram` are empty |
-| `lobstah-acceptance` | Black-box suite. Runs any `lobstah` binary in a sandbox. Not part of the layers. See its README. | stage 1: daemon, CLI, socket. stage 2: task lifecycle, fake claude, private tmux. stage 3: settings file, hook command, session wrapper. stage 4: resume after attach, reopen, a lost session or a daemon restart |
-| `lobstah` | Binary and surfaces: `daemon`, `rpc`, `cli`, `hooks`, `runtime`, plus `output` and `paths`. | `daemon`, `rpc`, `cli`, `hooks`, `paths`, `output`, `timefmt` |
+| `lobstah-core` | Task identity and state rules. No dependencies. `no_std`, so no IO. | `task` lifecycle, `state` (runtime and turn states, hook rules), `naming` (short id, slug, session name, selector match), `ids` |
+| `lobstah-tasks` | Use cases and the port traits. Depends on `lobstah-core` only. | `ports` (records, traits), `errors` (`AppError`), `tasks` (`Tasks` service), `create`, `lifecycle`, `attach`, `hooks` |
+| `lobstah-database` | SQLite store and the in-memory store for tests. | `sqlite`, `store` |
+| `lobstah-tmux` | The tmux adapter. | `client` |
+| `lobstah-rpc` | Local protocol: frames, error codes, request parsing, the client `call`. | `wire` |
+| `lobstah-claude` | Everything about Claude: the settings file, the hook command and the session wrapper. | `settings`, `hooks`, `runtime` |
+| `lobstah-e2e` | Black-box suite. Runs any `lobstah` binary in a sandbox. Not part of the layers. See its README. | stage 1: daemon, CLI, socket. stage 2: task lifecycle, fake claude, private tmux. stage 3: settings file, hook command, session wrapper. stage 4: resume after attach, reopen, a lost session or a daemon restart |
+| `lobstah` (`tools/lobstah`) | The binary. CLI, daemon and helpers. | `cli`, `daemon` (`dispatch`), `ids` (UUID id source), `paths`, `output`, `secret`, `service` (unit text for the future `setup`), `timefmt` |
 
-Surface roles:
+Tool module roles:
 
 | Module | Role |
 |---|---|
-| `daemon` | Single writer of state. Owns the socket and the lock. Maps app errors to wire codes in `code_for`. |
-| `rpc` | Local protocol: frames, error codes, request parsing, and the client `call`. |
+| `daemon` | Single writer of state. Owns the socket and the lock. `dispatch` is the method table and maps app errors to wire codes in `code_for`. |
 | `cli` | Argument parsing with `clap`. Holds no state. Commands: `daemon [--detached]`, `version`, `list [--json] [--all]`, `rename`, `done [--force]`, `reopen`, `archive [--force]`, `attach [--reopen]`, `hook`, `help`. |
+| `ids` | The UUID id source for tasks, runtimes and Claude sessions. |
 | `timefmt` | RFC 3339 UTC timestamps without a time crate. |
-| `hooks` | The `hook` command. Reads one Claude event from stdin and sends `hook.event`. Always exits 0 and prints nothing. |
-| `runtime` | The tmux-resident wrapper around `claude`. |
 | `paths` | Config and state directories, socket path length check. |
 | `output` | The only module that writes terminal text. |
 
-`lobstah-domain` is `no_std`. The compiler rejects IO, the clock, the environment and threads there.
-`make layers` checks what Cargo cannot. `lobstah-domain` has no dependencies, `lobstah-app` has only
-`lobstah-domain`, and `lobstah-domain/src/lib.rs` keeps the `#![no_std]` line.
+The `hook` command lives in `lobstah-claude::hooks`. It reads one Claude event from stdin and sends `hook.event`. It always exits 0 and prints nothing.
+
+`lobstah-core` is `no_std`. The compiler rejects IO, the clock, the environment and threads there.
+`make layers` checks what Cargo cannot. `lobstah-core` has no dependencies and keeps the `#![no_std]` line.
+`lobstah-tasks` has only `lobstah-core`. No library crate depends on the tool. `lobstah-e2e` has no workspace dependency.
+`deny.toml` also lists which packages may use `lobstah-database`, `lobstah-tmux`, `lobstah-claude` and `lobstah-rpc`.
 
 ## Pattern catalog
 
 | Pattern | Where | Rule |
 |---|---|---|
-| State machine as a pure function | `crates/lobstah-domain/src/task.rs`, `transition` | Returns `Result`. No IO. One test row per legal and illegal move. |
-| Hook rule as a pure function | `crates/lobstah-domain/src/state.rs`, `apply_hook` | Returns the new states or `None` for an ignored event. One test per rule and per ignored case. |
-| Dependency lookup by closure | `crates/lobstah/src/paths.rs`, `Dirs::resolve` | Pass environment access in. Tests need no real environment. |
-| Output through a handle | `crates/lobstah/src/output.rs`, `line` | Take `&mut impl Write`. Never print. |
-| In-memory write target for tests | `crates/lobstah/src/output.rs`, `sink::Sink` | Implements `Write` for `&Sink`, so tests need no `mut`. |
-| Pure text generation | `crates/lobstah-adapters/src/service.rs` | Build text from a spec struct. Tests assert on the text. |
-| Port trait with an in-memory adapter | `crates/lobstah-app/src/lib.rs`, `TaskStore`; `crates/lobstah-adapters/src/store.rs`, `MemoryStore` | Use cases take the trait. The adapter is real and tested. |
-| OS limit as a constant | `crates/lobstah/src/paths.rs`, `MAX_SOCKET_PATH` | One `cfg` per OS. The limit is tested at the edge and one byte over. |
+| State machine as a pure function | `crates/lobstah-core/src/task.rs`, `transition` | Returns `Result`. No IO. One test row per legal and illegal move. |
+| Hook rule as a pure function | `crates/lobstah-core/src/state.rs`, `apply_hook` | Returns the new states or `None` for an ignored event. One test per rule and per ignored case. |
+| Dependency lookup by closure | `tools/lobstah/src/paths.rs`, `Dirs::resolve` | Pass environment access in. Tests need no real environment. |
+| Output through a handle | `tools/lobstah/src/output.rs`, `line` | Take `&mut impl Write`. Never print. |
+| In-memory write target for tests | `tools/lobstah/src/output.rs`, `sink::Sink` | Implements `Write` for `&Sink`, so tests need no `mut`. |
+| Pure text generation | `tools/lobstah/src/service.rs` | Build text from a spec struct. Tests assert on the text. |
+| Port trait with an in-memory adapter | `crates/lobstah-tasks/src/ports.rs`, `TaskStore`; `crates/lobstah-database/src/store.rs`, `MemoryStore` | Use cases take the trait. The adapter is real and tested. |
+| OS limit as a constant | `tools/lobstah/src/paths.rs`, `MAX_SOCKET_PATH` | One `cfg` per OS. The limit is tested at the edge and one byte over. |
 
 Add a row when you add a pattern that others should copy.
 
@@ -89,7 +93,7 @@ Add a row when you add a pattern that others should copy.
 - Ids are newtypes (`TaskId`, `RuntimeId`, `ClaudeSessionId`, `ShortId`, `SessionName`). Parse once where text enters.
   Inside the code, pass the type, not a `String`.
 - A secret, such as the Telegram token, is a `Secret`. It has no `Display` and a redacted `Debug`.
-- An error enum has a `Display` impl and an `Error` impl. `crates/lobstah/tests/errors.rs` lists each one.
+- An error enum has a `Display` impl and an `Error` impl. `tools/lobstah/tests/errors.rs` lists each one.
 - Prose: plain English, short sentences, American spelling.
 
 ## Non-obvious constraints
@@ -115,13 +119,13 @@ Add a row when you add a pattern that others should copy.
 - `done` and `archive` kill only that task's tmux session, by its exact stored name. `task.delete` does the same, only with `confirm`.
 - `lobstah runtime --task-id <id> --runtime-id <id> -- <claude argv>` is the command every tmux session runs. It runs Claude as a child, tells the daemon `runtime.started` and `runtime.exited`, and always exits 0. Its environment is the same `HookEnv` value as the hook uses.
 - On SIGHUP or SIGTERM the wrapper waits briefly for its child, then ends it through the child handle. It ignores SIGINT, which also reaches Claude. It kills no other process.
-- Exit rule (`lobstah_domain::state::on_exit`): a clean exit marks an open task done. A failing exit or a signal leaves it open. Both set the runtime to `NONE` and end a `WORKING` turn.
+- Exit rule (`lobstah_core::state::on_exit`): a clean exit marks an open task done. A failing exit or a signal leaves it open. Both set the runtime to `NONE` and end a `WORKING` turn.
 - An exit report never overrides a state the daemon chose. The daemon acts only when the runtime id is current and the runtime is `STARTING` or `LIVE`. After `task.stop`, `done` or `archive` it changes nothing.
 - `task.stop` (RPC only) saves runtime `PAUSED` and ends a `WORKING` turn in one write, then kills that task's session by its exact stored name. It never changes the lifecycle and needs no `force`. A repeat succeeds.
 - The daemon writes `<config dir>/claude-settings.json` at start with mode 0600. It holds 10 hook events in exec form (`command` plus `args: ["hook"]`). The binary path comes from `current_exe`, resolved once in `main`. The file is replaced through a rename. A file whose `hooks` already match is left alone, so other keys survive.
 - The task view adds `tmux_alive` (one `has-session` call per open task with a `STARTING` or `LIVE` runtime) and `completed_at` (set when the task becomes done, cleared on reopen).
 - Restart safety: a daemon start or stop never kills a tmux session. Attach and recovery never kill or relaunch a session whose runtime is `STARTING` or `LIVE`.
-- Attach decision is one pure function, `lobstah_domain::state::plan_attach`. It returns the session, refuses (`TASK_DONE`, `RECOVERY_REQUIRED`) or resumes. `Tasks::attach_task` runs it.
+- Attach decision is one pure function, `lobstah_core::state::plan_attach`. It returns the session, refuses (`TASK_DONE`, `RECOVERY_REQUIRED`) or resumes. `Tasks::attach_task` runs it.
 - Attach order: selector errors, done or archived (`TASK_DONE`, unless `reopen`), interrupted work (`RECOVERY_REQUIRED`), live session (return it), else resume. `reopen` starts nothing by itself.
 - Resume starts a new session with the same name and a new runtime id. The turn is kept. The command uses `--resume <id>` once `runtime.started` arrived for that Claude session id, else `--session-id <id>` again.
 - Resume drops the launch arguments of `task.create`, because the store does not keep them yet.

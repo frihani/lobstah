@@ -1,0 +1,13 @@
+[package]
+name = "lobstah-core"
+description = "Task identity and state rules for lobstah"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

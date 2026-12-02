@@ -1,0 +1,15 @@
+[package]
+name = "lobstah-tmux"
+description = "tmux adapter for lobstah"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+lobstah-core.workspace = true
+lobstah-tasks.workspace = true
+
+[lints]
+workspace = true

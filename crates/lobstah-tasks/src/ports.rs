@@ -1,0 +1,225 @@
+//! Task records, input and result types, and the port traits that adapters implement.
+
+use crate::errors::AppError;
+use lobstah_core::ids::{ClaudeSessionId, RuntimeId, SessionName, ShortId, TaskId};
+use lobstah_core::state::{Recovery, Runtime, Turn};
+use lobstah_core::task::Lifecycle;
+
+/// A task as the use cases see it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TaskRecord {
+    pub id: TaskId,
+    pub short_id: ShortId,
+    pub title: String,
+    pub slug: String,
+    pub origin: String,
+    pub cwd: String,
+    pub lifecycle: Lifecycle,
+    pub runtime: Runtime,
+    pub turn: Turn,
+    /// The runtime id that `create_task` handed to the session environment. Rows from before it existed have none.
+    pub runtime_id: Option<RuntimeId>,
+    pub claude_session_id: ClaudeSessionId,
+    pub tmux_session: SessionName,
+    /// RFC 3339 UTC.
+    pub created_at: String,
+    /// RFC 3339 UTC.
+    pub updated_at: String,
+    /// RFC 3339 UTC. Set when the task becomes done.
+    pub completed_at: Option<String>,
+    /// What the boot check found. `None` unless it found the session gone.
+    pub recovery: Recovery,
+    /// True once the wrapper reported that Claude started under `claude_session_id`. Resume then uses `--resume`.
+    pub claude_started: bool,
+}
+
+/// The input of `create_task`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct NewTask {
+    pub origin: String,
+    pub cwd: String,
+    /// Extra arguments for Claude, after the fixed ones.
+    pub launch_args: Vec<String>,
+}
+
+/// What `create_task` returns.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Created {
+    pub task_id: TaskId,
+    pub runtime_id: RuntimeId,
+    pub tmux_session: SessionName,
+}
+
+/// What `attach_task` returns.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Attached {
+    pub task_id: TaskId,
+    pub tmux_session: SessionName,
+    pub runtime_id: RuntimeId,
+    /// True only when this call started a new session.
+    pub resumed: bool,
+}
+
+/// The runtime fields of a task, written together.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RuntimeInfo {
+    pub runtime_id: Option<RuntimeId>,
+    pub runtime: Runtime,
+    pub recovery: Recovery,
+    pub claude_started: bool,
+}
+
+/// A terminal session to start. The command is an argument vector, never a shell string.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SessionSpec {
+    pub name: SessionName,
+    pub cwd: String,
+    pub env: Vec<(String, String)>,
+    pub command: Vec<String>,
+}
+
+/// Fixed facts the launcher needs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LaunchConfig {
+    /// Absolute path of this program. The session runs it as the wrapper.
+    pub exe: String,
+    pub claude_path: String,
+    pub settings_path: String,
+    pub socket: String,
+}
+
+/// The port for task storage. Adapters implement it.
+pub trait TaskStore: Send + Sync {
+    /// Adds a task.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`AppError::Storage`].
+    fn insert(&self, task: &TaskRecord) -> Result<(), AppError>;
+
+    /// Returns every task, oldest first.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`AppError::Storage`] when the store cannot be read.
+    fn list(&self) -> Result<Vec<TaskRecord>, AppError>;
+
+    /// Sets the title of the task with exactly this id.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`AppError::NotFound`] or [`AppError::Storage`].
+    fn set_title(&self, id: &TaskId, title: &str, updated_at: &str) -> Result<(), AppError>;
+
+    /// Sets the lifecycle of the task with exactly this id.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`AppError::NotFound`] or [`AppError::Storage`].
+    fn set_lifecycle(&self, id: &TaskId, lifecycle: Lifecycle, updated_at: &str) -> Result<(), AppError>;
+
+    /// Sets the runtime and turn states of the task with exactly this id.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`AppError::NotFound`] or [`AppError::Storage`].
+    fn set_states(&self, id: &TaskId, runtime: Runtime, turn: Turn, updated_at: &str) -> Result<(), AppError>;
+
+    /// Sets the lifecycle, runtime and turn of the task with exactly this id in one write.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`AppError::NotFound`] or [`AppError::Storage`]. On failure nothing changes.
+    fn set_ended(
+        &self,
+        id: &TaskId,
+        lifecycle: Lifecycle,
+        runtime: Runtime,
+        turn: Turn,
+        updated_at: &str,
+    ) -> Result<(), AppError>;
+
+    /// Sets the runtime id, runtime state, recovery state and started flag of the task with exactly this id.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`AppError::NotFound`] or [`AppError::Storage`].
+    fn set_runtime(&self, id: &TaskId, info: &RuntimeInfo, updated_at: &str) -> Result<(), AppError>;
+
+    /// Removes the task with exactly this id.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`AppError::NotFound`] or [`AppError::Storage`].
+    fn delete(&self, id: &TaskId) -> Result<(), AppError>;
+}
+
+/// The port for terminal sessions.
+pub trait Tmux: Send + Sync {
+    /// Starts a detached session.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`AppError::Runtime`].
+    fn create_session(&self, spec: &SessionSpec) -> Result<(), AppError>;
+
+    /// Tells whether a session with exactly this name exists.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`AppError::Runtime`] when tmux cannot run.
+    fn has_session(&self, name: &SessionName) -> Result<bool, AppError>;
+
+    /// Kills the session with exactly this name.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`AppError::Runtime`].
+    fn kill_session(&self, name: &SessionName) -> Result<(), AppError>;
+}
+
+/// The port for the current time.
+pub trait Clock: Send + Sync {
+    /// Now, as RFC 3339 UTC.
+    fn now(&self) -> String;
+}
+
+/// The port for new random ids.
+pub trait IdSource: Send + Sync {
+    /// 16 random bytes for a new UUID v4.
+    fn uuid_bytes(&self) -> [u8; 16];
+}
+
+/// What a lifecycle action did.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Moved {
+    /// The task after the action.
+    pub task: TaskRecord,
+    /// False when the task was already in the target state.
+    pub changed: bool,
+}
+
+/// Whether a caller accepts stopping a task whose turn is `WORKING`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Force {
+    No,
+    Yes,
+}
+
+/// The parts of a Claude hook event that the use case reads.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct HookEvent {
+    /// The `hook_event_name` field.
+    pub name: String,
+    /// The `session_id` field, `None` when it is absent or not a UUID.
+    pub session_id: Option<ClaudeSessionId>,
+}
+
+/// What `delete_task` did.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Deleted {
+    /// Nothing was removed. The caller must confirm.
+    Preview(TaskRecord),
+    /// The task and its session are gone.
+    Removed(TaskRecord),
+}

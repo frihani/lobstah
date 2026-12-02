@@ -1,0 +1,180 @@
+mod attach;
+mod create;
+mod exits;
+mod lifecycle;
+use crate::*;
+use exits::*;
+use lifecycle::*;
+use lobstah_core::ids::*;
+use lobstah_core::naming::{self};
+use lobstah_core::state::*;
+use lobstah_core::task::*;
+
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+
+#[derive(Clone, Default)]
+struct Mem {
+    rows: Arc<Mutex<Vec<TaskRecord>>>,
+    fail_insert: bool,
+    /// Sleep before `set_states` writes, to open a window between a read and a write.
+    states_delay: std::time::Duration,
+}
+
+impl TaskStore for Mem {
+    fn insert(&self, task: &TaskRecord) -> Result<(), AppError> {
+        if self.fail_insert {
+            return Err(AppError::Storage);
+        }
+        self.rows.lock().map_err(|_| AppError::Storage)?.push(task.clone());
+        Ok(())
+    }
+
+    fn list(&self) -> Result<Vec<TaskRecord>, AppError> {
+        Ok(self.rows.lock().map_err(|_| AppError::Storage)?.clone())
+    }
+
+    fn set_title(&self, id: &TaskId, title: &str, at: &str) -> Result<(), AppError> {
+        let mut rows = self.rows.lock().map_err(|_| AppError::Storage)?; // no-mut: edited in place
+        let row = rows.iter_mut().find(|t| t.id == *id).ok_or(AppError::NotFound)?;
+        title.clone_into(&mut row.title);
+        at.clone_into(&mut row.updated_at);
+        Ok(())
+    }
+
+    fn set_lifecycle(&self, id: &TaskId, lifecycle: Lifecycle, at: &str) -> Result<(), AppError> {
+        let mut rows = self.rows.lock().map_err(|_| AppError::Storage)?; // no-mut: edited in place
+        let row = rows.iter_mut().find(|t| t.id == *id).ok_or(AppError::NotFound)?;
+        row.lifecycle = lifecycle;
+        at.clone_into(&mut row.updated_at);
+        Ok(())
+    }
+
+    fn set_states(&self, id: &TaskId, runtime: Runtime, turn: Turn, at: &str) -> Result<(), AppError> {
+        std::thread::sleep(self.states_delay);
+        let mut rows = self.rows.lock().map_err(|_| AppError::Storage)?; // no-mut: edited in place
+        let row = rows.iter_mut().find(|t| t.id == *id).ok_or(AppError::NotFound)?;
+        (row.runtime, row.turn) = (runtime, turn);
+        at.clone_into(&mut row.updated_at);
+        Ok(())
+    }
+
+    fn set_ended(&self, id: &TaskId, lc: Lifecycle, rt: Runtime, turn: Turn, at: &str) -> Result<(), AppError> {
+        let mut rows = self.rows.lock().map_err(|_| AppError::Storage)?; // no-mut: edited in place
+        let row = rows.iter_mut().find(|t| t.id == *id).ok_or(AppError::NotFound)?;
+        (row.lifecycle, row.runtime, row.turn) = (lc, rt, turn);
+        at.clone_into(&mut row.updated_at);
+        Ok(())
+    }
+
+    fn set_runtime(&self, id: &TaskId, info: &RuntimeInfo, at: &str) -> Result<(), AppError> {
+        let mut rows = self.rows.lock().map_err(|_| AppError::Storage)?; // no-mut: edited in place
+        let row = rows.iter_mut().find(|t| t.id == *id).ok_or(AppError::NotFound)?;
+        row.runtime_id.clone_from(&info.runtime_id);
+        (row.runtime, row.recovery, row.claude_started) = (info.runtime, info.recovery, info.claude_started);
+        at.clone_into(&mut row.updated_at);
+        Ok(())
+    }
+
+    fn delete(&self, id: &TaskId) -> Result<(), AppError> {
+        let mut rows = self.rows.lock().map_err(|_| AppError::Storage)?; // no-mut: retain edits in place
+        let before = rows.len();
+        rows.retain(|t| t.id != *id);
+        if rows.len() == before { Err(AppError::NotFound) } else { Ok(()) }
+    }
+}
+
+#[derive(Clone, Default)]
+struct FakeTmux {
+    created: Arc<Mutex<Vec<SessionSpec>>>,
+    killed: Arc<Mutex<Vec<String>>>,
+    calls: Arc<Mutex<Vec<String>>>,
+    existing: Vec<String>,
+    fail: bool,
+    kill_fails: bool,
+    delay: std::time::Duration,
+    kill_delay: std::time::Duration,
+    in_flight: Arc<AtomicUsize>,
+    max_in_flight: Arc<AtomicUsize>,
+    /// Every call fails the name check, as the real adapter does for a bad name. Nothing is logged.
+    reject_names: bool,
+}
+
+impl FakeTmux {
+    fn log(&self, call: String) {
+        if let Ok(calls) = self.calls.lock().as_deref_mut() {
+            calls.push(call);
+        }
+    }
+}
+
+impl Tmux for FakeTmux {
+    fn create_session(&self, spec: &SessionSpec) -> Result<(), AppError> {
+        if self.reject_names {
+            return Err(AppError::InvalidInput("bad name"));
+        }
+        self.log(format!("create:{}", spec.name));
+        std::thread::sleep(self.delay);
+        if self.fail {
+            return Err(AppError::Runtime);
+        }
+        self.created.lock().map_err(|_| AppError::Runtime)?.push(spec.clone());
+        Ok(())
+    }
+
+    fn has_session(&self, name: &SessionName) -> Result<bool, AppError> {
+        if self.reject_names {
+            return Err(AppError::InvalidInput("bad name"));
+        }
+        self.log(format!("has:{name}"));
+        Ok(self.existing.iter().any(|n| n == name.as_str()))
+    }
+
+    fn kill_session(&self, name: &SessionName) -> Result<(), AppError> {
+        if self.reject_names {
+            return Err(AppError::InvalidInput("bad name"));
+        }
+        self.log(format!("kill:{name}"));
+        let inside = self.in_flight.fetch_add(1, Ordering::SeqCst) + 1;
+        self.max_in_flight.fetch_max(inside, Ordering::SeqCst);
+        std::thread::sleep(self.kill_delay);
+        self.in_flight.fetch_sub(1, Ordering::SeqCst);
+        self.killed.lock().map_err(|_| AppError::Runtime)?.push(name.to_string());
+        if self.kill_fails { Err(AppError::Runtime) } else { Ok(()) }
+    }
+}
+
+struct Fixed;
+
+impl Clock for Fixed {
+    fn now(&self) -> String {
+        "2030-01-02T03:04:05Z".to_owned()
+    }
+}
+
+#[derive(Default)]
+struct Seq(AtomicUsize);
+
+impl IdSource for Seq {
+    fn uuid_bytes(&self) -> [u8; 16] {
+        let n = u32::try_from(self.0.fetch_add(1, Ordering::SeqCst) + 1).unwrap_or(0).to_be_bytes();
+        [n[1], n[2], n[3], 0, 0, 0, 0x40, 0, 0x80, 0, 0, 0, 0, 0, 0, 0]
+    }
+}
+
+fn launch() -> LaunchConfig {
+    LaunchConfig {
+        exe: "/bin/lobstah".to_owned(),
+        claude_path: "/bin/claude".to_owned(),
+        settings_path: "/cfg/claude-settings.json".to_owned(),
+        socket: "/run/l.sock".to_owned(),
+    }
+}
+
+fn make(mem: &Mem, tmux: &FakeTmux) -> Tasks {
+    Tasks::new(Box::new(mem.clone()), Box::new(tmux.clone()), Box::new(Fixed), Box::new(Seq::default()), launch())
+}
+
+fn input(cwd: &str) -> NewTask {
+    NewTask { origin: "desktop".to_owned(), cwd: cwd.to_owned(), launch_args: vec!["--x".to_owned()] }
+}

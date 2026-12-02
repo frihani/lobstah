@@ -1,0 +1,246 @@
+//! The single writer of Lobstah state. Owns the Unix socket and the lock.
+
+use std::fmt;
+use std::fs::{self, DirBuilder, File, OpenOptions, Permissions};
+use std::io::{self, BufReader, Write};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+use crate::ids::UuidSource;
+use lobstah_core::ids::{ClaudeSessionId, RuntimeId, TaskId};
+use lobstah_core::state::{ExitStatus, States, needs_force};
+use lobstah_database::SqliteStore;
+use lobstah_tasks::{AppError, Clock, Deleted, Force, HookEvent, LaunchConfig, NewTask, TaskRecord, Tasks};
+use lobstah_tmux::TmuxClient;
+use rustix::fs::{FlockOperation, Mode, flock};
+use rustix::io::Errno;
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use signal_hook::consts::{SIGINT, SIGTERM};
+
+use crate::paths::{Dirs, PathError};
+use crate::timefmt;
+use lobstah_claude::settings;
+use lobstah_rpc::{self as rpc, ErrorCode, FrameError, Request, Response};
+
+const LOCK_NAME: &str = "daemon.lock";
+const DB_NAME: &str = "state.db";
+const SETTINGS_NAME: &str = "claude-settings.json";
+const POLL: Duration = Duration::from_millis(25);
+const CONN_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Why the daemon did not start or stopped with a failure.
+#[derive(Debug)]
+pub enum DaemonError {
+    AlreadyRunning,
+    Path(PathError),
+    Io(io::Error),
+}
+
+impl fmt::Display for DaemonError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::AlreadyRunning => f.write_str("a daemon is already running"),
+            Self::Path(e) => write!(f, "{e}"),
+            Self::Io(e) => write!(f, "{e}"),
+        }
+    }
+}
+
+impl std::error::Error for DaemonError {}
+
+impl From<io::Error> for DaemonError {
+    fn from(e: io::Error) -> Self {
+        Self::Io(e)
+    }
+}
+
+impl From<PathError> for DaemonError {
+    fn from(e: PathError) -> Self {
+        Self::Path(e)
+    }
+}
+
+/// An exclusive lock on the lock file. Dropping it releases the lock.
+#[derive(Debug)]
+pub struct Lock {
+    _file: File,
+}
+
+/// Takes the exclusive, non-blocking lock on `path`.
+///
+/// # Errors
+///
+/// Fails with [`DaemonError::AlreadyRunning`] when another holder has the lock.
+pub fn try_lock(path: &Path) -> Result<Lock, DaemonError> {
+    let file = OpenOptions::new().create(true).truncate(false).write(true).open(path)?;
+    match flock(&file, FlockOperation::NonBlockingLockExclusive) {
+        Ok(()) => Ok(Lock { _file: file }),
+        Err(e) if e == Errno::WOULDBLOCK => Err(DaemonError::AlreadyRunning),
+        Err(e) => Err(DaemonError::Io(io::Error::from(e))),
+    }
+}
+
+/// What the daemon reports about itself in `daemon.ping`.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Info {
+    pub version: String,
+    pub pid: u32,
+    pub started_at: String,
+    pub socket: String,
+}
+
+/// Everything a connection handler reads.
+pub struct State {
+    tasks: Tasks,
+    info: Info,
+}
+
+impl State {
+    pub fn new(tasks: Tasks, socket: &Path) -> Self {
+        let info = Info {
+            version: env!("CARGO_PKG_VERSION").to_owned(),
+            pid: std::process::id(),
+            started_at: timefmt::now_rfc3339(),
+            socket: socket.to_string_lossy().into_owned(),
+        };
+        Self { tasks, info }
+    }
+}
+
+/// The wall clock, as the app layer sees it.
+struct SystemClock;
+
+impl Clock for SystemClock {
+    fn now(&self) -> String {
+        timefmt::now_rfc3339()
+    }
+}
+
+/// Settings read from the environment.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Settings {
+    pub tmux_socket: String,
+    pub claude_path: String,
+}
+
+impl Settings {
+    /// `LOBSTAH_TMUX_SOCKET` (default `lobstah`) and `LOBSTAH_CLAUDE_PATH` (default `claude`).
+    pub fn resolve(get: impl Fn(&str) -> Option<String>) -> Self {
+        let pick =
+            |name: &str, default: &str| get(name).filter(|v| !v.is_empty()).unwrap_or_else(|| default.to_owned());
+        Self { tmux_socket: pick("LOBSTAH_TMUX_SOCKET", "lobstah"), claude_path: pick("LOBSTAH_CLAUDE_PATH", "claude") }
+    }
+}
+
+mod dispatch;
+#[cfg(test)]
+mod tests;
+
+pub use dispatch::{code_for, respond};
+
+fn handle_connection(stream: &UnixStream, state: &State) -> io::Result<()> {
+    let until = Instant::now() + rpc::CONNECTION_DEADLINE;
+    stream.set_nonblocking(false)?;
+    stream.set_read_timeout(Some(CONN_TIMEOUT))?;
+    stream.set_write_timeout(Some(CONN_TIMEOUT))?;
+    let response = match rpc::read_frame(&mut BufReader::new(rpc::Deadline::new(stream, until))) {
+        Ok(frame) => respond(state, &frame),
+        Err(FrameError::Empty) => return Ok(()),
+        Err(FrameError::TooLarge) => Response::fail("", ErrorCode::MessageTooLarge, "message is larger than 1 MiB"),
+        Err(FrameError::Io(e)) => return Err(e),
+    };
+    (&*stream).write_all(&response.encode())
+}
+
+fn serve(listener: &UnixListener, state: &Arc<State>, stop: &AtomicBool) -> io::Result<()> {
+    while !stop.load(Ordering::Relaxed) {
+        match listener.accept() {
+            Ok((stream, _)) => {
+                let state = Arc::clone(state);
+                std::thread::spawn(move || handle_connection(&stream, &state));
+            }
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => std::thread::sleep(POLL),
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(())
+}
+
+/// Creates the state directory with mode 0700 when it is missing.
+///
+/// An existing directory with a wider mode is tightened to 0700 when the current user owns it.
+fn ensure_state_dir(dir: &Path) -> io::Result<()> {
+    DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
+    let meta = fs::metadata(dir)?;
+    if meta.mode() & 0o077 == 0 {
+        return Ok(());
+    }
+    if meta.uid() != rustix::process::geteuid().as_raw() {
+        let why = format!("the state directory {} belongs to another user and is not private", dir.display());
+        return Err(io::Error::new(io::ErrorKind::PermissionDenied, why));
+    }
+    fs::set_permissions(dir, Permissions::from_mode(0o700))
+}
+
+fn remove_socket(path: &Path) -> io::Result<()> {
+    match fs::remove_file(path) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    }
+}
+
+fn build_tasks(dirs: &Dirs, socket: &Path, exe: &Path) -> io::Result<Tasks> {
+    let settings = Settings::resolve(|name| std::env::var(name).ok());
+    let settings_path = dirs.config.join(SETTINGS_NAME);
+    fs::create_dir_all(&dirs.config)?;
+    settings::ensure(&settings_path, &settings::generate(&exe.to_string_lossy()))?;
+    let store = SqliteStore::open(&dirs.state.join(DB_NAME)).map_err(io::Error::other)?;
+    let launch = LaunchConfig {
+        exe: exe.to_string_lossy().into_owned(),
+        claude_path: settings.claude_path,
+        settings_path: settings_path.to_string_lossy().into_owned(),
+        socket: socket.to_string_lossy().into_owned(),
+    };
+    let tmux = TmuxClient::new("tmux", &settings.tmux_socket);
+    Ok(Tasks::new(Box::new(store), Box::new(tmux), Box::new(SystemClock), Box::new(UuidSource), launch))
+}
+
+/// Runs the daemon in the foreground until SIGTERM or SIGINT.
+///
+/// # Errors
+///
+/// Fails with [`DaemonError::AlreadyRunning`] when another daemon holds the lock, and with
+/// the path or IO error that stopped startup or serving.
+pub fn run(dirs: &Dirs, exe: &Path) -> Result<(), DaemonError> {
+    let socket = dirs.socket()?;
+    ensure_state_dir(&dirs.state)?;
+    let _lock = try_lock(&dirs.state.join(LOCK_NAME))?;
+    // The store opens before the socket exists, so a refused file leaves nothing of ours behind.
+    let tasks = build_tasks(dirs, &socket, exe)?;
+    // One boot check, before the socket serves. It reads tmux and never starts or kills a session.
+    tasks.reconcile_boot();
+    remove_socket(&socket)?;
+    let previous = rustix::process::umask(Mode::from_raw_mode(0o177));
+    let bound = UnixListener::bind(&socket);
+    rustix::process::umask(previous);
+    let listener = bound?;
+    fs::set_permissions(&socket, Permissions::from_mode(0o600))?;
+    listener.set_nonblocking(true)?;
+    let stop = Arc::new(AtomicBool::new(false));
+    for signal in [SIGTERM, SIGINT] {
+        signal_hook::flag::register(signal, Arc::clone(&stop))?;
+    }
+    let state = Arc::new(State::new(tasks, &socket));
+    let served = serve(&listener, &state, &stop);
+    let removed = remove_socket(&socket);
+    served?;
+    removed?;
+    Ok(())
+}

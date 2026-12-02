@@ -1,0 +1,16 @@
+[package]
+name = "lobstah-claude"
+description = "Claude settings file, hook command and session wrapper for lobstah"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+lobstah-rpc.workspace = true
+serde_json.workspace = true
+signal-hook.workspace = true
+
+[lints]
+workspace = true
