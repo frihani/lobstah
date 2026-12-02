@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Checks the dependency lists and that the domain crate stays no_std. See docs/DESIGN.md.
+# Checks the dependency lists and that the domain crate stays no_std.
 set -euo pipefail
 
 domain=crates/lobstah-domain

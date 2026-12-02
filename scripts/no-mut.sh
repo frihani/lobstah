@@ -20,6 +20,6 @@ done)
 
 if [ -n "$found" ]; then
   echo "$found"
-  echo 'A "mut" binding needs a rewrite or a "// no-mut: <reason>" marker. See docs/rust-guidelines.md.' >&2
+  echo 'A "mut" binding needs a rewrite or a "// no-mut: <reason>" marker.' >&2
   exit 1
 fi

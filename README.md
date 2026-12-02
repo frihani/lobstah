@@ -70,7 +70,7 @@ make check
 ```
 
 This runs format, clippy, tests and two repo checks. Read [AGENTS.md](AGENTS.md) for the
-crate map and conventions, and [docs/DESIGN.md](docs/DESIGN.md) for the design decisions.
+crate map and conventions.
 
 ## License
 

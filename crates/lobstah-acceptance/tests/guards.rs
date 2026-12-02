@@ -361,3 +361,209 @@ fn sandbox_tmux_uses_its_own_acc_name() {
     assert_ne!(o.status, Some(0), "a fresh private server has no sessions");
     assert!(!sb.leftover(), "a tmux server is left");
 }
+
+const FIRST_FAKE_TOOLS: [&str; 2] = ["/usr/bin/awk", "/bin/cat"];
+const SECOND_FAKE_TOOLS: [&str; 3] = ["/bin/ps", "/bin/sleep", "/usr/bin/awk"];
+/// Shell words allowed as a command word. Every other command word must be an allowed absolute tool path.
+const SHELL_WORDS: [&str; 17] =
+    ["printf", "echo", "exec", "exit", "[", "]", "{", "}", "!", "while", "do", "done", "for", "in", "if", "then", "fi"];
+const SKIPPED_BEFORE_COMMAND: [&str; 7] = ["while", "if", "elif", "then", "else", "do", "!"];
+
+#[derive(Debug)]
+enum Tok {
+    Word(String),
+    Sep,
+    Redirect,
+}
+
+/// Split script text into words, separators and redirects. Quotes group text. Nothing runs.
+fn tokenize(s: &str) -> Vec<Tok> {
+    let chars: Vec<char> = s.chars().collect();
+    let mut out = Vec::new(); // no-mut: builds the token list
+    let mut cur = String::new(); // no-mut: builds one word
+    let mut inword = false; // no-mut: tracks an open word
+    let mut i = 0; // no-mut: cursor
+    let flush = |out: &mut Vec<Tok>, cur: &mut String, inword: &mut bool| {
+        if *inword {
+            out.push(Tok::Word(std::mem::take(cur)));
+            *inword = false;
+        }
+    };
+    while i < chars.len() {
+        let c = chars[i];
+        if c == '\'' || c == '"' {
+            inword = true;
+            i += 1;
+            while i < chars.len() && chars[i] != c {
+                if c == '"' && chars[i] == '\\' && i + 1 < chars.len() {
+                    cur.push(chars[i]);
+                    i += 1;
+                }
+                cur.push(chars[i]);
+                i += 1;
+            }
+            i += 1;
+        } else if c == '#' && !inword {
+            while i < chars.len() && chars[i] != '\n' {
+                i += 1;
+            }
+        } else if c == '$' && chars[i..].starts_with(&['$', '(', '(']) {
+            inword = true;
+            while i < chars.len() && !chars[i..].starts_with(&[')', ')']) {
+                i += 1;
+            }
+            i += 2;
+        } else if c == '\n' || ";|&(){}".contains(c) {
+            flush(&mut out, &mut cur, &mut inword);
+            out.push(Tok::Sep);
+            i += 1;
+        } else if c == '>' || c == '<' {
+            flush(&mut out, &mut cur, &mut inword);
+            out.push(Tok::Redirect);
+            i += if chars.get(i + 1) == Some(&c) { 2 } else { 1 };
+        } else if c == '!' {
+            flush(&mut out, &mut cur, &mut inword);
+            out.push(Tok::Word("!".to_owned()));
+            i += 1;
+        } else if c.is_whitespace() {
+            flush(&mut out, &mut cur, &mut inword);
+            i += 1;
+        } else {
+            inword = true;
+            cur.push(c);
+            i += 1;
+        }
+    }
+    flush(&mut out, &mut cur, &mut inword);
+    out
+}
+
+#[derive(Debug, Default)]
+struct Seen {
+    commands: Vec<String>,
+    paths: Vec<String>,
+}
+
+fn check_path(p: &str, tools: &[&str], root: &Path, seen: &mut Seen) -> Result<(), String> {
+    let inside = p.starts_with('/') && !p.split('/').any(|c| c == "..") && Path::new(p).starts_with(root);
+    if !(tools.contains(&p) || p == "/dev/null" || inside) {
+        return Err(format!("path outside the sandbox and the allowed tools: {p}"));
+    }
+    seen.paths.push(p.to_owned());
+    Ok(())
+}
+
+fn is_assignment(w: &str) -> bool {
+    w.split_once('=').is_some_and(|(k, _)| !k.is_empty() && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'))
+}
+
+fn check_statement(words: &[String], tools: &[&str], root: &Path, seen: &mut Seen) -> Result<(), String> {
+    let mut at = 0; // no-mut: cursor
+    while at < words.len()
+        && (is_assignment(&words[at]) || SKIPPED_BEFORE_COMMAND.contains(&words[at].as_str()) || words[at] == "exec")
+    {
+        at += 1;
+    }
+    if let Some(cmd) = words.get(at) {
+        if !(SHELL_WORDS.contains(&cmd.as_str()) || tools.contains(&cmd.as_str())) {
+            return Err(format!("command word not allowed: {cmd} in {words:?}"));
+        }
+        seen.commands.push(cmd.clone());
+    }
+    for w in words {
+        if w.contains('/') {
+            check_path(w, tools, root, seen)?;
+        }
+    }
+    Ok(())
+}
+
+/// Check script text only: every command word is a shell word or an allowed tool, and every path is allowed.
+/// Whether the script runs a command inside a substitution: a backtick, or `$(` that is not `$((`.
+fn has_command_substitution(script: &str) -> bool {
+    script.contains('`') || script.match_indices("$(").any(|(i, _)| !script[i + 2..].starts_with('('))
+}
+
+fn check_script(script: &str, tools: &[&str], root: &Path) -> Result<Seen, String> {
+    if has_command_substitution(script) {
+        return Err("command substitution is not allowed in a fake script".to_owned());
+    }
+    let toks = tokenize(script);
+    let mut seen = Seen::default(); // no-mut: collects what the script uses
+    let mut stmt: Vec<String> = Vec::new(); // no-mut: current statement
+    let mut i = 0; // no-mut: cursor
+    while i < toks.len() {
+        match &toks[i] {
+            Tok::Word(w) => stmt.push(w.clone()),
+            Tok::Sep => {
+                check_statement(&stmt, tools, root, &mut seen)?;
+                stmt.clear();
+            }
+            Tok::Redirect => {
+                i += 1;
+                match toks.get(i) {
+                    Some(Tok::Word(p)) => check_path(p, tools, root, &mut seen)?,
+                    other => return Err(format!("redirect without a path: {other:?}")),
+                }
+            }
+        }
+        i += 1;
+    }
+    check_statement(&stmt, tools, root, &mut seen)?;
+    Ok(seen)
+}
+
+fn assert_script_ok(script: &str, tools: &[&str], root: &Path) {
+    assert!(script.starts_with("#!/bin/sh\n"), "{script}");
+    let checked = check_script(script, tools, root);
+    assert!(checked.is_ok(), "{checked:?}\n{script}");
+    let seen = checked.unwrap();
+    for t in tools {
+        assert!(seen.commands.iter().any(|c| c == t), "tool listed but not used: {t}");
+    }
+    assert!(seen.paths.len() >= 3, "{seen:?}");
+}
+
+#[test]
+fn first_fake_uses_only_its_tools_and_sandbox_paths() {
+    let sb = sandbox();
+    let log = sb.install_fake_claude().unwrap();
+    let script = fs::read_to_string(sb.root().join("c").join("claude")).unwrap();
+    assert_script_ok(&script, &FIRST_FAKE_TOOLS, sb.root());
+    assert!(log.starts_with(sb.root()), "{log:?}");
+}
+
+#[test]
+fn exiting_fake_uses_only_its_tools_and_sandbox_paths() {
+    let sb = sandbox();
+    let fake = sb.install_exiting_claude(7).unwrap();
+    let script = fs::read_to_string(sb.root().join("c").join("claude")).unwrap();
+    assert_script_ok(&script, &SECOND_FAKE_TOOLS, sb.root());
+    assert!(script.contains("exit 7\n"), "{script}");
+    for p in [&fake.argv_log, &fake.parent_log, &fake.marker] {
+        assert!(p.starts_with(sb.root()), "{p:?}");
+    }
+}
+
+#[test]
+fn script_check_rejects_bare_tools_and_outside_redirects() {
+    let root = Path::new("/sb");
+    let tools = ["/bin/ps"];
+    for bad in [
+        "sleep 0.1\n",
+        "/bin/ps x; cat\n",
+        ">>/var/tmp/x.log\n",
+        "/bin/ps >> /var/tmp/x\n",
+        "/bin/ps < /etc/passwd\n",
+        "printf '%s' '/etc/x'\n",
+        "/bin/ps /sb/../etc\n",
+        "echo \"$(id)\"\n",
+        "echo `id`\n",
+        "x=$(/bin/ps)\n",
+        "n=$(( $(id) ))\n",
+        "eval \"$1\"\n",
+    ] {
+        assert!(check_script(bad, &tools, root).is_err(), "accepted: {bad}");
+    }
+    assert!(check_script("/bin/ps >>'/sb/a.log'\nn=$((n+1))\n[ ! -e /sb/m ] && exit 1\n", &tools, root).is_ok());
+}

@@ -12,9 +12,15 @@ mod tmux;
 
 pub use daemon::Daemon;
 pub use error::HarnessError;
+pub use fake::ExitingFake;
 pub use rpc::RpcError;
 pub use sandbox::{
     ENV_KEYS, FORBIDDEN_SUBCOMMANDS, MAX_SOCKET_BYTES, Output, Sandbox, forbidden_bases, refuse_base, unique_name,
     validate_env,
 };
 pub use tmux::{TMUX_SUBCOMMANDS, TmuxRefusal, tmux_check, tmux_run};
+
+/// True when the binary under test is the original program (`LOBSTAH_ACC_ORIGINAL=1`). The test process reads it. The binary never sees it.
+pub fn original() -> bool {
+    std::env::var("LOBSTAH_ACC_ORIGINAL").is_ok_and(|v| v == "1")
+}

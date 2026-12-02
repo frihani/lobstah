@@ -9,10 +9,15 @@ It never creates a task and never starts tmux.
 Stage 2 covers the task lifecycle: create, hooks, rename, done, reopen, archive, delete and daemon restart.
 It needs a fake `claude` and a private tmux server. The cases are in `tests/tasks.rs`.
 
+Stage 3 covers the Claude settings file, the hook command in it, and the session wrapper.
+It runs `lobstah runtime` inside tmux. The cases are in `tests/settings.rs`.
+They record what the Go original does, and they are the contract for the next Rust slice.
+
 ## Run it
 
 ```sh
-LOBSTAH_BIN=<path to binary> make acceptance          # stage 1 and stage 2
+LOBSTAH_BIN=<path to binary> make acceptance          # stages 1 to 3
+LOBSTAH_BIN=<path to binary> make acceptance-stage2   # guard tests, stage 1 and stage 2 only
 LOBSTAH_BIN=<path to binary> make acceptance-stage1   # guard tests and stage 1 only
 ```
 
@@ -20,6 +25,10 @@ A binary that has no task support yet can pass `acceptance-stage1` only.
 
 `LOBSTAH_BIN` is the absolute path of the binary under test.
 Without it, `make check` still passes. The acceptance tests return early and the guard tests run.
+
+Set `LOBSTAH_ACC_ORIGINAL=1` when the binary under test is the Go original.
+Case s07 then expects the original behavior: a failing exit marks the task DONE.
+Without it, s07 expects the rewrite behavior: the task stays OPEN. The test process reads it. The binary does not.
 
 Set `LOBSTAH_ACC_DIR` to choose where sandboxes go.
 The default is a directory under the cargo target directory.
@@ -71,6 +80,14 @@ For that one call it adds `LOBSTAH_SOCKET`, `LOBSTAH_TASK_ID` and `LOBSTAH_RUNTI
 It refuses a socket that is not the sandbox socket. Tests read the session id from the log and send the hooks themselves.
 Every task working directory is inside the sandbox.
 
+## The second fake claude
+
+`Sandbox::install_exiting_claude(code)` writes a variant for the wrapper cases.
+It logs its arguments like the first fake. It then logs its parent command line with `/bin/ps -ww -o args= -p $PPID`.
+It polls for a marker file, then exits with `code`. The test creates the marker.
+It uses only absolute paths to standard tools and writes only inside the sandbox.
+A guard test checks this. No tmux form was added. Cases that need `send-keys` are designed another way.
+
 ## Refused base locations
 
 The harness compares canonical paths, one component at a time. It refuses `/` and any path in or under:
@@ -96,3 +113,4 @@ The guard tests in `tests/guards.rs` check these rules and need no binary.
 - `tests/guards.rs`: guard tests.
 - `tests/acceptance.rs`: stage 1 cases.
 - `tests/tasks.rs`: stage 2 cases.
+- `tests/settings.rs`: stage 3 cases (s01 to s09).

@@ -8,6 +8,22 @@ use std::path::PathBuf;
 use std::process::Stdio;
 use std::time::Duration;
 
+/// Paths the second fake uses. The test creates `marker` to make the fake exit.
+#[derive(Debug, Clone)]
+pub struct ExitingFake {
+    pub argv_log: PathBuf,
+    pub parent_log: PathBuf,
+    pub marker: PathBuf,
+}
+
+/// Shell lines that append the arguments to `log`, one per line, then `---`.
+fn log_argv(log: &std::path::Path) -> String {
+    format!(
+        "{{ for a in \"$@\"; do printf '%s\\n' \"$a\" | /usr/bin/awk 'NR>1{{printf \"\\\\n\"}}{{printf \"%s\",$0}}END{{print \"\"}}'; done; echo '---'; }} >> '{}'\n",
+        log.display()
+    )
+}
+
 impl Sandbox {
     /// Write the fake `claude` at `LOBSTAH_CLAUDE_PATH`. It logs one argument per line, with a newline written as `\n`, then a `---` line, then waits for stdin to close.
     /// Returns the path of the argv log.
@@ -17,13 +33,36 @@ impl Sandbox {
         if log.to_string_lossy().contains('\'') {
             return refuse("the sandbox path holds a single quote");
         }
-        let body = format!(
-            "#!/bin/sh\n{{ for a in \"$@\"; do printf '%s\\n' \"$a\" | /usr/bin/awk 'NR>1{{printf \"\\\\n\"}}{{printf \"%s\",$0}}END{{print \"\"}}'; done; echo '---'; }} >> '{}'\nexec /bin/cat > /dev/null\n",
-            log.display()
-        );
+        // It blocks on cat with no time limit. The sandbox drop kills the private tmux server, which ends it.
+        let body = format!("#!/bin/sh\n{}exec /bin/cat > /dev/null\n", log_argv(&log));
         fs::write(&path, body)?;
         fs::set_permissions(&path, fs::Permissions::from_mode(0o700))?;
         Ok(log)
+    }
+
+    /// Write a second fake `claude`. It logs its arguments like the first, then logs its parent command line.
+    /// It then polls for the marker file and exits with `code`. It writes only inside the sandbox.
+    pub fn install_exiting_claude(&self, code: u8) -> Result<ExitingFake, HarnessError> {
+        let fake = ExitingFake {
+            argv_log: self.root.join("claude-argv.log"),
+            parent_log: self.root.join("claude-parent.log"),
+            marker: self.root.join("claude-exit.marker"),
+        };
+        let path = self.root.join("c").join("claude");
+        if self.root.to_string_lossy().contains('\'') {
+            return refuse("the sandbox path holds a single quote");
+        }
+        // `ps -ww` shows the whole line on Linux procps and BSD ps; BSD cuts it when output is not a terminal.
+        // The poll stops after 3000 tries of 0.1 second, so a killed test process cannot leave it running.
+        let body = format!(
+            "#!/bin/sh\n{}/bin/ps -ww -o args= -p $PPID >> '{}'\nn=0\nwhile [ ! -e '{}' ]; do n=$((n+1)); [ $n -gt 3000 ] && exit 1; /bin/sleep 0.1; done\nexit {code}\n",
+            log_argv(&fake.argv_log),
+            fake.parent_log.display(),
+            fake.marker.display()
+        );
+        fs::write(&path, body)?;
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o700))?;
+        Ok(fake)
     }
 
     /// Run `<binary> hook` with one JSON payload on stdin and the three hook variables.

@@ -1,7 +1,6 @@
 //! Lobstah: a local task and session manager for Claude Code.
 //!
 //! Layers, one way: `lobstah-domain` <- `lobstah-app` <- `lobstah-adapters` and the surfaces here.
-//! See `docs/DESIGN.md`.
 
 pub mod cli;
 pub mod daemon;

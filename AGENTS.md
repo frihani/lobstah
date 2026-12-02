@@ -6,7 +6,7 @@ Lobstah is a local daemon and CLI that runs many independent Claude Code tasks o
 machine. A terminal and a Telegram topic are peer control surfaces for the same task.
 This repository is a from-scratch Rust rewrite. It is in early development. The daemon runs and answers `daemon.ping`, `task.create`, `task.list`, `task.get`, `task.rename`, `task.complete`, `task.reopen`, `task.archive`, `task.delete` and `hook.event`.
 Tasks live in SQLite, and each task runs Claude in a tmux session. The CLI has
-`daemon`, `version`, `list`, `rename`, `done`, `reopen`, `archive`, `hook` and `help`. Delete has an RPC method and no CLI command yet. Design decisions are in `docs/DESIGN.md`.
+`daemon`, `version`, `list`, `rename`, `done`, `reopen`, `archive`, `hook` and `help`. Delete has an RPC method and no CLI command yet.
 
 ## Tech stack
 
@@ -23,8 +23,10 @@ make vuln       # cargo deny check, skipped when cargo-deny is not installed
 make ci         # check, then vuln
 make build      # release binary in target/release/
 make install    # cargo install --locked --path crates/lobstah
-LOBSTAH_BIN=<path to binary> make acceptance   # black-box suite, stages 1 and 2, one test at a time
+LOBSTAH_BIN=<path to binary> make acceptance   # black-box suite, stages 1 to 3, one test at a time
 LOBSTAH_BIN=<path to binary> make acceptance-stage1   # guard tests and stage 1 only
+LOBSTAH_BIN=<path to binary> make acceptance-stage2   # guard tests, stages 1 and 2 only
+LOBSTAH_ACC_ORIGINAL=1 LOBSTAH_BIN=<path to Go original> make acceptance   # the original is run with LOBSTAH_ACC_ORIGINAL=1
 cargo run -p lobstah -- --version
 ```
 
@@ -38,7 +40,7 @@ Cargo rejects a use of a crate that is not a declared dependency, so the compile
 | `lobstah-domain` | Task identity and state rules. No dependencies. `no_std`, so no IO. | `task` lifecycle, `state` (runtime and turn states, hook rules), `naming` (short id, slug, session name, selector match) |
 | `lobstah-app` | Use cases and the port traits that adapters implement. Depends on `lobstah-domain` only. | `Tasks` service, ports `TaskStore`, `Tmux`, `Clock`, `IdSource`, `AppError` |
 | `lobstah-adapters` | SQLite store, tmux, Claude launcher, Telegram, service text. | `sqlite` store, `tmux`, `ids`, `service`, in-memory `store` (tests). `claude` and `telegram` are empty |
-| `lobstah-acceptance` | Black-box suite. Runs any `lobstah` binary in a sandbox. Not part of the layers. See its README. | stage 1: daemon, CLI, socket. stage 2: task lifecycle, fake claude, private tmux |
+| `lobstah-acceptance` | Black-box suite. Runs any `lobstah` binary in a sandbox. Not part of the layers. See its README. | stage 1: daemon, CLI, socket. stage 2: task lifecycle, fake claude, private tmux. stage 3: settings file, hook command, session wrapper |
 | `lobstah` | Binary and surfaces: `daemon`, `rpc`, `cli`, `hooks`, `runtime`, plus `output` and `paths`. | `daemon`, `rpc`, `cli`, `hooks`, `paths`, `output`, `timefmt` |
 
 Surface roles:
@@ -80,7 +82,7 @@ Add a row when you add a pattern that others should copy.
   the line above. `&mut` in a signature is fine.
 - No `unwrap`, `expect`, `panic!`, `todo!` or `dbg!` outside tests. No `println!` or `eprintln!`:
   write through `output`.
-- Lint rules are in `docs/rust-guidelines.md`. `make lint` enforces them.
+- Lint rules are in `Cargo.toml` under `[workspace.lints]`. `make lint` enforces them.
 - Tests must not use the network, the real home directory, or a running tmux server.
   Test the tmux adapter through its pure argument builders. Every tmux call passes `-L <socket>`.
 - Ids are newtypes (`TaskId`, `RuntimeId`, `ClaudeSessionId`, `ShortId`, `SessionName`). Parse once where text enters.
@@ -88,7 +90,6 @@ Add a row when you add a pattern that others should copy.
 - A secret, such as the Telegram token, is a `Secret`. It has no `Display` and a redacted `Debug`.
 - An error enum has a `Display` impl and an `Error` impl. `crates/lobstah/tests/errors.rs` lists each one.
 - Prose: plain English, short sentences, American spelling.
-- Details of each rule: `docs/rust-guidelines.md`.
 
 ## Non-obvious constraints
 
