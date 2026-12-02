@@ -1,7 +1,7 @@
 //! Command line surface. Holds no state. Talks to the daemon for task commands.
 
 use std::error::Error;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::process::ExitCode;
 
 use clap::error::ErrorKind;
@@ -9,6 +9,7 @@ use clap::{CommandFactory, Parser, Subcommand};
 use serde_json::{Value, json};
 
 use crate::daemon::{self, DaemonError};
+use crate::hooks::{self, HookEnv};
 use crate::output;
 use crate::paths::Dirs;
 use crate::rpc;
@@ -44,6 +45,9 @@ enum Command {
         /// Task id, short id, slug or part of the title
         #[arg(required = true, num_args = 1..)]
         task: Vec<String>,
+        /// Stop the task even when Claude is working
+        #[arg(long)]
+        force: bool,
     },
     /// Move a done or archived task back to open
     Reopen {
@@ -56,7 +60,12 @@ enum Command {
         /// Task id, short id, slug or part of the title
         #[arg(required = true, num_args = 1..)]
         task: Vec<String>,
+        /// Stop the task even when Claude is working
+        #[arg(long)]
+        force: bool,
     },
+    /// Send a Claude hook event from stdin to the daemon. Always exits 0
+    Hook,
     /// Rename a task
     Rename {
         /// Task id, short id, slug or part of the title
@@ -71,9 +80,15 @@ type Failure = Box<dyn Error>;
 
 /// Runs the CLI with `args` (without the program name) and returns the exit code.
 ///
-/// Normal output goes to `out`. Errors go to `err`.
+/// Normal output goes to `out`. Errors go to `err`. `hook_env` and `stdin` serve the `hook` command only.
 /// An unknown command exits 2. Any other failure prints `lobstah: <message>` and exits 1.
-pub fn run(args: &[String], out: &mut impl Write, err: &mut impl Write) -> ExitCode {
+pub fn run(
+    args: &[String],
+    hook_env: &HookEnv,
+    stdin: &mut impl Read,
+    out: &mut impl Write,
+    err: &mut impl Write,
+) -> ExitCode {
     let argv = std::iter::once("lobstah".to_owned()).chain(args.iter().cloned());
     let cli = match Cli::try_parse_from(argv) {
         Ok(cli) => cli,
@@ -83,7 +98,7 @@ pub fn run(args: &[String], out: &mut impl Write, err: &mut impl Write) -> ExitC
         None => {
             output::text(out, &Cli::command().render_help().to_string()).map(|()| ExitCode::SUCCESS).map_err(Into::into)
         }
-        Some(command) => execute(command, out),
+        Some(command) => execute(command, hook_env, stdin, out),
     };
     match result {
         Ok(code) => code,
@@ -108,7 +123,12 @@ fn report_parse_error(e: &clap::Error, out: &mut impl Write, err: &mut impl Writ
     if sent.is_err() { ExitCode::FAILURE } else { code }
 }
 
-fn execute(command: &Command, out: &mut impl Write) -> Result<ExitCode, Failure> {
+fn execute(
+    command: &Command,
+    hook_env: &HookEnv,
+    stdin: &mut impl Read,
+    out: &mut impl Write,
+) -> Result<ExitCode, Failure> {
     match command {
         Command::Version => output::line(out, &format!("lobstah {}", env!("CARGO_PKG_VERSION")))?,
         Command::Daemon { detached } => {
@@ -122,9 +142,13 @@ fn execute(command: &Command, out: &mut impl Write) -> Result<ExitCode, Failure>
             let result = call("task.list", &json!({"all": all}))?;
             print_tasks(out, &result["tasks"], *json)?;
         }
-        Command::Done { task } => finish(out, Verb::Done, &task.join(" "))?,
-        Command::Reopen { task } => finish(out, Verb::Reopen, &task.join(" "))?,
-        Command::Archive { task } => finish(out, Verb::Archive, &task.join(" "))?,
+        Command::Done { task, force } => finish(out, Verb::Done, &task.join(" "), *force)?,
+        Command::Reopen { task } => finish(out, Verb::Reopen, &task.join(" "), false)?,
+        Command::Archive { task, force } => finish(out, Verb::Archive, &task.join(" "), *force)?,
+        Command::Hook => {
+            let default_socket = || resolve_dirs().ok().and_then(|dirs| dirs.socket().ok());
+            return Ok(hooks::run(hook_env, default_socket, stdin));
+        }
         Command::Rename { task, title } => {
             let done = call("task.rename", &json!({"selector": task, "title": title.join(" ")}))?;
             output::line(out, &format!("Renamed: {}", done["title"].as_str().unwrap_or("")))?;
@@ -140,13 +164,13 @@ enum Verb {
     Archive,
 }
 
-fn finish(out: &mut impl Write, verb: Verb, selector: &str) -> Result<(), Failure> {
+fn finish(out: &mut impl Write, verb: Verb, selector: &str, force: bool) -> Result<(), Failure> {
     let method = match verb {
         Verb::Done => "task.complete",
         Verb::Reopen => "task.reopen",
         Verb::Archive => "task.archive",
     };
-    let result = call(method, &json!({"selector": selector}))?;
+    let result = call(method, &json!({"selector": selector, "force": force}))?;
     for line in finish_lines(verb, &result) {
         output::line(out, &line)?;
     }
@@ -169,10 +193,7 @@ fn finish_lines(verb: Verb, result: &Value) -> Vec<String> {
         Verb::Archive => {
             vec![format!("Archived: {title}"), "  History is kept. `lobstah reopen` continues it.".to_owned()]
         }
-        Verb::Reopen => {
-            let short = result["short_id"].as_str().unwrap_or("");
-            vec![format!("Reopened: {title}"), format!("  `lobstah attach {short}` resumes it.")]
-        }
+        Verb::Reopen => vec![format!("Reopened: {title}")],
     }
 }
 
@@ -204,12 +225,40 @@ fn print_tasks(out: &mut impl Write, tasks: &Value, as_json: bool) -> Result<(),
 mod tests {
     use super::*;
     use crate::output::sink::Sink;
+    use std::io;
 
     fn run_with(args: &[&str]) -> (ExitCode, String, String) {
         let owned: Vec<String> = args.iter().map(|a| (*a).to_owned()).collect();
         let (out, err) = (Sink::default(), Sink::default());
-        let code = run(&owned, &mut &out, &mut &err);
+        let code = run(&owned, &HookEnv::default(), &mut io::empty(), &mut &out, &mut &err);
         (code, out.text(), err.text())
+    }
+
+    fn run_hook(stdin: &str, socket: &std::path::Path) -> (ExitCode, String, String) {
+        let hook_env = HookEnv { socket: Some(socket.to_path_buf()), ..HookEnv::default() };
+        let (out, err) = (Sink::default(), Sink::default());
+        let args = ["hook".to_owned()];
+        let code = run(&args, &hook_env, &mut stdin.as_bytes(), &mut &out, &mut &err);
+        (code, out.text(), err.text())
+    }
+
+    #[test]
+    fn hook_exits_0_and_prints_nothing_on_bad_input_or_a_missing_daemon() {
+        let dir = crate::testdir::TestDir::new();
+        let socket = dir.0.join("none.sock");
+        for stdin in ["", "garbage", r#"{"hook_event_name":"Stop"}"#] {
+            let (code, out, err) = run_hook(stdin, &socket);
+            assert_eq!((code, out.as_str(), err.as_str()), (ExitCode::SUCCESS, "", ""), "{stdin}");
+        }
+    }
+
+    #[test]
+    fn done_and_archive_take_force_and_hook_is_listed() {
+        let (_, help, _) = run_with(&["help", "done"]);
+        assert!(help.contains("--force"), "{help}");
+        let (_, help, _) = run_with(&["help", "archive"]);
+        assert!(help.contains("--force"), "{help}");
+        assert!(run_with(&[]).1.contains("hook"));
     }
 
     #[test]
@@ -270,7 +319,7 @@ mod tests {
         let r = json!({"title": "T", "short_id": "ab12cd"});
         assert_eq!(finish_lines(Verb::Done, &r), ["Done: T", "  History is kept. `lobstah reopen` continues it."]);
         assert_eq!(finish_lines(Verb::Archive, &r)[0], "Archived: T");
-        assert_eq!(finish_lines(Verb::Reopen, &r), ["Reopened: T", "  `lobstah attach ab12cd` resumes it."]);
+        assert_eq!(finish_lines(Verb::Reopen, &r), ["Reopened: T"]);
         assert_eq!(finish_lines(Verb::Done, &json!({"title": "T", "already_done": true})), ["T is already done."]);
         assert_eq!(
             finish_lines(Verb::Archive, &json!({"title": "T", "already_archived": true})),

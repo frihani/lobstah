@@ -13,7 +13,8 @@ use std::time::{Duration, Instant};
 use lobstah_adapters::ids::UuidSource;
 use lobstah_adapters::sqlite::SqliteStore;
 use lobstah_adapters::tmux::TmuxClient;
-use lobstah_app::{AppError, Clock, Deleted, LaunchConfig, NewTask, TaskRecord, Tasks};
+use lobstah_app::{AppError, Clock, Deleted, Force, HookEvent, LaunchConfig, NewTask, TaskRecord, Tasks};
+use lobstah_domain::state::{States, needs_force};
 use rustix::fs::{FlockOperation, Mode, flock};
 use rustix::io::Errno;
 use serde::de::DeserializeOwned;
@@ -142,6 +143,7 @@ pub fn code_for(error: &AppError) -> ErrorCode {
         AppError::Ambiguous => ErrorCode::AmbiguousTask,
         AppError::InvalidInput(_) => ErrorCode::InvalidRequest,
         AppError::InvalidTransition => ErrorCode::InvalidTransition,
+        AppError::Working => ErrorCode::ConfirmationRequired,
         AppError::Storage | AppError::Runtime => ErrorCode::Internal,
     }
 }
@@ -154,8 +156,8 @@ fn task_json(task: &TaskRecord) -> Value {
         "slug": task.slug,
         "origin": task.origin,
         "lifecycle": task.lifecycle.as_str(),
-        "runtime": task.runtime,
-        "turn": task.turn,
+        "runtime": task.runtime.as_str(),
+        "turn": task.turn.as_str(),
         "root_cwd": task.cwd,
         "claude_session_id": task.claude_session_id,
         "tmux_session": task.tmux_session,
@@ -176,10 +178,42 @@ struct GetParams {
 }
 
 #[derive(Deserialize)]
+struct ForceParams {
+    selector: String,
+    #[serde(default)]
+    force: bool,
+}
+
+#[derive(Deserialize)]
 struct DeleteParams {
     selector: String,
     #[serde(default)]
     confirm: bool,
+    #[serde(default)]
+    force: bool,
+}
+
+#[derive(Deserialize)]
+struct HookParams {
+    #[serde(default)]
+    task_id: String,
+    #[serde(default)]
+    runtime_id: String,
+    event: Value,
+}
+
+fn force_of(force: bool) -> Force {
+    if force { Force::Yes } else { Force::No }
+}
+
+/// Reads the two event fields the app uses. Other fields stay unread.
+fn hook_event_of(event: &Value) -> Result<HookEvent, AppError> {
+    let name = event.get("hook_event_name").and_then(Value::as_str);
+    let session = event.get("session_id").and_then(Value::as_str).unwrap_or_default();
+    match name {
+        Some(name) if !name.is_empty() => Ok(HookEvent { name: name.to_owned(), session_id: session.to_owned() }),
+        _ => Err(AppError::InvalidInput("the event has no hook_event_name")),
+    }
 }
 
 #[derive(Deserialize, Default)]
@@ -225,14 +259,14 @@ fn dispatch(state: &State, request: &Request) -> Response {
         }),
         "task.get" => with(id, params, |p: GetParams| Ok(json!({"task": task_json(&tasks.get_task(&p.selector)?)}))),
         "task.rename" => with(id, params, |p: RenameParams| Ok(task_json(&tasks.rename_task(&p.selector, &p.title)?))),
-        "task.complete" => with(id, params, |p: GetParams| {
-            let m = tasks.complete_task(&p.selector)?;
+        "task.complete" => with(id, params, |p: ForceParams| {
+            let m = tasks.complete_task(&p.selector, force_of(p.force))?;
             Ok(
                 json!({"task_id": m.task.id, "short_id": m.task.short_id, "title": m.task.title, "already_done": !m.changed}),
             )
         }),
-        "task.archive" => with(id, params, |p: GetParams| {
-            let m = tasks.archive_task(&p.selector)?;
+        "task.archive" => with(id, params, |p: ForceParams| {
+            let m = tasks.archive_task(&p.selector, force_of(p.force))?;
             let (task_id, short_id, title) = (m.task.id, m.task.short_id, m.task.title);
             Ok(json!({"task_id": task_id, "short_id": short_id, "title": title, "already_archived": !m.changed}))
         }),
@@ -242,12 +276,21 @@ fn dispatch(state: &State, request: &Request) -> Response {
             Ok(json!({"task_id": task_id, "short_id": short_id, "title": title, "already_open": !m.changed}))
         }),
         "task.delete" => with(id, params, |p: DeleteParams| {
-            Ok(match tasks.delete_task(&p.selector, p.confirm)? {
+            Ok(match tasks.delete_task(&p.selector, p.confirm, force_of(p.force))? {
                 Deleted::Preview(t) => {
-                    json!({"task_id": t.id, "title": t.title, "needs_confirmation": true, "created_at": t.created_at})
+                    if needs_force(States { runtime: t.runtime, turn: t.turn }) {
+                        let (id, title, at) = (t.id, t.title, t.created_at);
+                        json!({"task_id": id, "title": title, "needs_confirmation": true, "created_at": at, "working": true})
+                    } else {
+                        json!({"task_id": t.id, "title": t.title, "needs_confirmation": true, "created_at": t.created_at})
+                    }
                 }
                 Deleted::Removed(t) => json!({"task_id": t.id, "title": t.title}),
             })
+        }),
+        "hook.event" => with(id, params, |p: HookParams| {
+            tasks.hook_event(&p.task_id, &p.runtime_id, &hook_event_of(&p.event)?)?;
+            Ok(json!({"output": {}}))
         }),
         other => Response::fail(id, ErrorCode::UnknownMethod, &format!("unknown method: {other}")),
     }
@@ -554,6 +597,7 @@ mod tests {
         let s = state_with(&["one", "two"]);
         let preview = ask(&s, "task.delete", &json!({"selector": "one"})).result.unwrap();
         assert_eq!(preview["needs_confirmation"], true);
+        assert!(preview.get("working").is_none(), "{preview}");
         let all = || ask(&s, "task.list", &json!({"all": true})).result.unwrap()["tasks"].as_array().map(Vec::len);
         assert_eq!(all(), Some(2));
         let no = ask(&s, "task.delete", &json!({"selector": "one", "confirm": false})).result.unwrap();
@@ -593,5 +637,69 @@ mod tests {
         assert_eq!(code_for(&AppError::InvalidTransition), ErrorCode::InvalidTransition);
         assert_eq!(code_for(&AppError::Storage), ErrorCode::Internal);
         assert_eq!(code_for(&AppError::Runtime), ErrorCode::Internal);
+        assert_eq!(code_for(&AppError::Working), ErrorCode::ConfirmationRequired);
+    }
+
+    fn hook(s: &State, task: &Value, name: &str) -> Response {
+        let event = json!({"hook_event_name": name, "session_id": task["claude_session_id"]});
+        ask(s, "hook.event", &json!({"task_id": task["id"], "runtime_id": "", "event": event}))
+    }
+
+    fn task_of(s: &State, selector: &str) -> Value {
+        ask(s, "task.get", &json!({"selector": selector})).result.unwrap()["task"].clone()
+    }
+
+    #[test]
+    fn hook_events_move_the_runtime_and_the_turn() {
+        let s = state_with(&["one"]);
+        let task = task_of(&s, "one");
+        assert_eq!((task["runtime"].as_str(), task["turn"].as_str()), (Some("STARTING"), Some("NEW")));
+        assert_eq!(hook(&s, &task, "SessionStart").result.unwrap(), json!({"output": {}}));
+        assert_eq!(task_of(&s, "one")["runtime"], "LIVE");
+        assert!(hook(&s, &task, "UserPromptSubmit").error.is_none());
+        assert_eq!(task_of(&s, "one")["turn"], "WORKING");
+        assert!(hook(&s, &task, "Stop").error.is_none());
+        assert_eq!(task_of(&s, "one")["turn"], "WAITING");
+        assert!(hook(&s, &task, "SomethingNew").error.is_none());
+        assert_eq!(task_of(&s, "one")["turn"], "WAITING");
+    }
+
+    #[test]
+    fn a_hook_for_an_unknown_task_or_without_a_name_is_refused() {
+        let s = state_with(&["one"]);
+        let event = json!({"hook_event_name": "Stop", "session_id": "x"});
+        let missing = ask(&s, "hook.event", &json!({"task_id": "nope", "runtime_id": "nope", "event": event}));
+        assert_eq!(code(&missing), Some(ErrorCode::TaskNotFound));
+        let nameless = ask(&s, "hook.event", &json!({"task_id": "x", "event": {"session_id": "x"}}));
+        assert_eq!(code(&nameless), Some(ErrorCode::InvalidRequest));
+        assert_eq!(code(&ask(&s, "hook.event", &json!({"task_id": "x"}))), Some(ErrorCode::InvalidRequest));
+    }
+
+    #[test]
+    fn a_working_task_needs_force_to_finish_or_delete() {
+        let s = state_with(&["kilo", "mike", "nova"]);
+        for name in ["kilo", "mike", "nova"] {
+            let task = task_of(&s, name);
+            hook(&s, &task, "SessionStart");
+            hook(&s, &task, "UserPromptSubmit");
+        }
+        for method in ["task.complete", "task.archive"] {
+            let refused = ask(&s, method, &json!({"selector": "kilo"}));
+            assert_eq!(code(&refused), Some(ErrorCode::ConfirmationRequired), "{method}");
+            assert_eq!(task_of(&s, "kilo")["lifecycle"], "OPEN");
+        }
+        let refused = ask(&s, "task.delete", &json!({"selector": "kilo", "confirm": true}));
+        assert_eq!(code(&refused), Some(ErrorCode::ConfirmationRequired));
+        let preview = ask(&s, "task.delete", &json!({"selector": "kilo"})).result.unwrap();
+        assert_eq!((&preview["needs_confirmation"], &preview["working"]), (&json!(true), &json!(true)));
+
+        assert!(ask(&s, "task.complete", &json!({"selector": "kilo", "force": true})).error.is_none());
+        assert!(ask(&s, "task.archive", &json!({"selector": "mike", "force": true})).error.is_none());
+        assert!(ask(&s, "task.delete", &json!({"selector": "nova", "confirm": true, "force": true})).error.is_none());
+        let after = ask(&s, "task.delete", &json!({"selector": "kilo"})).result.unwrap();
+        assert!(after.get("working").is_none(), "{after}");
+        let done = task_of(&s, "kilo");
+        assert_eq!((done["lifecycle"].as_str(), done["runtime"].as_str()), (Some("DONE"), Some("NONE")));
+        assert_eq!(task_of(&s, "mike")["runtime"], "NONE");
     }
 }

@@ -4,9 +4,9 @@
 
 Lobstah is a local daemon and CLI that runs many independent Claude Code tasks on one
 machine. A terminal and a Telegram topic are peer control surfaces for the same task.
-This repository is a from-scratch Rust rewrite. It is in early development. The daemon runs and answers `daemon.ping`, `task.create`, `task.list`, `task.get`, `task.rename`, `task.complete`, `task.reopen`, `task.archive` and `task.delete`.
+This repository is a from-scratch Rust rewrite. It is in early development. The daemon runs and answers `daemon.ping`, `task.create`, `task.list`, `task.get`, `task.rename`, `task.complete`, `task.reopen`, `task.archive`, `task.delete` and `hook.event`.
 Tasks live in SQLite, and each task runs Claude in a tmux session. The CLI has
-`daemon`, `version`, `list`, `rename`, `done`, `reopen`, `archive` and `help`. Delete has an RPC method and no CLI command yet. Design decisions are in `docs/DESIGN.md`.
+`daemon`, `version`, `list`, `rename`, `done`, `reopen`, `archive`, `hook` and `help`. Delete has an RPC method and no CLI command yet. Design decisions are in `docs/DESIGN.md`.
 
 ## Tech stack
 
@@ -35,11 +35,11 @@ Cargo rejects a use of a crate that is not a declared dependency, so the compile
 
 | Crate | Role | State |
 |---|---|---|
-| `lobstah-domain` | Task identity and state rules. No dependencies. `no_std`, so no IO. | `task` lifecycle, `naming` (short id, slug, session name, selector match) |
+| `lobstah-domain` | Task identity and state rules. No dependencies. `no_std`, so no IO. | `task` lifecycle, `state` (runtime and turn states, hook rules), `naming` (short id, slug, session name, selector match) |
 | `lobstah-app` | Use cases and the port traits that adapters implement. Depends on `lobstah-domain` only. | `Tasks` service, ports `TaskStore`, `Tmux`, `Clock`, `IdSource`, `AppError` |
 | `lobstah-adapters` | SQLite store, tmux, Claude launcher, Telegram, service text. | `sqlite` store, `tmux`, `ids`, `service`, in-memory `store` (tests). `claude` and `telegram` are empty |
 | `lobstah-acceptance` | Black-box suite. Runs any `lobstah` binary in a sandbox. Not part of the layers. See its README. | stage 1: daemon, CLI, socket. stage 2: task lifecycle, fake claude, private tmux |
-| `lobstah` | Binary and surfaces: `daemon`, `rpc`, `cli`, `hooks`, `runtime`, plus `output` and `paths`. | `daemon`, `rpc`, `cli`, `paths`, `output`, `timefmt` |
+| `lobstah` | Binary and surfaces: `daemon`, `rpc`, `cli`, `hooks`, `runtime`, plus `output` and `paths`. | `daemon`, `rpc`, `cli`, `hooks`, `paths`, `output`, `timefmt` |
 
 Surface roles:
 
@@ -47,9 +47,9 @@ Surface roles:
 |---|---|
 | `daemon` | Single writer of state. Owns the socket and the lock. Maps app errors to wire codes in `code_for`. |
 | `rpc` | Local protocol: frames, error codes, request parsing, and the client `call`. |
-| `cli` | Argument parsing with `clap`. Holds no state. Commands: `daemon [--detached]`, `version`, `list [--json] [--all]`, `rename`, `done`, `reopen`, `archive`, `help`. |
+| `cli` | Argument parsing with `clap`. Holds no state. Commands: `daemon [--detached]`, `version`, `list [--json] [--all]`, `rename`, `done [--force]`, `reopen`, `archive [--force]`, `hook`, `help`. |
 | `timefmt` | RFC 3339 UTC timestamps without a time crate. |
-| `hooks` | Claude hook events. |
+| `hooks` | The `hook` command. Reads one Claude event from stdin and sends `hook.event`. Always exits 0 and prints nothing. |
 | `runtime` | The tmux-resident wrapper around `claude`. |
 | `paths` | Config and state directories, socket path length check. |
 | `output` | The only module that writes terminal text. |
@@ -63,6 +63,7 @@ Surface roles:
 | Pattern | Where | Rule |
 |---|---|---|
 | State machine as a pure function | `crates/lobstah-domain/src/task.rs`, `transition` | Returns `Result`. No IO. One test row per legal and illegal move. |
+| Hook rule as a pure function | `crates/lobstah-domain/src/state.rs`, `apply_hook` | Returns the new states or `None` for an ignored event. One test per rule and per ignored case. |
 | Dependency lookup by closure | `crates/lobstah/src/paths.rs`, `Dirs::resolve` | Pass environment access in. Tests need no real environment. |
 | Output through a handle | `crates/lobstah/src/output.rs`, `line` | Take `&mut impl Write`. Never print. |
 | In-memory write target for tests | `crates/lobstah/src/output.rs`, `sink::Sink` | Implements `Write` for `&Sink`, so tests need no `mut`. |
@@ -91,6 +92,10 @@ Add a row when you add a pattern that others should copy.
 - Task lifecycle is independent of Claude session lifecycle. Only an explicit user action marks a
   task done. A crash, a Claude `Stop` or a tmux exit never does.
 - Learn what Claude is doing from hook events. Never scrape terminal output.
+- `lobstah hook` always exits 0 and prints nothing, also on bad input, a missing daemon or an error reply. A broken daemon must never block Claude.
+- The hook code gets its environment as a value (`HookEnv`). Only `main.rs` reads the real one.
+- `done`, `archive` and a confirmed `delete` refuse a task whose turn is `WORKING` unless `force` is set. The wire code is `CONFIRMATION_REQUIRED`.
+- One lock in `Tasks` covers creation, lifecycle actions, deletion and hook events.
 - Resume with the exact stored session id, never `--continue`.
 - Never kill a tmux runtime with work in flight during a shutdown or restart.
 - The daemon listens only on an owner-only Unix socket. No network listener.

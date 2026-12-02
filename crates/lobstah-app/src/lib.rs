@@ -1,9 +1,10 @@
 //! Use cases and the port traits that adapters implement.
 
 use std::fmt;
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard};
 
 use lobstah_domain::naming::{self, Candidate, Selection};
+use lobstah_domain::state::{HookKind, Runtime, States, Turn, apply_hook, end_turn, needs_force};
 use lobstah_domain::task::{Action, Lifecycle, transition};
 
 /// A task as the use cases see it.
@@ -16,8 +17,10 @@ pub struct TaskRecord {
     pub origin: String,
     pub cwd: String,
     pub lifecycle: Lifecycle,
-    pub runtime: String,
-    pub turn: String,
+    pub runtime: Runtime,
+    pub turn: Turn,
+    /// The runtime id that `create_task` handed to the session environment.
+    pub runtime_id: String,
     pub claude_session_id: String,
     pub tmux_session: String,
     /// RFC 3339 UTC.
@@ -75,6 +78,8 @@ pub enum AppError {
     InvalidTransition,
     /// The terminal session could not be started or checked.
     Runtime,
+    /// Claude is working. The action needs `Force::Yes`.
+    Working,
 }
 
 impl fmt::Display for AppError {
@@ -86,6 +91,7 @@ impl fmt::Display for AppError {
             Self::Storage => f.write_str("the task store is unavailable"),
             Self::InvalidTransition => f.write_str("the task state does not allow this action"),
             Self::Runtime => f.write_str("the terminal session failed"),
+            Self::Working => f.write_str("Claude is still working on this task. Run again with --force to stop it"),
         }
     }
 }
@@ -121,6 +127,27 @@ pub trait TaskStore: Send + Sync {
     ///
     /// Fails with [`AppError::NotFound`] or [`AppError::Storage`].
     fn set_lifecycle(&self, id: &str, lifecycle: Lifecycle, updated_at: &str) -> Result<(), AppError>;
+
+    /// Sets the runtime and turn states of the task with exactly this id.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`AppError::NotFound`] or [`AppError::Storage`].
+    fn set_states(&self, id: &str, runtime: Runtime, turn: Turn, updated_at: &str) -> Result<(), AppError>;
+
+    /// Sets the lifecycle, runtime and turn of the task with exactly this id in one write.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`AppError::NotFound`] or [`AppError::Storage`]. On failure nothing changes.
+    fn set_ended(
+        &self,
+        id: &str,
+        lifecycle: Lifecycle,
+        runtime: Runtime,
+        turn: Turn,
+        updated_at: &str,
+    ) -> Result<(), AppError>;
 
     /// Removes the task with exactly this id.
     ///
@@ -175,6 +202,22 @@ pub struct Moved {
     pub changed: bool,
 }
 
+/// Whether a caller accepts stopping a task whose turn is `WORKING`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Force {
+    No,
+    Yes,
+}
+
+/// The parts of a Claude hook event that the use case reads.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct HookEvent {
+    /// The `hook_event_name` field.
+    pub name: String,
+    /// The `session_id` field, empty when absent.
+    pub session_id: String,
+}
+
 /// What `delete_task` did.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Deleted {
@@ -215,8 +258,9 @@ pub struct Tasks {
     clock: Box<dyn Clock>,
     ids: Box<dyn IdSource>,
     launch: LaunchConfig,
-    /// Held from the read of existing tasks to the insert, so two creations never pick one slug.
-    creating: Mutex<()>,
+    /// One lock for every state change: creation, lifecycle actions, deletion and hook events.
+    /// It is the only lock in this type, so there is no lock order to break.
+    changing: Mutex<()>,
 }
 
 impl Tasks {
@@ -227,7 +271,11 @@ impl Tasks {
         ids: Box<dyn IdSource>,
         launch: LaunchConfig,
     ) -> Self {
-        Self { store, tmux, clock, ids, launch, creating: Mutex::new(()) }
+        Self { store, tmux, clock, ids, launch, changing: Mutex::new(()) }
+    }
+
+    fn guard(&self) -> Result<MutexGuard<'_, ()>, AppError> {
+        self.changing.lock().map_err(|_| AppError::Storage)
     }
 
     /// Creates a task and starts its terminal session. The title is the last part of the directory.
@@ -243,7 +291,7 @@ impl Tasks {
         let launch_args: Vec<&str> = input.launch_args.iter().map(String::as_str).collect();
         check_launch(&launch_args)?;
         check_launch(&[&self.launch.claude_path, &self.launch.settings_path])?;
-        let _creating = self.creating.lock().map_err(|_| AppError::Storage)?;
+        let _changing = self.guard()?;
         let existing = self.store.list()?;
         let id = (0..8)
             .map(|_| self.ids.uuid())
@@ -292,8 +340,9 @@ impl Tasks {
             origin: origin.to_owned(),
             cwd: cwd.to_owned(),
             lifecycle: Lifecycle::Open,
-            runtime: "STARTING".to_owned(),
-            turn: "NONE".to_owned(),
+            runtime: Runtime::Starting,
+            turn: Turn::New,
+            runtime_id: runtime_id.clone(),
             claude_session_id,
             tmux_session: tmux_session.clone(),
             created_at: now.clone(),
@@ -354,22 +403,23 @@ impl Tasks {
         Ok(TaskRecord { title, updated_at: now, ..task })
     }
 
-    /// Marks the task done and stops its session.
+    /// Marks the task done and stops its session. The runtime becomes `NONE`.
     ///
     /// # Errors
     ///
-    /// Fails with [`AppError::InvalidTransition`] for an archived task, or with the lookup or store error.
-    pub fn complete_task(&self, selector: &str) -> Result<Moved, AppError> {
-        self.apply(selector, Action::MarkDone)
+    /// Fails with [`AppError::InvalidTransition`] for an archived task, [`AppError::Working`] when the
+    /// turn is `WORKING` and `force` is `No`, or with the lookup or store error.
+    pub fn complete_task(&self, selector: &str, force: Force) -> Result<Moved, AppError> {
+        self.apply(selector, Action::MarkDone, force)
     }
 
-    /// Archives the task and stops its session.
+    /// Archives the task and stops its session. The runtime becomes `NONE`.
     ///
     /// # Errors
     ///
-    /// Fails with the lookup or store error.
-    pub fn archive_task(&self, selector: &str) -> Result<Moved, AppError> {
-        self.apply(selector, Action::Archive)
+    /// Fails with [`AppError::Working`] when the turn is `WORKING` and `force` is `No`, or with the lookup or store error.
+    pub fn archive_task(&self, selector: &str, force: Force) -> Result<Moved, AppError> {
+        self.apply(selector, Action::Archive, force)
     }
 
     /// Moves a done or archived task back to open. The session is not started again.
@@ -378,23 +428,35 @@ impl Tasks {
     ///
     /// Fails with the lookup or store error.
     pub fn reopen_task(&self, selector: &str) -> Result<Moved, AppError> {
-        self.apply(selector, Action::Reopen)
+        self.apply(selector, Action::Reopen, Force::No)
     }
 
-    fn apply(&self, selector: &str, action: Action) -> Result<Moved, AppError> {
+    fn apply(&self, selector: &str, action: Action, force: Force) -> Result<Moved, AppError> {
+        let _changing = self.guard()?;
         let task = self.get_task(selector)?;
         let outcome = transition(task.lifecycle, action).map_err(|_| AppError::InvalidTransition)?;
         let to = outcome.state();
         if to == task.lifecycle {
             return Ok(Moved { task, changed: false });
         }
-        let now = self.clock.now();
-        self.store.set_lifecycle(&task.id, to, &now)?;
-        if action != Action::Reopen {
-            // Best effort: the state change is saved, and the session may already be gone.
-            let _ = self.tmux.kill_session(&task.tmux_session);
+        let finishing = action != Action::Reopen;
+        if finishing && force == Force::No && needs_force(States { runtime: task.runtime, turn: task.turn }) {
+            return Err(AppError::Working);
         }
-        Ok(Moved { task: TaskRecord { lifecycle: to, updated_at: now, ..task }, changed: true })
+        let now = self.clock.now();
+        if !finishing {
+            self.store.set_lifecycle(&task.id, to, &now)?;
+            return Ok(Moved { task: TaskRecord { lifecycle: to, updated_at: now, ..task }, changed: true });
+        }
+        // One write: a finished task has no runtime and no turn in flight. Save first, then stop the session.
+        let turn = end_turn(task.turn);
+        self.store.set_ended(&task.id, to, Runtime::None, turn, &now)?;
+        // Best effort: the state is saved, and the session may already be gone.
+        let _ = self.tmux.kill_session(&task.tmux_session);
+        Ok(Moved {
+            task: TaskRecord { lifecycle: to, runtime: Runtime::None, turn, updated_at: now, ..task },
+            changed: true,
+        })
     }
 
     /// Without `confirm`, returns the task and changes nothing. With it, kills the task's
@@ -402,12 +464,17 @@ impl Tasks {
     ///
     /// # Errors
     ///
-    /// Fails with the lookup or store error, and with [`AppError::Runtime`] when the
+    /// Fails with the lookup or store error, with [`AppError::Working`] when the turn is `WORKING`
+    /// and `force` is `No`, and with [`AppError::Runtime`] when the
     /// session cannot be killed and still exists. The task is then kept.
-    pub fn delete_task(&self, selector: &str, confirm: bool) -> Result<Deleted, AppError> {
+    pub fn delete_task(&self, selector: &str, confirm: bool, force: Force) -> Result<Deleted, AppError> {
+        let _changing = self.guard()?;
         let task = self.get_task(selector)?;
         if !confirm {
             return Ok(Deleted::Preview(task));
+        }
+        if force == Force::No && needs_force(States { runtime: task.runtime, turn: task.turn }) {
+            return Err(AppError::Working);
         }
         if let Err(e) = self.tmux.kill_session(&task.tmux_session)
             && self.tmux.has_session(&task.tmux_session)?
@@ -416,6 +483,35 @@ impl Tasks {
         }
         self.store.delete(&task.id)?;
         Ok(Deleted::Removed(task))
+    }
+
+    /// Applies one Claude hook event to the task it belongs to.
+    ///
+    /// The task is found by id, then by runtime id, then by the Claude session id of the event.
+    /// An event that changes nothing is a success.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`AppError::NotFound`] when no task matches, or with the store error.
+    pub fn hook_event(&self, task_id: &str, runtime_id: &str, event: &HookEvent) -> Result<(), AppError> {
+        let _changing = self.guard()?;
+        let all = self.store.list()?;
+        let session = event.session_id.as_str();
+        let task = [
+            all.iter().find(|t| !task_id.is_empty() && t.id == task_id),
+            all.iter().find(|t| !runtime_id.is_empty() && t.runtime_id == runtime_id),
+            all.iter().find(|t| !session.is_empty() && t.claude_session_id == session),
+        ]
+        .into_iter()
+        .flatten()
+        .next()
+        .ok_or(AppError::NotFound)?;
+        let matches = !session.is_empty() && task.claude_session_id == session;
+        let now_states = States { runtime: task.runtime, turn: task.turn };
+        match apply_hook(HookKind::from_name(&event.name), now_states, matches) {
+            Some(next) => self.store.set_states(&task.id, next.runtime, next.turn, &self.clock.now()),
+            None => Ok(()),
+        }
     }
 }
 
@@ -429,6 +525,8 @@ mod tests {
     struct Mem {
         rows: Arc<Mutex<Vec<TaskRecord>>>,
         fail_insert: bool,
+        /// Sleep before `set_states` writes, to open a window between a read and a write.
+        states_delay: std::time::Duration,
     }
 
     impl TaskStore for Mem {
@@ -460,10 +558,28 @@ mod tests {
             Ok(())
         }
 
+        fn set_states(&self, id: &str, runtime: Runtime, turn: Turn, at: &str) -> Result<(), AppError> {
+            std::thread::sleep(self.states_delay);
+            let mut rows = self.rows.lock().map_err(|_| AppError::Storage)?; // no-mut: edited in place
+            let row = rows.iter_mut().find(|t| t.id == id).ok_or(AppError::NotFound)?;
+            (row.runtime, row.turn) = (runtime, turn);
+            at.clone_into(&mut row.updated_at);
+            Ok(())
+        }
+
+        fn set_ended(&self, id: &str, lc: Lifecycle, rt: Runtime, turn: Turn, at: &str) -> Result<(), AppError> {
+            let mut rows = self.rows.lock().map_err(|_| AppError::Storage)?; // no-mut: edited in place
+            let row = rows.iter_mut().find(|t| t.id == id).ok_or(AppError::NotFound)?;
+            (row.lifecycle, row.runtime, row.turn) = (lc, rt, turn);
+            at.clone_into(&mut row.updated_at);
+            Ok(())
+        }
+
         fn delete(&self, id: &str) -> Result<(), AppError> {
             let mut rows = self.rows.lock().map_err(|_| AppError::Storage)?; // no-mut: retain edits in place
+            let before = rows.len();
             rows.retain(|t| t.id != id);
-            Ok(())
+            if rows.len() == before { Err(AppError::NotFound) } else { Ok(()) }
         }
     }
 
@@ -476,6 +592,11 @@ mod tests {
         fail: bool,
         kill_fails: bool,
         delay: std::time::Duration,
+        kill_delay: std::time::Duration,
+        in_flight: Arc<AtomicUsize>,
+        max_in_flight: Arc<AtomicUsize>,
+        /// Every call fails the name check, as the real adapter does for a bad name. Nothing is logged.
+        reject_names: bool,
     }
 
     impl FakeTmux {
@@ -488,6 +609,9 @@ mod tests {
 
     impl Tmux for FakeTmux {
         fn create_session(&self, spec: &SessionSpec) -> Result<(), AppError> {
+            if self.reject_names {
+                return Err(AppError::InvalidInput("bad name"));
+            }
             self.log(format!("create:{}", spec.name));
             std::thread::sleep(self.delay);
             if self.fail {
@@ -498,12 +622,22 @@ mod tests {
         }
 
         fn has_session(&self, name: &str) -> Result<bool, AppError> {
+            if self.reject_names {
+                return Err(AppError::InvalidInput("bad name"));
+            }
             self.log(format!("has:{name}"));
             Ok(self.existing.iter().any(|n| n == name))
         }
 
         fn kill_session(&self, name: &str) -> Result<(), AppError> {
+            if self.reject_names {
+                return Err(AppError::InvalidInput("bad name"));
+            }
             self.log(format!("kill:{name}"));
+            let inside = self.in_flight.fetch_add(1, Ordering::SeqCst) + 1;
+            self.max_in_flight.fetch_max(inside, Ordering::SeqCst);
+            std::thread::sleep(self.kill_delay);
+            self.in_flight.fetch_sub(1, Ordering::SeqCst);
             self.killed.lock().map_err(|_| AppError::Runtime)?.push(name.to_owned());
             if self.kill_fails { Err(AppError::Runtime) } else { Ok(()) }
         }
@@ -754,7 +888,7 @@ mod tests {
     fn done_saves_the_state_and_kills_only_that_session() {
         let (mem, tmux) = (Mem::default(), FakeTmux::default());
         let app = two(&mem, &tmux);
-        let moved = app.complete_task("000001").unwrap();
+        let moved = app.complete_task("000001", Force::No).unwrap();
         assert!(moved.changed);
         assert_eq!((moved.task.lifecycle, moved.task.updated_at.as_str()), (Lifecycle::Done, "2030-01-02T03:04:05Z"));
         assert_eq!(states(&mem), [Lifecycle::Done, Lifecycle::Open]);
@@ -765,8 +899,8 @@ mod tests {
     fn a_repeated_done_changes_nothing_and_kills_nothing() {
         let (mem, tmux) = (Mem::default(), FakeTmux::default());
         let app = two(&mem, &tmux);
-        app.complete_task("000001").unwrap();
-        let again = app.complete_task("000001").unwrap();
+        app.complete_task("000001", Force::No).unwrap();
+        let again = app.complete_task("000001", Force::No).unwrap();
         assert!(!again.changed);
         assert_eq!(tmux.killed.lock().unwrap().len(), 1);
     }
@@ -775,10 +909,10 @@ mod tests {
     fn archive_works_from_open_and_done_and_repeats_quietly() {
         let (mem, tmux) = (Mem::default(), FakeTmux::default());
         let app = two(&mem, &tmux);
-        app.complete_task("000001").unwrap();
-        assert!(app.archive_task("000001").unwrap().changed);
-        assert!(app.archive_task("000004").unwrap().changed);
-        assert!(!app.archive_task("000004").unwrap().changed);
+        app.complete_task("000001", Force::No).unwrap();
+        assert!(app.archive_task("000001", Force::No).unwrap().changed);
+        assert!(app.archive_task("000004", Force::No).unwrap().changed);
+        assert!(!app.archive_task("000004", Force::No).unwrap().changed);
         assert_eq!(states(&mem), [Lifecycle::Archived, Lifecycle::Archived]);
         assert_eq!(*tmux.killed.lock().unwrap(), ["lb-000001-a", "lb-000001-a", "lb-000004-b"]);
     }
@@ -788,8 +922,8 @@ mod tests {
         let (mem, tmux) = (Mem::default(), FakeTmux::default());
         let app = two(&mem, &tmux);
         assert!(!app.reopen_task("000001").unwrap().changed);
-        app.complete_task("000001").unwrap();
-        app.archive_task("000004").unwrap();
+        app.complete_task("000001", Force::No).unwrap();
+        app.archive_task("000004", Force::No).unwrap();
         let kills = tmux.killed.lock().unwrap().len();
         assert!(app.reopen_task("000001").unwrap().changed);
         assert!(app.reopen_task("000004").unwrap().changed);
@@ -801,8 +935,8 @@ mod tests {
     fn done_on_an_archived_task_is_an_invalid_transition_and_changes_nothing() {
         let (mem, tmux) = (Mem::default(), FakeTmux::default());
         let app = two(&mem, &tmux);
-        app.archive_task("000001").unwrap();
-        assert_eq!(app.complete_task("000001"), Err(AppError::InvalidTransition));
+        app.archive_task("000001", Force::No).unwrap();
+        assert_eq!(app.complete_task("000001", Force::No), Err(AppError::InvalidTransition));
         assert_eq!(states(&mem)[0], Lifecycle::Archived);
         assert_eq!(tmux.killed.lock().unwrap().len(), 1);
     }
@@ -812,8 +946,8 @@ mod tests {
         let (mem, tmux) = (Mem::default(), FakeTmux::default());
         let app = two(&mem, &tmux);
         let before = tmux.calls.lock().unwrap().len();
-        assert_eq!(app.complete_task("zzz"), Err(AppError::NotFound));
-        assert_eq!(app.archive_task("0000"), Err(AppError::Ambiguous));
+        assert_eq!(app.complete_task("zzz", Force::No), Err(AppError::NotFound));
+        assert_eq!(app.archive_task("0000", Force::No), Err(AppError::Ambiguous));
         assert!(matches!(app.reopen_task(" "), Err(AppError::InvalidInput(_))));
         assert_eq!(tmux.calls.lock().unwrap().len(), before);
     }
@@ -823,7 +957,7 @@ mod tests {
         let (mem, tmux) = (Mem::default(), FakeTmux::default());
         let app = two(&mem, &tmux);
         tmux.calls.lock().unwrap().clear();
-        let Ok(Deleted::Preview(task)) = app.delete_task("000001", false) else { panic!("not a preview") };
+        let Ok(Deleted::Preview(task)) = app.delete_task("000001", false, Force::No) else { panic!("not a preview") };
         assert_eq!(task.tmux_session, "lb-000001-a");
         assert_eq!(mem.rows.lock().unwrap().len(), 2);
         assert!(tmux.calls.lock().unwrap().is_empty());
@@ -833,7 +967,7 @@ mod tests {
     fn a_confirmed_delete_kills_the_exact_session_and_removes_only_that_task() {
         let (mem, tmux) = (Mem::default(), FakeTmux::default());
         let app = two(&mem, &tmux);
-        assert!(matches!(app.delete_task("000004", true), Ok(Deleted::Removed(_))));
+        assert!(matches!(app.delete_task("000004", true, Force::No), Ok(Deleted::Removed(_))));
         assert_eq!(*tmux.killed.lock().unwrap(), ["lb-000004-b"]);
         let left: Vec<String> = mem.rows.lock().unwrap().iter().map(|t| t.slug.clone()).collect();
         assert_eq!(left, ["a"]);
@@ -843,7 +977,7 @@ mod tests {
     fn delete_works_when_the_session_is_already_gone() {
         let (mem, tmux) = (Mem::default(), FakeTmux { kill_fails: true, ..FakeTmux::default() });
         let app = two(&mem, &tmux);
-        assert!(matches!(app.delete_task("000001", true), Ok(Deleted::Removed(_))));
+        assert!(matches!(app.delete_task("000001", true, Force::No), Ok(Deleted::Removed(_))));
         assert_eq!(mem.rows.lock().unwrap().len(), 1);
     }
 
@@ -853,7 +987,248 @@ mod tests {
         two(&mem, &FakeTmux::default());
         let tmux = FakeTmux { kill_fails: true, existing: vec!["lb-000001-a".to_owned()], ..FakeTmux::default() };
         let app = make(&mem, &tmux);
-        assert_eq!(app.delete_task("000001", true), Err(AppError::Runtime));
+        assert_eq!(app.delete_task("000001", true, Force::No), Err(AppError::Runtime));
         assert_eq!(mem.rows.lock().unwrap().len(), 2);
+    }
+
+    fn set_turn(mem: &Mem, index: usize, turn: Turn) {
+        mem.rows.lock().unwrap()[index].turn = turn;
+    }
+
+    fn row(mem: &Mem, index: usize) -> TaskRecord {
+        mem.rows.lock().unwrap()[index].clone()
+    }
+
+    #[test]
+    fn the_fake_store_reports_not_found_for_a_missing_delete() {
+        assert_eq!(Mem::default().delete("zz"), Err(AppError::NotFound));
+    }
+
+    #[test]
+    fn done_and_archive_on_a_working_task_are_refused_without_force() {
+        let (mem, tmux) = (Mem::default(), FakeTmux::default());
+        let app = two(&mem, &tmux);
+        set_turn(&mem, 0, Turn::Working);
+        assert_eq!(app.complete_task("000001", Force::No), Err(AppError::Working));
+        assert_eq!(app.archive_task("000001", Force::No), Err(AppError::Working));
+        assert_eq!(row(&mem, 0).lifecycle, Lifecycle::Open);
+        assert!(tmux.killed.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn done_and_archive_on_a_working_task_run_with_force() {
+        let (mem, tmux) = (Mem::default(), FakeTmux::default());
+        let app = two(&mem, &tmux);
+        set_turn(&mem, 0, Turn::Working);
+        set_turn(&mem, 1, Turn::Working);
+        assert!(app.complete_task("000001", Force::Yes).unwrap().changed);
+        assert!(app.archive_task("000004", Force::Yes).unwrap().changed);
+        assert_eq!(states(&mem), [Lifecycle::Done, Lifecycle::Archived]);
+        assert_eq!(*tmux.killed.lock().unwrap(), ["lb-000001-a", "lb-000004-b"]);
+    }
+
+    #[test]
+    fn a_task_that_is_not_working_needs_no_force() {
+        let (mem, tmux) = (Mem::default(), FakeTmux::default());
+        let app = two(&mem, &tmux);
+        for turn in [Turn::New, Turn::Waiting, Turn::Question, Turn::Permission, Turn::Error] {
+            set_turn(&mem, 0, turn);
+            assert!(matches!(app.delete_task("000001", false, Force::No), Ok(Deleted::Preview(_))), "{turn}");
+        }
+        set_turn(&mem, 0, Turn::Waiting);
+        assert!(app.complete_task("000001", Force::No).unwrap().changed);
+    }
+
+    #[test]
+    fn a_confirmed_delete_of_a_working_task_needs_force_and_a_preview_does_not() {
+        let (mem, tmux) = (Mem::default(), FakeTmux::default());
+        let app = two(&mem, &tmux);
+        set_turn(&mem, 0, Turn::Working);
+        assert!(matches!(app.delete_task("000001", false, Force::No), Ok(Deleted::Preview(_))));
+        assert_eq!(app.delete_task("000001", true, Force::No), Err(AppError::Working));
+        assert_eq!((mem.rows.lock().unwrap().len(), tmux.killed.lock().unwrap().len()), (2, 0));
+        assert!(matches!(app.delete_task("000001", true, Force::Yes), Ok(Deleted::Removed(_))));
+        assert_eq!(mem.rows.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn done_and_archive_set_the_runtime_to_none_and_reopen_keeps_it() {
+        let (mem, tmux) = (Mem::default(), FakeTmux::default());
+        let app = two(&mem, &tmux);
+        assert_eq!(row(&mem, 0).runtime, Runtime::Starting);
+        assert_eq!(app.complete_task("000001", Force::No).unwrap().task.runtime, Runtime::None);
+        assert_eq!(app.archive_task("000004", Force::No).unwrap().task.runtime, Runtime::None);
+        assert_eq!((row(&mem, 0).runtime, row(&mem, 1).runtime), (Runtime::None, Runtime::None));
+        assert_eq!(app.reopen_task("000001").unwrap().task.runtime, Runtime::None);
+        assert_eq!(row(&mem, 0).runtime, Runtime::None);
+    }
+
+    #[test]
+    fn a_failed_kill_still_saves_the_state_and_succeeds() {
+        let mem = Mem::default();
+        two(&mem, &FakeTmux::default());
+        let tmux = FakeTmux { kill_fails: true, ..FakeTmux::default() };
+        let app = make(&mem, &tmux);
+        assert!(app.complete_task("000001", Force::No).unwrap().changed);
+        assert!(app.archive_task("000004", Force::No).unwrap().changed);
+        assert_eq!(states(&mem), [Lifecycle::Done, Lifecycle::Archived]);
+        assert_eq!((row(&mem, 0).runtime, row(&mem, 1).runtime), (Runtime::None, Runtime::None));
+        assert_eq!(tmux.killed.lock().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn a_stored_name_that_fails_the_name_check_makes_no_tmux_call() {
+        let mem = Mem::default();
+        two(&mem, &FakeTmux::default());
+        let tmux = FakeTmux { reject_names: true, ..FakeTmux::default() };
+        let app = make(&mem, &tmux);
+        assert!(app.complete_task("000001", Force::No).unwrap().changed);
+        assert!(app.archive_task("000004", Force::No).unwrap().changed);
+        assert_eq!(states(&mem), [Lifecycle::Done, Lifecycle::Archived]);
+        assert!(matches!(app.delete_task("000001", true, Force::No), Err(AppError::InvalidInput(_))));
+        assert_eq!(mem.rows.lock().unwrap().len(), 2);
+        assert!(tmux.calls.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn lifecycle_actions_on_different_tasks_never_overlap() {
+        let mem = Mem::default();
+        two(&mem, &FakeTmux::default());
+        let tmux = FakeTmux { kill_delay: std::time::Duration::from_millis(150), ..FakeTmux::default() };
+        let app = make(&mem, &tmux);
+        std::thread::scope(|s| {
+            s.spawn(|| app.complete_task("000001", Force::No));
+            s.spawn(|| app.archive_task("000004", Force::No));
+        });
+        assert_eq!(tmux.killed.lock().unwrap().len(), 2);
+        assert_eq!(tmux.max_in_flight.load(Ordering::SeqCst), 1, "two actions ran at the same time");
+    }
+
+    fn event(name: &str, session: &str) -> HookEvent {
+        HookEvent { name: name.to_owned(), session_id: session.to_owned() }
+    }
+
+    fn session_of(mem: &Mem, index: usize) -> String {
+        row(mem, index).claude_session_id
+    }
+
+    #[test]
+    fn session_start_makes_the_runtime_live_and_a_prompt_and_stop_move_the_turn() {
+        let (mem, tmux) = (Mem::default(), FakeTmux::default());
+        let app = two(&mem, &tmux);
+        let (id, sid) = (row(&mem, 0).id, session_of(&mem, 0));
+        app.hook_event(&id, "", &event("SessionStart", &sid)).unwrap();
+        assert_eq!((row(&mem, 0).runtime, row(&mem, 0).turn), (Runtime::Live, Turn::New));
+        app.hook_event(&id, "", &event("UserPromptSubmit", &sid)).unwrap();
+        assert_eq!(row(&mem, 0).turn, Turn::Working);
+        app.hook_event(&id, "", &event("Stop", &sid)).unwrap();
+        assert_eq!((row(&mem, 0).runtime, row(&mem, 0).turn), (Runtime::Live, Turn::Waiting));
+        assert_eq!(row(&mem, 0).updated_at, "2030-01-02T03:04:05Z");
+        assert_eq!((row(&mem, 1).runtime, row(&mem, 1).turn), (Runtime::Starting, Turn::New));
+    }
+
+    #[test]
+    fn ignored_events_succeed_and_change_nothing() {
+        let (mem, tmux) = (Mem::default(), FakeTmux::default());
+        let app = two(&mem, &tmux);
+        let (id, sid) = (row(&mem, 0).id, session_of(&mem, 0));
+        let before = row(&mem, 0);
+        assert_eq!(app.hook_event(&id, "", &event("UserPromptSubmit", &sid)), Ok(()));
+        assert_eq!(app.hook_event(&id, "", &event("Stop", &sid)), Ok(()));
+        assert_eq!(app.hook_event(&id, "", &event("PreToolUse", &sid)), Ok(()));
+        assert_eq!(app.hook_event(&id, "", &event("SessionStart", "another-session")), Ok(()));
+        assert_eq!(row(&mem, 0), before);
+    }
+
+    #[test]
+    fn a_hook_for_an_unknown_task_is_not_found() {
+        let (mem, tmux) = (Mem::default(), FakeTmux::default());
+        let app = two(&mem, &tmux);
+        assert_eq!(app.hook_event("nope", "nope", &event("Stop", "nope")), Err(AppError::NotFound));
+        assert_eq!(app.hook_event("", "", &event("Stop", "")), Err(AppError::NotFound));
+    }
+
+    #[test]
+    fn a_hook_finds_its_task_by_id_then_runtime_id_then_session_id() {
+        let (mem, tmux) = (Mem::default(), FakeTmux::default());
+        let app = two(&mem, &tmux);
+        let (first, second) = (row(&mem, 0), row(&mem, 1));
+        app.hook_event(&first.id, &second.runtime_id, &event("SessionStart", &first.claude_session_id)).unwrap();
+        assert_eq!((row(&mem, 0).runtime, row(&mem, 1).runtime), (Runtime::Live, Runtime::Starting));
+        app.hook_event("unknown", &second.runtime_id, &event("SessionStart", &second.claude_session_id)).unwrap();
+        assert_eq!(row(&mem, 1).runtime, Runtime::Live);
+        let third = row(&mem, 0);
+        app.hook_event("unknown", "unknown", &event("UserPromptSubmit", &third.claude_session_id)).unwrap();
+        assert_eq!(row(&mem, 0).turn, Turn::Working);
+    }
+
+    #[test]
+    fn a_hook_after_done_changes_nothing() {
+        let (mem, tmux) = (Mem::default(), FakeTmux::default());
+        let app = two(&mem, &tmux);
+        let (id, sid) = (row(&mem, 0).id, session_of(&mem, 0));
+        app.complete_task("000001", Force::No).unwrap();
+        app.hook_event(&id, "", &event("SessionStart", &sid)).unwrap();
+        assert_eq!((row(&mem, 0).lifecycle, row(&mem, 0).runtime), (Lifecycle::Done, Runtime::None));
+    }
+
+    fn stale(mem: &Mem, index: usize) {
+        let mut rows = mem.rows.lock().unwrap(); // no-mut: edited in place
+        (rows[index].runtime, rows[index].turn) = (Runtime::None, Turn::Working);
+    }
+
+    #[test]
+    fn a_forced_done_or_archive_ends_the_turn_so_later_actions_need_no_force() {
+        let (mem, tmux) = (Mem::default(), FakeTmux::default());
+        let app = two(&mem, &tmux);
+        set_turn(&mem, 0, Turn::Working);
+        set_turn(&mem, 1, Turn::Working);
+        assert_eq!(app.complete_task("000001", Force::Yes).unwrap().task.turn, Turn::Waiting);
+        assert!(app.archive_task("000001", Force::No).unwrap().changed);
+        assert!(app.archive_task("000004", Force::Yes).unwrap().changed);
+        assert_eq!((row(&mem, 0).runtime, row(&mem, 0).turn), (Runtime::None, Turn::Waiting));
+        assert_eq!((row(&mem, 1).runtime, row(&mem, 1).turn), (Runtime::None, Turn::Waiting));
+    }
+
+    #[test]
+    fn done_after_a_forced_done_and_reopen_needs_no_force() {
+        let (mem, tmux) = (Mem::default(), FakeTmux::default());
+        let app = two(&mem, &tmux);
+        set_turn(&mem, 0, Turn::Working);
+        app.complete_task("000001", Force::Yes).unwrap();
+        app.reopen_task("000001").unwrap();
+        assert!(app.complete_task("000001", Force::No).unwrap().changed);
+        assert_eq!(row(&mem, 0).lifecycle, Lifecycle::Done);
+    }
+
+    #[test]
+    fn a_stale_working_turn_without_a_runtime_never_needs_force() {
+        let (mem, tmux) = (Mem::default(), FakeTmux::default());
+        let app = two(&mem, &tmux);
+        stale(&mem, 0);
+        stale(&mem, 1);
+        assert!(app.complete_task("000001", Force::No).unwrap().changed);
+        assert!(matches!(app.delete_task("000004", true, Force::No), Ok(Deleted::Removed(_))));
+        assert_eq!(mem.rows.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_hook_event_and_done_on_one_task_end_in_one_consistent_order() {
+        let mem = Mem { states_delay: std::time::Duration::from_millis(150), ..Mem::default() };
+        let tmux = FakeTmux { kill_delay: std::time::Duration::from_millis(50), ..FakeTmux::default() };
+        let app = two(&mem, &tmux);
+        mem.rows.lock().unwrap()[0].runtime = Runtime::Live;
+        set_turn(&mem, 0, Turn::Waiting);
+        let (id, sid) = (row(&mem, 0).id, session_of(&mem, 0));
+        std::thread::scope(|s| {
+            s.spawn(|| app.hook_event(&id, "", &event("UserPromptSubmit", &sid)));
+            std::thread::sleep(std::time::Duration::from_millis(40));
+            s.spawn(|| app.complete_task("000001", Force::No));
+        });
+        let end = row(&mem, 0);
+        let got = (end.lifecycle, end.runtime, end.turn);
+        let hook_first = (Lifecycle::Open, Runtime::Live, Turn::Working);
+        let done_first = (Lifecycle::Done, Runtime::None, Turn::Waiting);
+        assert!(got == hook_first || got == done_first, "{got:?}");
     }
 }

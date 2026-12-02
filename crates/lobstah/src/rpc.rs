@@ -253,10 +253,20 @@ impl From<io::Error> for CallError {
 ///
 /// Fails when no daemon answers, the exchange breaks, or the daemon replies with an error.
 pub fn call(socket: &Path, method: &str, params: &Value) -> Result<Value, CallError> {
+    call_timeout(socket, method, params, CLIENT_TIMEOUT)
+}
+
+/// Like [`call`], with `timeout` for each read and write on the connection. The connect and the
+/// whole exchange have no bound here. The hook bounds them with a helper thread.
+///
+/// # Errors
+///
+/// Fails like [`call`]. A silent daemon fails with an IO error after `timeout`.
+pub fn call_timeout(socket: &Path, method: &str, params: &Value, timeout: Duration) -> Result<Value, CallError> {
     let stream =
         UnixStream::connect(socket).map_err(|source| CallError::Connect { path: socket.to_path_buf(), source })?;
-    stream.set_read_timeout(Some(CLIENT_TIMEOUT))?;
-    stream.set_write_timeout(Some(CLIENT_TIMEOUT))?;
+    stream.set_read_timeout(Some(timeout))?;
+    stream.set_write_timeout(Some(timeout))?;
     let request = json!({"v": VERSION, "id": "1", "method": method, "params": params});
     (&stream).write_all(&[request.to_string().as_bytes(), b"\n"].concat())?;
     let frame = read_frame(&mut io::BufReader::new(&stream)).map_err(CallError::Frame)?;

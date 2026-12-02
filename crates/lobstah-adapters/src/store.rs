@@ -3,6 +3,7 @@
 use std::sync::Mutex;
 
 use lobstah_app::{AppError, TaskRecord, TaskStore};
+use lobstah_domain::state::{Runtime, Turn};
 use lobstah_domain::task::Lifecycle;
 
 /// Keeps tasks in memory. State is lost when the process ends.
@@ -37,6 +38,29 @@ impl TaskStore for MemoryStore {
         Ok(())
     }
 
+    fn set_states(&self, id: &str, runtime: Runtime, turn: Turn, updated_at: &str) -> Result<(), AppError> {
+        let mut guard = self.tasks.lock().map_err(|_| AppError::Storage)?; // no-mut: the guard is edited in place
+        let task = guard.iter_mut().find(|t| t.id == id).ok_or(AppError::NotFound)?;
+        (task.runtime, task.turn) = (runtime, turn);
+        updated_at.clone_into(&mut task.updated_at);
+        Ok(())
+    }
+
+    fn set_ended(
+        &self,
+        id: &str,
+        lifecycle: Lifecycle,
+        runtime: Runtime,
+        turn: Turn,
+        updated_at: &str,
+    ) -> Result<(), AppError> {
+        let mut guard = self.tasks.lock().map_err(|_| AppError::Storage)?; // no-mut: the guard is edited in place
+        let task = guard.iter_mut().find(|t| t.id == id).ok_or(AppError::NotFound)?;
+        (task.lifecycle, task.runtime, task.turn) = (lifecycle, runtime, turn);
+        updated_at.clone_into(&mut task.updated_at);
+        Ok(())
+    }
+
     fn delete(&self, id: &str) -> Result<(), AppError> {
         let mut guard = self.tasks.lock().map_err(|_| AppError::Storage)?; // no-mut: the guard is edited in place
         let before = guard.len();
@@ -58,8 +82,9 @@ mod tests {
             origin: s("o"),
             cwd: s("/"),
             lifecycle: Lifecycle::Open,
-            runtime: s("r"),
-            turn: s("n"),
+            runtime: Runtime::Starting,
+            turn: Turn::New,
+            runtime_id: s("rt"),
             claude_session_id: s("c"),
             tmux_session: s("x"),
             created_at: s("a"),
@@ -96,6 +121,31 @@ mod tests {
         assert_eq!(s.list().unwrap().len(), 1);
         assert_eq!(s.delete("a"), Err(AppError::NotFound));
         assert_eq!(s.set_lifecycle("a", Lifecycle::Done, "z"), Err(AppError::NotFound));
+    }
+
+    #[test]
+    fn set_states_changes_only_the_named_task() {
+        let s = MemoryStore::default();
+        s.insert(&task("a")).unwrap();
+        s.insert(&task("b")).unwrap();
+        s.set_states("b", Runtime::Live, Turn::Working, "z").unwrap();
+        let got = s.list().unwrap();
+        assert_eq!((got[0].runtime, got[0].turn), (Runtime::Starting, Turn::New));
+        assert_eq!((got[1].runtime, got[1].turn, got[1].updated_at.as_str()), (Runtime::Live, Turn::Working, "z"));
+        assert_eq!(s.set_states("c", Runtime::None, Turn::New, "z"), Err(AppError::NotFound));
+    }
+
+    #[test]
+    fn set_ended_changes_the_three_fields_and_the_time_of_the_named_task() {
+        let s = MemoryStore::default();
+        s.insert(&task("a")).unwrap();
+        s.insert(&task("b")).unwrap();
+        s.set_ended("b", Lifecycle::Done, Runtime::None, Turn::Waiting, "z").unwrap();
+        let got = s.list().unwrap();
+        assert_eq!((got[0].lifecycle, got[0].runtime, got[0].turn), (Lifecycle::Open, Runtime::Starting, Turn::New));
+        assert_eq!((got[1].lifecycle, got[1].runtime, got[1].turn), (Lifecycle::Done, Runtime::None, Turn::Waiting));
+        assert_eq!(got[1].updated_at, "z");
+        assert_eq!(s.set_ended("c", Lifecycle::Done, Runtime::None, Turn::New, "z"), Err(AppError::NotFound));
     }
 
     #[test]

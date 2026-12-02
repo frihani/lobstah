@@ -9,11 +9,13 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use lobstah_app::{AppError, TaskRecord, TaskStore};
+use lobstah_domain::state::{Runtime, Turn};
 use lobstah_domain::task::Lifecycle;
 use rusqlite::{Connection, Row, params};
 
 /// Forward-only migrations. Entry `n` takes the schema from version `n` to `n + 1`.
-const MIGRATIONS: &[&str] = &["CREATE TABLE tasks (
+const MIGRATIONS: &[&str] = &[
+    "CREATE TABLE tasks (
         id TEXT PRIMARY KEY,
         short_id TEXT NOT NULL,
         title TEXT NOT NULL,
@@ -28,13 +30,17 @@ const MIGRATIONS: &[&str] = &["CREATE TABLE tasks (
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
     ) STRICT;
-    CREATE INDEX tasks_short_id ON tasks (short_id);"];
+    CREATE INDEX tasks_short_id ON tasks (short_id);",
+    // The turn starts as NEW, as the spec names it. Rows written before this slice hold NONE.
+    "ALTER TABLE tasks ADD COLUMN runtime_id TEXT NOT NULL DEFAULT '';
+    UPDATE tasks SET turn = 'NEW' WHERE turn = 'NONE';",
+];
 
 /// The ownership mark in `PRAGMA application_id`: the ASCII bytes of `LBSR`.
 const APPLICATION_ID: i64 = 0x4C42_5352;
 
 const COLUMNS: &str = "id, short_id, title, slug, origin, cwd, lifecycle, runtime, turn, \
-                       claude_session_id, tmux_session, created_at, updated_at";
+                       claude_session_id, tmux_session, created_at, updated_at, runtime_id";
 
 /// Why the database could not be opened.
 #[derive(Debug)]
@@ -190,6 +196,8 @@ impl SqliteStore {
 
 fn row_to_task(r: &Row<'_>) -> rusqlite::Result<TaskRecord> {
     let lifecycle: String = r.get(6)?;
+    let runtime: String = r.get(7)?;
+    let turn: String = r.get(8)?;
     Ok(TaskRecord {
         id: r.get(0)?,
         short_id: r.get(1)?,
@@ -198,19 +206,20 @@ fn row_to_task(r: &Row<'_>) -> rusqlite::Result<TaskRecord> {
         origin: r.get(4)?,
         cwd: r.get(5)?,
         lifecycle: Lifecycle::parse(&lifecycle).ok_or(rusqlite::Error::InvalidQuery)?,
-        runtime: r.get(7)?,
-        turn: r.get(8)?,
+        runtime: Runtime::parse(&runtime).ok_or(rusqlite::Error::InvalidQuery)?,
+        turn: Turn::parse(&turn).ok_or(rusqlite::Error::InvalidQuery)?,
         claude_session_id: r.get(9)?,
         tmux_session: r.get(10)?,
         created_at: r.get(11)?,
         updated_at: r.get(12)?,
+        runtime_id: r.get(13)?,
     })
 }
 
 impl TaskStore for SqliteStore {
     fn insert(&self, t: &TaskRecord) -> Result<(), AppError> {
         let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
-        let sql = format!("INSERT INTO tasks ({COLUMNS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)");
+        let sql = format!("INSERT INTO tasks ({COLUMNS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)");
         conn.execute(
             &sql,
             params![
@@ -221,12 +230,13 @@ impl TaskStore for SqliteStore {
                 t.origin,
                 t.cwd,
                 t.lifecycle.as_str(),
-                t.runtime,
-                t.turn,
+                t.runtime.as_str(),
+                t.turn.as_str(),
                 t.claude_session_id,
                 t.tmux_session,
                 t.created_at,
-                t.updated_at
+                t.updated_at,
+                t.runtime_id
             ],
         )
         .map(|_| ())
@@ -255,6 +265,35 @@ impl TaskStore for SqliteStore {
             .execute(
                 "UPDATE tasks SET lifecycle = ?1, updated_at = ?2 WHERE id = ?3",
                 params![lifecycle.as_str(), updated_at, id],
+            )
+            .map_err(|_| AppError::Storage)?;
+        if changed == 0 { Err(AppError::NotFound) } else { Ok(()) }
+    }
+
+    fn set_states(&self, id: &str, runtime: Runtime, turn: Turn, updated_at: &str) -> Result<(), AppError> {
+        let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
+        let changed = conn
+            .execute(
+                "UPDATE tasks SET runtime = ?1, turn = ?2, updated_at = ?3 WHERE id = ?4",
+                params![runtime.as_str(), turn.as_str(), updated_at, id],
+            )
+            .map_err(|_| AppError::Storage)?;
+        if changed == 0 { Err(AppError::NotFound) } else { Ok(()) }
+    }
+
+    fn set_ended(
+        &self,
+        id: &str,
+        lifecycle: Lifecycle,
+        runtime: Runtime,
+        turn: Turn,
+        updated_at: &str,
+    ) -> Result<(), AppError> {
+        let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
+        let changed = conn
+            .execute(
+                "UPDATE tasks SET lifecycle = ?1, runtime = ?2, turn = ?3, updated_at = ?4 WHERE id = ?5",
+                params![lifecycle.as_str(), runtime.as_str(), turn.as_str(), updated_at, id],
             )
             .map_err(|_| AppError::Storage)?;
         if changed == 0 { Err(AppError::NotFound) } else { Ok(()) }
@@ -305,8 +344,9 @@ mod tests {
             origin: "desktop".to_owned(),
             cwd: "/w".to_owned(),
             lifecycle: Lifecycle::Open,
-            runtime: "STARTING".to_owned(),
-            turn: "NONE".to_owned(),
+            runtime: Runtime::Starting,
+            turn: Turn::New,
+            runtime_id: format!("rt-{id}"),
             claude_session_id: "c".to_owned(),
             tmux_session: format!("lb-{id}"),
             created_at: "2030-01-01T00:00:00Z".to_owned(),
@@ -495,6 +535,53 @@ mod tests {
         assert_eq!(left[0].id, "bbbbbb-2");
         assert_eq!(store.delete("aaaaaa-1"), Err(AppError::NotFound));
         assert_eq!(store.set_lifecycle("nope", Lifecycle::Done, "t"), Err(AppError::NotFound));
+    }
+
+    #[test]
+    fn set_states_round_trips_and_reports_a_missing_id() {
+        let dir = scratch();
+        let store = SqliteStore::open(&dir.db()).unwrap();
+        store.insert(&task("aaaaaa-1", "one")).unwrap();
+        store.set_states("aaaaaa-1", Runtime::Live, Turn::Working, "2031-01-01T00:00:00Z").unwrap();
+        let got = &store.list().unwrap()[0];
+        assert_eq!(
+            (got.runtime, got.turn, got.updated_at.as_str()),
+            (Runtime::Live, Turn::Working, "2031-01-01T00:00:00Z")
+        );
+        assert_eq!(got.runtime_id, "rt-aaaaaa-1");
+        assert_eq!(store.set_states("nope", Runtime::None, Turn::New, "t"), Err(AppError::NotFound));
+    }
+
+    #[test]
+    fn set_ended_round_trips_and_reports_a_missing_id() {
+        let dir = scratch();
+        let store = SqliteStore::open(&dir.db()).unwrap();
+        store.insert(&task("aaaaaa-1", "one")).unwrap();
+        store.insert(&task("bbbbbb-2", "two")).unwrap();
+        store.set_ended("bbbbbb-2", Lifecycle::Done, Runtime::None, Turn::Waiting, "2031-01-01T00:00:00Z").unwrap();
+        let got = store.list().unwrap();
+        assert_eq!((got[0].lifecycle, got[0].runtime, got[0].turn), (Lifecycle::Open, Runtime::Starting, Turn::New));
+        assert_eq!((got[1].lifecycle, got[1].runtime, got[1].turn), (Lifecycle::Done, Runtime::None, Turn::Waiting));
+        assert_eq!(got[1].updated_at, "2031-01-01T00:00:00Z");
+        assert_eq!(store.set_ended("nope", Lifecycle::Done, Runtime::None, Turn::New, "t"), Err(AppError::NotFound));
+    }
+
+    #[test]
+    fn migration_two_adds_the_runtime_id_and_renames_the_old_turn() {
+        let dir = scratch();
+        let path = dir.db();
+        let conn = Connection::open(&path).unwrap();
+        let first = format!("{}\nPRAGMA application_id = {APPLICATION_ID}; PRAGMA user_version = 1;", MIGRATIONS[0]);
+        conn.execute_batch(&first).unwrap();
+        conn.execute_batch(
+            "INSERT INTO tasks VALUES ('i','s','t','sl','o','/w','OPEN','STARTING','NONE','c','lb-x','a','a')",
+        )
+        .unwrap();
+        drop(conn);
+        let store = SqliteStore::open(&path).unwrap();
+        assert_eq!(store.schema_version().unwrap(), MIGRATIONS.len());
+        let got = &store.list().unwrap()[0];
+        assert_eq!((got.turn, got.runtime_id.as_str()), (Turn::New, ""));
     }
 
     #[test]
