@@ -172,9 +172,14 @@ impl Sandbox {
 
     /// Run the CLI and wait up to 20 seconds. The daemon must be ready first.
     pub fn cli(&self, args: &[&str]) -> Result<Output, HarnessError> {
+        self.cli_with(&self.bin, args)
+    }
+
+    /// Like `cli`, with another binary run in this sandbox. The `import` command needs no daemon.
+    pub fn cli_with(&self, bin: &Path, args: &[&str]) -> Result<Output, HarnessError> {
         check_forbidden(args)?;
         let first = args.first().copied().unwrap_or("");
-        if !["daemon", "version"].contains(&first) {
+        if !["daemon", "version", "import"].contains(&first) {
             if !self.ready.load(Ordering::SeqCst) {
                 return refuse("not ready: no daemon has answered daemon.ping");
             }
@@ -185,7 +190,14 @@ impl Sandbox {
         }
         let n = self.files.fetch_add(1, Ordering::SeqCst);
         let (op, ep) = (self.root.join(format!("out{n}")), self.root.join(format!("err{n}")));
-        let child = self.spawn(args, Stdio::from(File::create(&op)?), Stdio::from(File::create(&ep)?))?;
+        let child = self.spawn_with(
+            bin,
+            args,
+            &[],
+            Stdio::null(),
+            Stdio::from(File::create(&op)?),
+            Stdio::from(File::create(&ep)?),
+        )?;
         let status = wait_for(child, CLI_TIMEOUT)?;
         let text = |p: &Path| fs::read(p).map(|b| String::from_utf8_lossy(&b).into_owned());
         Ok(Output { status, stdout: text(&op)?, stderr: text(&ep)? })
@@ -197,14 +209,11 @@ impl Sandbox {
         Ok((mk("out")?, mk("err")?))
     }
 
-    /// The one place the binary under test is started.
-    pub(crate) fn spawn(&self, args: &[&str], out: Stdio, err: Stdio) -> Result<Child, HarnessError> {
-        self.spawn_with(args, &[], Stdio::null(), out, err)
-    }
-
-    /// Like `spawn`, with a stdin and the three hook variables added for this one call.
+    /// The one place a binary is started. `bin` is the binary under test or the original.
+    /// Takes a stdin and the three hook variables, added for this one call.
     pub(crate) fn spawn_with(
         &self,
+        bin: &Path,
         args: &[&str],
         extra: &[(&str, String)],
         stdin: Stdio,
@@ -223,7 +232,10 @@ impl Sandbox {
         let real_home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
         validate_env(&self.env, &self.root, &real_home, None)?;
         check_forbidden(args)?;
-        Command::new(&self.bin)
+        if !bin.is_absolute() {
+            return refuse("the binary must be an absolute path");
+        }
+        Command::new(bin)
             .args(args)
             .env_clear()
             .envs(self.env.iter().map(|(k, v)| (k, v)))
@@ -248,7 +260,13 @@ impl Drop for Sandbox {
                 }
                 return;
             }
-            let _ = fs::remove_dir_all(&self.root);
+            // A fake claude may still write a log file while the directory goes, so retry.
+            for _ in 0..20 {
+                if fs::remove_dir_all(&self.root).is_ok() || !self.root.exists() {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
         }
     }
 }

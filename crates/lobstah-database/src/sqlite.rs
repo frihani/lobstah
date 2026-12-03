@@ -258,37 +258,40 @@ fn row_to_task(r: &Row<'_>) -> rusqlite::Result<TaskRecord> {
     })
 }
 
+/// The one insert statement. The daemon and the import both use it.
+fn insert_row(conn: &Connection, t: &TaskRecord) -> rusqlite::Result<usize> {
+    let sql = format!(
+        "INSERT INTO tasks ({COLUMNS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18)"
+    );
+    conn.execute(
+        &sql,
+        params![
+            t.id.as_str(),
+            t.short_id.as_str(),
+            t.title,
+            t.slug,
+            t.origin,
+            t.cwd,
+            t.lifecycle.as_str(),
+            t.runtime.as_str(),
+            t.turn.as_str(),
+            t.claude_session_id.as_str(),
+            t.tmux_session.as_str(),
+            t.created_at,
+            t.updated_at,
+            t.runtime_id.as_ref().map_or("", RuntimeId::as_str),
+            t.completed_at.as_deref().unwrap_or(""),
+            t.recovery.as_str(),
+            i64::from(t.claude_started),
+            encode_args(&t.launch_args)
+        ],
+    )
+}
+
 impl TaskStore for SqliteStore {
     fn insert(&self, t: &TaskRecord) -> Result<(), AppError> {
         let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
-        let sql = format!(
-            "INSERT INTO tasks ({COLUMNS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18)"
-        );
-        conn.execute(
-            &sql,
-            params![
-                t.id.as_str(),
-                t.short_id.as_str(),
-                t.title,
-                t.slug,
-                t.origin,
-                t.cwd,
-                t.lifecycle.as_str(),
-                t.runtime.as_str(),
-                t.turn.as_str(),
-                t.claude_session_id.as_str(),
-                t.tmux_session.as_str(),
-                t.created_at,
-                t.updated_at,
-                t.runtime_id.as_ref().map_or("", RuntimeId::as_str),
-                t.completed_at.as_deref().unwrap_or(""),
-                t.recovery.as_str(),
-                i64::from(t.claude_started),
-                encode_args(&t.launch_args)
-            ],
-        )
-        .map(|_| ())
-        .map_err(|_| AppError::Storage)
+        insert_row(&conn, t).map(|_| ()).map_err(|_| AppError::Storage)
     }
 
     fn list(&self) -> Result<Vec<TaskRecord>, AppError> {
@@ -378,6 +381,9 @@ impl TaskStore for SqliteStore {
         if changed == 0 { Err(AppError::NotFound) } else { Ok(()) }
     }
 }
+
+mod import;
+pub use import::{HISTORY_TABLES, HistoryTable, Imported};
 
 #[cfg(test)]
 mod tests;

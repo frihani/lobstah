@@ -3,8 +3,8 @@
 #![expect(clippy::unwrap_used, reason = "tests may unwrap")]
 
 use lobstah_e2e::{
-    ENV_KEYS, FORBIDDEN_SUBCOMMANDS, MAX_SOCKET_BYTES, Sandbox, TmuxRefusal, forbidden_bases, refuse_base, tmux_check,
-    tmux_run, unique_name, validate_env,
+    ENV_KEYS, FORBIDDEN_SUBCOMMANDS, MAX_SOCKET_BYTES, Sandbox, TmuxRefusal, check_go_bin, forbidden_bases,
+    refuse_base, tmux_check, tmux_run, unique_name, validate_env,
 };
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -186,6 +186,33 @@ fn cli_refuses_forbidden_commands_before_any_spawn() {
         }
     }
     assert!(!sb.root().join("out0").exists(), "a process was prepared");
+}
+
+#[test]
+fn cli_import_needs_no_daemon_but_other_commands_do() {
+    let sb = sandbox();
+    // The binary does not exist, so a command past the gate fails to start, and it does not say "not ready".
+    let e = sb.cli(&["import", "--from", "/x"]).unwrap_err().to_string();
+    assert!(!e.contains("not ready"), "{e}");
+    assert!(sb.cli(&["list"]).unwrap_err().to_string().contains("not ready"));
+}
+
+#[test]
+fn go_bin_must_be_an_absolute_file() {
+    assert!(check_go_bin(Path::new("lobstah-go")).is_err());
+    assert!(check_go_bin(Path::new("/nonexistent/lobstah-go")).is_err());
+    assert!(check_go_bin(Path::new(env!("CARGO_TARGET_TMPDIR"))).is_err());
+    let file = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("go-bin-guard");
+    fs::write(&file, "x").unwrap();
+    assert!(check_go_bin(&file).is_ok());
+    fs::remove_file(&file).unwrap();
+}
+
+#[test]
+fn cli_with_refuses_a_relative_binary() {
+    let sb = sandbox();
+    let e = sb.cli_with(Path::new("lobstah-go"), &["import"]).unwrap_err().to_string();
+    assert!(e.contains("absolute"), "{e}");
 }
 
 #[test]

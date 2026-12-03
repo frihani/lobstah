@@ -85,9 +85,47 @@ pub fn has_session_args(socket: &str, name: &SessionName) -> Vec<String> {
     base(socket, &["has-session", "-t", &format!("={name}")])
 }
 
+/// The arguments for `list-sessions`. It only reads.
+pub fn list_sessions_args(socket: &str) -> Vec<String> {
+    base(socket, &["list-sessions", "-F", "#{session_name}"])
+}
+
+/// Reads one `list-sessions` result. `Ok(false)` only when tmux says there is no server.
+fn read_any_session(success: bool, stdout: &str, stderr: &str) -> Result<bool, AppError> {
+    if success {
+        Ok(!stdout.trim().is_empty())
+    } else if GONE[1..].iter().any(|parts| parts.iter().all(|p| stderr.contains(p))) {
+        Ok(false)
+    } else {
+        Err(AppError::Runtime)
+    }
+}
+
 /// The arguments for `kill-session`, for one session by exact name.
 pub fn kill_session_args(socket: &str, name: &SessionName) -> Vec<String> {
     base(socket, &["kill-session", "-t", &format!("={name}")])
+}
+
+impl TmuxClient {
+    /// Whether any session exists on this socket. It runs `tmux -L <socket> list-sessions -F #{session_name}`.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`AppError::Runtime`] when tmux cannot run or fails for a reason other than "no server".
+    pub fn any_session(&self) -> Result<bool, AppError> {
+        let out = Command::new(&self.binary)
+            .args(list_sessions_args(&self.socket))
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .output()
+            .map_err(|_| AppError::Runtime)?;
+        read_any_session(
+            out.status.success(),
+            &String::from_utf8_lossy(&out.stdout),
+            &String::from_utf8_lossy(&out.stderr),
+        )
+    }
 }
 
 impl Tmux for TmuxClient {
@@ -137,6 +175,21 @@ mod tests {
         ] {
             assert_eq!(read_has_session(false, gone), Ok(false), "{gone}");
         }
+    }
+
+    #[test]
+    fn list_sessions_reads_only_no_server_as_none() {
+        assert_eq!(read_any_session(true, "lb-1-x\n", ""), Ok(true));
+        assert_eq!(read_any_session(true, "", ""), Ok(false));
+        assert_eq!(read_any_session(false, "", "no server running on /tmp/tmux-1000/lobstah"), Ok(false));
+        assert_eq!(read_any_session(false, "", "error connecting to /x (No such file or directory)"), Ok(false));
+        assert_eq!(read_any_session(false, "", "can't find session: x"), Err(AppError::Runtime));
+        assert_eq!(read_any_session(false, "", "protocol version mismatch"), Err(AppError::Runtime));
+    }
+
+    #[test]
+    fn list_sessions_args_use_the_socket() {
+        assert_eq!(list_sessions_args("s"), ["-L", "s", "list-sessions", "-F", "#{session_name}"]);
     }
 
     #[test]

@@ -31,6 +31,13 @@ if [ "$app_deps" != "lobstah-core" ]; then
   fail=1
 fi
 
+# The import crate may use core, tasks, database and tmux, and no other workspace crate.
+import_bad=$(dep_names lobstah-import | grep '^lobstah' | grep -vxE 'lobstah-(core|tasks|database|tmux)' || true)
+if [ -n "$import_bad" ]; then
+  echo "lobstah-import may depend on core, tasks, database and tmux only, found: $(echo "$import_bad" | tr '\n' ' ')" >&2
+  fail=1
+fi
+
 # No library crate may depend on the tool.
 for dir in crates/*/; do
   pkg=$(basename "$dir")

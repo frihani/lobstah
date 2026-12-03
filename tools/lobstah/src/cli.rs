@@ -3,6 +3,7 @@
 use std::error::Error;
 use std::io::{IsTerminal, Read, Write};
 use std::os::unix::process::CommandExt;
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::error::ErrorKind;
@@ -12,6 +13,7 @@ use serde_json::{Value, json};
 use lobstah_core::ids::SessionName;
 
 use crate::daemon::{self, DaemonError, Settings};
+use crate::importer;
 use crate::output;
 use crate::paths::Dirs;
 use crate::recover::{self, Outcome};
@@ -97,6 +99,18 @@ enum Command {
         /// Recover without asking
         #[arg(long)]
         yes: bool,
+    },
+    /// Copy tasks and history once from an original lobstah database. Run it with no daemon
+    Import {
+        /// The original database file
+        #[arg(long)]
+        from: PathBuf,
+        /// Report what would be copied and write nothing
+        #[arg(long)]
+        dry_run: bool,
+        /// Skip a task that cannot be imported instead of stopping
+        #[arg(long)]
+        skip_invalid: bool,
     },
     /// Rename a task
     Rename {
@@ -200,6 +214,9 @@ fn execute(
                 let id = result["task_id"].as_str().unwrap_or_default();
                 output::line(out, &format!("Run `lobstah attach {id}` to join the session."))?;
             }
+        }
+        Command::Import { from, dry_run, skip_invalid } => {
+            importer::run(out, &resolve_dirs()?, from, importer::mode(*dry_run), importer::on_invalid(*skip_invalid))?;
         }
         Command::Rename { task, title } => {
             let done = call("task.rename", &json!({"selector": task, "title": title.join(" ")}))?;

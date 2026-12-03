@@ -3,6 +3,7 @@
 pub mod cli;
 pub mod daemon;
 pub mod ids;
+pub mod importer;
 pub mod output;
 pub mod paths;
 pub mod recover;

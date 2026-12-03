@@ -34,8 +34,13 @@ pub struct Daemon<'a> {
 impl<'a> Daemon<'a> {
     /// Start `daemon` and wait for a successful `daemon.ping`.
     pub fn start(sandbox: &'a Sandbox) -> Result<Self, HarnessError> {
+        Self::start_with(sandbox, &sandbox.bin)
+    }
+
+    /// Like `start`, with another binary run in this sandbox.
+    pub fn start_with(sandbox: &'a Sandbox, bin: &std::path::Path) -> Result<Self, HarnessError> {
         let (out, err) = sandbox.log_files("daemon")?;
-        let child = sandbox.spawn(&["daemon"], Stdio::from(out), Stdio::from(err))?;
+        let child = sandbox.spawn_with(bin, &["daemon"], &[], Stdio::null(), Stdio::from(out), Stdio::from(err))?;
         let pid = child.id();
         let daemon = Self { sandbox, child: Mutex::new(Some(child)), pid };
         let start = Instant::now();

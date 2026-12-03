@@ -6,7 +6,7 @@ Lobstah is a local daemon and CLI that runs many independent Claude Code tasks o
 machine. A terminal and a Telegram topic are peer control surfaces for the same task.
 This repository is a from-scratch Rust rewrite. It is in early development. The daemon runs and answers `daemon.ping`, `task.create`, `task.list`, `task.get`, `task.rename`, `task.complete`, `task.reopen`, `task.archive`, `task.delete`, `task.attach`, `task.recover` and `hook.event`.
 Tasks live in SQLite, and each task runs Claude in a tmux session. The CLI has
-`daemon`, `version`, `list`, `rename`, `done`, `reopen`, `archive`, `attach`, `recover`, `hook` and `help`. Delete has an RPC method and no CLI command yet.
+`daemon`, `version`, `list`, `rename`, `done`, `reopen`, `archive`, `attach`, `recover`, `hook`, `import` and `help`. Delete has an RPC method and no CLI command yet.
 
 ## Tech stack
 
@@ -34,7 +34,7 @@ cargo run -p lobstah -- --version
 
 Model: one library crate per capability in `crates/`, thin tools in `tools/`, modules of about 400 lines at most.
 Dependencies point one way: `lobstah-core` <- `lobstah-tasks` <- `lobstah-database` and `lobstah-tmux`.
-`lobstah-rpc` <- `lobstah-claude`. The `lobstah` tool uses all of them. Cargo rejects an undeclared dependency.
+`lobstah-rpc` <- `lobstah-claude`. `lobstah-import` uses core, tasks, database and tmux. The `lobstah` tool uses all of them. Cargo rejects an undeclared dependency.
 
 | Package | Role | Modules |
 |---|---|---|
@@ -44,7 +44,8 @@ Dependencies point one way: `lobstah-core` <- `lobstah-tasks` <- `lobstah-databa
 | `lobstah-tmux` | The tmux adapter. | `client` |
 | `lobstah-rpc` | Local protocol: frames, error codes, request parsing, the client `call`. | `wire` |
 | `lobstah-claude` | Everything about Claude: the settings file, the hook command and the session wrapper. | `settings`, `hooks`, `runtime` |
-| `lobstah-e2e` | Black-box suite. Runs any `lobstah` binary in a sandbox. Not part of the layers. See its README. | stage 1: daemon, CLI, socket. stage 2: task lifecycle, fake claude, private tmux. stage 3: settings file, hook command, session wrapper. stage 4: resume after attach, reopen, a lost session or a daemon restart. stage 5: `recover` and launch arguments kept across a resume |
+| `lobstah-import` | One-time import of an original database: pure row mapping, safe read of a copy, plan, then one transaction. Uses core, tasks, database and tmux. Only the `lobstah` tool uses it. | `map`, `time`, `source`, `plan`, `error` |
+| `lobstah-e2e` | Black-box suite. Runs any `lobstah` binary in a sandbox. Not part of the layers. See its README. | stage 1: daemon, CLI, socket. stage 2: task lifecycle, fake claude, private tmux. stage 3: settings file, hook command, session wrapper. stage 4: resume after attach, reopen, a lost session or a daemon restart. stage 5: `recover` and launch arguments kept across a resume. stage 6: `import` |
 | `lobstah` (`tools/lobstah`) | The binary. CLI, daemon and helpers. | `cli`, `daemon` (`dispatch`), `ids` (UUID id source), `paths`, `output`, `secret`, `service` (unit text for the future `setup`), `timefmt` |
 
 Tool module roles:
@@ -63,7 +64,7 @@ The `hook` command lives in `lobstah-claude::hooks`. It reads one Claude event f
 `lobstah-core` is `no_std`. The compiler rejects IO, the clock, the environment and threads there.
 `make layers` checks what Cargo cannot. `lobstah-core` has no dependencies and keeps the `#![no_std]` line.
 `lobstah-tasks` has only `lobstah-core`. No library crate depends on the tool. `lobstah-e2e` has no workspace dependency.
-`deny.toml` also lists which packages may use `lobstah-database`, `lobstah-tmux`, `lobstah-claude` and `lobstah-rpc`.
+`deny.toml` also lists which packages may use `lobstah-database`, `lobstah-tmux`, `lobstah-import`, `lobstah-claude` and `lobstah-rpc`.
 
 ## Pattern catalog
 

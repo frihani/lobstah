@@ -67,6 +67,17 @@ impl Sandbox {
 
     /// Run `<binary> hook` with one JSON payload on stdin and the three hook variables.
     pub fn hook(&self, task_id: &str, runtime_id: &str, payload: &Value) -> Result<Option<i32>, HarnessError> {
+        self.hook_with(&self.bin, task_id, runtime_id, payload)
+    }
+
+    /// Like `hook`, with another binary.
+    pub fn hook_with(
+        &self,
+        bin: &std::path::Path,
+        task_id: &str,
+        runtime_id: &str,
+        payload: &Value,
+    ) -> Result<Option<i32>, HarnessError> {
         if !self.ready.load(std::sync::atomic::Ordering::SeqCst) {
             return refuse("not ready: no daemon has answered daemon.ping");
         }
@@ -76,7 +87,7 @@ impl Sandbox {
             ("LOBSTAH_RUNTIME_ID", runtime_id.to_owned()),
         ];
         let (out, err) = self.log_files("hook")?;
-        let mut child = self.spawn_with(&["hook"], &extra, Stdio::piped(), Stdio::from(out), Stdio::from(err))?; // no-mut: stdin.take
+        let mut child = self.spawn_with(bin, &["hook"], &extra, Stdio::piped(), Stdio::from(out), Stdio::from(err))?; // no-mut: stdin.take
         if let Some(mut stdin) = child.stdin.take() {
             // no-mut: write_all needs &mut
             stdin.write_all(payload.to_string().as_bytes())?;
