@@ -9,6 +9,10 @@ pub mod paths;
 pub mod recover;
 pub mod secret;
 pub mod service;
+pub mod setup;
+pub mod setup_file;
+pub mod setup_io;
+pub mod setup_run;
 #[cfg(test)]
 pub(crate) mod testdir;
 pub mod timefmt;

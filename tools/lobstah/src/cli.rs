@@ -17,6 +17,7 @@ use crate::importer;
 use crate::output;
 use crate::paths::Dirs;
 use crate::recover::{self, Outcome};
+use crate::setup_run;
 use lobstah_claude::hooks::{self, HookEnv};
 use lobstah_claude::runtime::{self, Launch};
 use lobstah_rpc as rpc;
@@ -111,6 +112,18 @@ enum Command {
         /// Skip a task that cannot be imported instead of stopping
         #[arg(long)]
         skip_invalid: bool,
+    },
+    /// Install the daemon as a launchd agent (macOS) or a systemd user unit (Linux)
+    Setup {
+        /// Service label (macOS) or unit name (Linux). Default from `LOBSTAH_SERVICE_LABEL`
+        #[arg(long)]
+        label: Option<String>,
+        /// Show the file and the commands and change nothing
+        #[arg(long)]
+        dry_run: bool,
+        /// Unload the job and remove its file
+        #[arg(long)]
+        remove: bool,
     },
     /// Rename a task
     Rename {
@@ -217,6 +230,10 @@ fn execute(
         }
         Command::Import { from, dry_run, skip_invalid } => {
             importer::run(out, &resolve_dirs()?, from, importer::mode(*dry_run), importer::on_invalid(*skip_invalid))?;
+        }
+        Command::Setup { label, dry_run, remove } => {
+            let (action, mode) = (setup_run::action(*remove), setup_run::mode(*dry_run));
+            setup_run::command(out, hook_env.exe.as_deref(), label.as_deref(), action, mode)?;
         }
         Command::Rename { task, title } => {
             let done = call("task.rename", &json!({"selector": task, "title": title.join(" ")}))?;
