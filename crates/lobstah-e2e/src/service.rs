@@ -29,6 +29,8 @@ pub struct SetupOpts {
     pub path: Option<PathBuf>,
     /// Sets `LOBSTAH_SERVICE_LABEL`.
     pub label_env: Option<String>,
+    /// Sets `LOBSTAH_SETUP_RETRY_MS`. The default is 0, so a run never waits between tries.
+    pub retry_ms: Option<u64>,
     /// Sandbox variables to leave out of the environment.
     pub unset: Vec<String>,
 }
@@ -44,6 +46,12 @@ impl ServiceBox {
         let blocks: Vec<&str> = text.split("---\n").collect();
         let complete = blocks.len().saturating_sub(1);
         blocks.iter().take(complete).map(|b| b.lines().map(str::to_owned).collect()).collect()
+    }
+
+    /// Make the fake exit with `code` for the first `times` calls of `verb`, then exit 0.
+    pub fn fail_first(&self, verb: &str, code: i32, times: u32) -> Result<(), HarnessError> {
+        fs::write(self.exit_dir.join(format!("first.{verb}")), format!("{code} {times}"))?;
+        Ok(())
     }
 
     /// Make the fake exit with `code` when its verb is `verb`.
@@ -66,7 +74,7 @@ impl Sandbox {
         let log = root.join("manager-calls.log");
         let manager = bin.join("fake-manager");
         let body = format!(
-            "#!/bin/sh\nprintf '%s\\n' \"$@\" >> '{log}'\necho '---' >> '{log}'\nverb=$1\n[ \"$verb\" = --user ] && verb=$2\nf='{exit}'/exit.$verb\nif [ -f \"$f\" ]; then echo \"fake manager: $verb failed\" >&2; exit \"$(/bin/cat \"$f\")\"; fi\nexit 0\n",
+            "#!/bin/sh\nprintf '%s\\n' \"$@\" >> '{log}'\necho '---' >> '{log}'\nverb=$1\n[ \"$verb\" = --user ] && verb=$2\nfirst='{exit}'/first.$verb\nif [ -f \"$first\" ]; then read code times < \"$first\"; seen=0; [ -f '{exit}'/seen.$verb ] && read seen < '{exit}'/seen.$verb; if [ \"$seen\" -lt \"$times\" ]; then echo $((seen+1)) > '{exit}'/seen.$verb; echo \"fake manager: $verb failed\" >&2; exit \"$code\"; fi; fi\nf='{exit}'/exit.$verb\nif [ -f \"$f\" ]; then echo \"fake manager: $verb failed\" >&2; exit \"$(/bin/cat \"$f\")\"; fi\nexit 0\n",
             log = log.display(),
             exit = exit_dir.display()
         );
@@ -103,6 +111,7 @@ impl Sandbox {
             (SERVICE_KEYS[1], manager),
             (SERVICE_KEYS[2], svc.dir.to_string_lossy().into_owned()),
         ];
+        let retry = ("LOBSTAH_SETUP_RETRY_MS", opts.retry_ms.unwrap_or(0).to_string());
         let label = opts.label_env.iter().map(|l| ("LOBSTAH_SERVICE_LABEL", l.clone()));
         let name = crate::sandbox::unique_name();
         let (out_path, err_path) = (root.join(format!("setup-{name}.out")), root.join(format!("setup-{name}.err")));
@@ -112,6 +121,7 @@ impl Sandbox {
             .envs(kept.iter().map(|(k, v)| (k, v)))
             .envs(extra.iter().map(|(k, v)| (k, v)))
             .envs(label)
+            .env(retry.0, &retry.1)
             .current_dir(root.join("w"))
             .stdin(Stdio::null())
             .stdout(Stdio::from(File::create(&out_path)?))

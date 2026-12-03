@@ -105,7 +105,10 @@ fn argv(parts: &[&str]) -> Vec<String> {
 /// The calls a fresh install makes, for `label`.
 fn load_calls(c: &Ctx, label: &str) -> Vec<Vec<String>> {
     if MAC {
-        vec![argv(&["bootstrap", &format!("gui/{}", uid()), &file_for(c, label).to_string_lossy()])]
+        vec![
+            argv(&["enable", &format!("gui/{}/{label}", uid())]),
+            argv(&["bootstrap", &format!("gui/{}", uid()), &file_for(c, label).to_string_lossy()]),
+        ]
     } else {
         vec![argv(&["--user", "daemon-reload"]), argv(&["--user", "enable", "--now", &format!("{label}.service")])]
     }
@@ -222,11 +225,13 @@ fn u06_the_label_comes_from_the_flag_or_the_environment_and_the_flag_wins() {
 }
 
 #[test]
-fn u07_a_first_install_runs_only_the_load_commands_and_prints_a_line_per_action() {
+fn u07_a_first_install_stops_by_label_then_loads_and_prints_a_line_per_action() {
     let Some(c) = ready() else { return };
     let o = run(&c, &["setup"]);
     assert_eq!(o.status, Some(0), "{}", o.stderr);
-    assert_eq!(c.svc.calls(), load_calls(&c, default_label().trim_end_matches(".service")));
+    let label = default_label().trim_end_matches(".service");
+    let want: Vec<Vec<String>> = std::iter::once(stop_call(label)).chain(load_calls(&c, label)).collect();
+    assert_eq!(c.svc.calls(), want);
     let lines: Vec<&str> = o.stdout.lines().collect();
     assert!(lines.iter().any(|l| l.starts_with("wrote ")), "{lines:?}");
     assert_eq!(lines.iter().filter(|l| l.starts_with("ran: ")).count(), c.svc.calls().len(), "{lines:?}");
@@ -256,7 +261,7 @@ fn u09_no_backup_is_made_when_the_content_is_the_same_or_the_file_is_new() {
     assert_eq!(run(&c, &["setup"]).status, Some(0));
     assert_eq!(run(&c, &["setup"]).status, Some(0));
     assert_eq!(listing(&c.svc.dir), [default_name()]);
-    assert_eq!(c.svc.calls()[load_calls(&c, "x").len()], stop_call(default_label().trim_end_matches(".service")));
+    assert_eq!(c.svc.calls()[load_calls(&c, "x").len() + 1], stop_call(default_label().trim_end_matches(".service")));
 }
 
 #[test]
@@ -294,12 +299,12 @@ fn u11_remove_unloads_the_job_and_deletes_the_file() {
 }
 
 #[test]
-fn u12_remove_of_a_missing_file_exits_0_with_a_clear_line_and_runs_nothing() {
+fn u12_remove_of_a_missing_file_exits_0_with_a_clear_line_and_still_stops_the_job() {
     let Some(c) = ready() else { return };
     let o = run(&c, &["setup", "--remove"]);
     assert_eq!(o.status, Some(0), "{}", o.stderr);
     assert!(o.stdout.contains(OUT_NOTHING), "{}", o.stdout);
-    assert!(c.svc.calls().is_empty());
+    assert_eq!(c.svc.calls(), [stop_call(default_label().trim_end_matches(".service"))]);
 }
 
 #[test]
@@ -407,4 +412,140 @@ fn u20_a_setup_and_remove_cycle_leaves_the_real_service_directories_unchanged() 
     assert_eq!(run(&c, &["setup"]).status, Some(0));
     assert_eq!(run(&c, &["setup", "--remove"]).status, Some(0));
     assert_eq!(snapshot(), before);
+}
+
+/// The first argument that is not `--user`, for each call.
+fn verbs(c: &Ctx) -> Vec<String> {
+    c.svc.calls().iter().filter_map(|a| a.iter().find(|x| *x != "--user").cloned()).collect()
+}
+
+/// The directories in the PATH value of a service file.
+fn service_dirs(body: &str) -> Vec<String> {
+    let line = body.lines().find(|l| l.contains("/usr/bin") && l.contains(':')).unwrap().trim();
+    let value = if MAC {
+        line.trim_start_matches("<string>").trim_end_matches("</string>")
+    } else {
+        line.split_once("PATH=").unwrap().1.trim_end_matches('"')
+    };
+    value.split(':').map(str::to_owned).collect()
+}
+
+fn exe_dir(c: &Ctx) -> String {
+    fs::canonicalize(&c.bin).unwrap().parent().unwrap().to_string_lossy().into_owned()
+}
+
+fn retry_lines(o: &lobstah_e2e::Output) -> usize {
+    o.stdout.lines().filter(|l| l.starts_with("retry ")).count()
+}
+
+#[test]
+fn u21_an_install_with_no_file_still_stops_the_job_by_label_first() {
+    let Some(c) = ready() else { return };
+    let (verb, code) = gone();
+    c.svc.exit_with(verb, code).unwrap();
+    let o = run(&c, &["setup", "--label", "u21.x"]);
+    assert_eq!(o.status, Some(0), "{}", o.stderr);
+    let calls = c.svc.calls();
+    assert_eq!(calls[0], stop_call("u21.x"), "{calls:?}");
+    assert_eq!(calls[1..], load_calls(&c, "u21.x")[..]);
+    assert!(o.stdout.contains("not loaded, ignored"), "{}", o.stdout);
+    assert!(file_for(&c, "u21.x").exists());
+}
+
+#[test]
+fn u22_a_remove_with_no_file_still_stops_the_job_and_a_real_stop_error_fails() {
+    let Some(c) = ready() else { return };
+    let (verb, code) = gone();
+    c.svc.exit_with(verb, code).unwrap();
+    let o = run(&c, &["setup", "--remove", "--label", "u22.x"]);
+    assert_eq!(o.status, Some(0), "{}", o.stderr);
+    assert!(o.stdout.contains(OUT_NOTHING) && o.stdout.contains("not loaded, ignored"), "{}", o.stdout);
+    assert_eq!(c.svc.calls(), [stop_call("u22.x")]);
+    c.svc.exit_with(verb, 1).unwrap();
+    assert_ne!(run(&c, &["setup", "--remove", "--label", "u22.x"]).status, Some(0));
+}
+
+#[test]
+fn u23_the_job_is_stopped_before_the_write_and_enabled_before_it_is_bootstrapped() {
+    let Some(c) = ready() else { return };
+    let o = run(&c, &["setup"]);
+    assert_eq!(o.status, Some(0), "{}", o.stderr);
+    let want: &[&str] = if MAC { &["bootout", "enable", "bootstrap"] } else { &["stop", "daemon-reload", "enable"] };
+    assert_eq!(verbs(&c), want);
+    let label = default_label();
+    let enable = if MAC {
+        argv(&["enable", &format!("gui/{}/{label}", uid())])
+    } else {
+        argv(&["--user", "enable", "--now", label])
+    };
+    assert_eq!(c.svc.calls()[1 + usize::from(!MAC)], enable);
+}
+
+#[test]
+fn u24_a_busy_load_is_tried_again_five_times_then_fails_with_the_hint_and_keeps_the_file() {
+    let Some(c) = ready() else { return };
+    let verb = if MAC { "bootstrap" } else { "enable" };
+    c.svc.exit_with(verb, 5).unwrap();
+    let o = run(&c, &["setup"]);
+    assert_ne!(o.status, Some(0));
+    let tries = verbs(&c).iter().filter(|v| *v == verb).count();
+    // macOS tries the first run plus five retries. Linux never retries.
+    assert_eq!((tries, retry_lines(&o)), if MAC { (6, 5) } else { (1, 0) }, "{}", o.stdout);
+    let file = c.svc.dir.join(default_name());
+    assert!(file.exists());
+    assert!(o.stderr.contains(&file.to_string_lossy().into_owned()), "{}", o.stderr);
+    assert!(o.stderr.contains("lobstah setup") && o.stderr.contains("again"), "{}", o.stderr);
+}
+
+#[test]
+fn u25_a_busy_load_that_clears_on_a_later_try_succeeds() {
+    let Some(c) = ready() else { return };
+    let verb = if MAC { "bootstrap" } else { "enable" };
+    c.svc.fail_first(verb, 5, 2).unwrap();
+    let o = run(&c, &["setup"]);
+    let tries = verbs(&c).iter().filter(|v| *v == verb).count();
+    if MAC {
+        assert_eq!(o.status, Some(0), "{}", o.stderr);
+        assert_eq!((tries, retry_lines(&o)), (3, 2), "{}", o.stdout);
+        assert!(o.stdout.contains("retry 1 of 5: "), "{}", o.stdout);
+    } else {
+        assert_ne!(o.status, Some(0));
+        assert_eq!((tries, retry_lines(&o)), (1, 0));
+    }
+}
+
+#[test]
+fn u26_the_service_path_follows_the_setup_path_in_order_without_repeats() {
+    let Some(c) = ready() else { return };
+    let root = c.sb.root().to_path_buf();
+    let (d1, d2) = (root.join("d1"), root.join("d2"));
+    fs::create_dir(&d1).unwrap();
+    fs::create_dir(&d2).unwrap();
+    let p = c.sb.path_dir();
+    let joined = [&d1, &p, &d2, &d1].map(|d| d.to_string_lossy().into_owned()).join(":");
+    let opts = SetupOpts { path: Some(PathBuf::from(joined)), ..SetupOpts::default() };
+    let o = c.sb.setup(&c.svc, &["setup"], &opts).unwrap();
+    assert_eq!(o.status, Some(0), "{}", o.stderr);
+    let dirs = service_dirs(&text(&c.svc.dir.join(default_name())));
+    let head: Vec<String> =
+        [exe_dir(&c)].into_iter().chain([&p, &d1, &d2].map(|d| d.to_string_lossy().into_owned())).collect();
+    assert_eq!(dirs[..4], head[..], "{dirs:?}");
+    assert!(
+        dirs[4..].iter().all(|d| d.starts_with("/usr")
+            || d.starts_with("/bin")
+            || d.starts_with("/sbin")
+            || d.starts_with("/opt/homebrew")),
+        "{dirs:?}"
+    );
+    let unique: BTreeSet<&String> = dirs.iter().collect();
+    assert_eq!(unique.len(), dirs.len(), "{dirs:?}");
+}
+
+#[test]
+fn u27_the_directory_of_the_binary_comes_before_every_other_path_entry() {
+    let Some(c) = ready() else { return };
+    assert_eq!(run(&c, &["setup"]).status, Some(0));
+    let dirs = service_dirs(&text(&c.svc.dir.join(default_name())));
+    assert_eq!(dirs[0], exe_dir(&c), "{dirs:?}");
+    assert_eq!(dirs[1], c.sb.path_dir().to_string_lossy(), "{dirs:?}");
 }

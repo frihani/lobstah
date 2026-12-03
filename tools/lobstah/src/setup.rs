@@ -5,12 +5,14 @@
 use std::ffi::OsString;
 use std::fmt;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use crate::paths::{Dirs, PathError};
 
 const DEFAULT_LABEL: &str = "com.lobstah.daemon";
 const DEFAULT_UNIT: &str = "lobstah.service";
 const MAX_LABEL: usize = 100;
+const DEFAULT_RETRY_MS: u64 = 1000;
 
 /// The service manager of this OS.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,6 +46,7 @@ pub enum SetupError {
     NotAbsolute { name: &'static str },
     NotText(PathBuf),
     ColonInPath(PathBuf),
+    BadRetryMs(String),
     Paths(PathError),
 }
 
@@ -61,6 +64,7 @@ impl fmt::Display for SetupError {
             Self::NotAbsolute { name } => write!(f, "{name} must be an absolute path"),
             Self::NotText(p) => write!(f, "path is not valid text: {}", p.display()),
             Self::ColonInPath(p) => write!(f, "a PATH directory holds a colon: {}", p.display()),
+            Self::BadRetryMs(v) => write!(f, "LOBSTAH_SETUP_RETRY_MS must be a whole number of milliseconds: {v:?}"),
             Self::Paths(e) => e.fmt(f),
         }
     }
@@ -87,6 +91,8 @@ pub struct Inputs {
     pub path_var: OsString,
     pub state: PathBuf,
     pub passthrough: Vec<(&'static str, String)>,
+    /// The wait between two load tries.
+    pub retry_wait: Duration,
 }
 
 impl Inputs {
@@ -120,6 +126,14 @@ impl Inputs {
         if let Some(socket) = set("LOBSTAH_TMUX_SOCKET") {
             passthrough.push(("LOBSTAH_TMUX_SOCKET", text(PathBuf::from(socket))?));
         }
+        let retry_wait = match set("LOBSTAH_SETUP_RETRY_MS") {
+            None => Duration::from_millis(DEFAULT_RETRY_MS),
+            Some(v) => v
+                .to_str()
+                .and_then(|t| t.parse::<u64>().ok())
+                .map(Duration::from_millis)
+                .ok_or_else(|| SetupError::BadRetryMs(v.to_string_lossy().into_owned()))?,
+        };
         let manager_name = match platform {
             Platform::Macos => "LOBSTAH_LAUNCHCTL",
             Platform::Linux => "LOBSTAH_SYSTEMCTL",
@@ -135,6 +149,7 @@ impl Inputs {
             path_var: lookup("PATH").unwrap_or_default(),
             state: dirs.state,
             passthrough,
+            retry_wait,
         })
     }
 }
@@ -145,6 +160,8 @@ pub struct Cmd {
     pub program: String,
     pub args: Vec<String>,
     pub gone: &'static [i32],
+    /// Exit codes that mean the old job is still being released, so the command may be tried again.
+    pub busy: &'static [i32],
 }
 
 impl fmt::Display for Cmd {
@@ -206,14 +223,14 @@ impl Target {
     }
 
     fn cmd(&self, args: &[&str], gone: &'static [i32]) -> Cmd {
-        Cmd { program: self.program.clone(), args: args.iter().map(|a| (*a).to_owned()).collect(), gone }
+        Cmd { program: self.program.clone(), args: args.iter().map(|a| (*a).to_owned()).collect(), gone, busy: &[] }
     }
 
     fn domain(&self) -> String {
         format!("gui/{}", self.uid)
     }
 
-    /// Stops the old job. Run it only when the old file exists.
+    /// Stops the old job. Run it whether or not the old file exists, because launchd keys jobs by label.
     pub fn stop(&self) -> Cmd {
         match self.platform {
             Platform::Macos => self.cmd(&["bootout", &format!("{}/{}", self.domain(), self.label)], &[3, 113]),
@@ -224,7 +241,10 @@ impl Target {
     /// Loads the new file.
     pub fn load(&self) -> Vec<Cmd> {
         match self.platform {
-            Platform::Macos => vec![self.cmd(&["bootstrap", &self.domain(), &self.file.to_string_lossy()], &[])],
+            Platform::Macos => vec![
+                self.cmd(&["enable", &format!("{}/{}", self.domain(), self.label)], &[]),
+                Cmd { busy: &[5], ..self.cmd(&["bootstrap", &self.domain(), &self.file.to_string_lossy()], &[]) },
+            ],
             Platform::Linux => vec![
                 self.cmd(&["--user", "daemon-reload"], &[]),
                 self.cmd(&["--user", "enable", "--now", &self.label], &[]),
@@ -332,8 +352,11 @@ mod tests {
         let t = Target::resolve(&i, Some("com.x")).unwrap();
         assert_eq!(t.stop().args, ["bootout", "gui/501/com.x"]);
         assert_eq!(t.stop().gone, [3, 113]);
-        assert_eq!(t.load().len(), 1);
-        assert_eq!(t.load()[0].args, ["bootstrap", "gui/501", "/svc/com.x.plist"]);
+        assert_eq!(t.load().len(), 2);
+        assert_eq!(t.load()[0].args, ["enable", "gui/501/com.x"]);
+        assert_eq!(t.load()[1].args, ["bootstrap", "gui/501", "/svc/com.x.plist"]);
+        assert_eq!(t.load()[1].busy, [5]);
+        assert!(t.load()[0].busy.is_empty() && t.stop().busy.is_empty());
         assert_eq!(t.unload(), t.stop());
         assert!(t.after_remove().is_empty());
     }
@@ -367,6 +390,20 @@ mod tests {
         let want = [("LOBSTAH_STATE_DIR", "/h/st"), ("LOBSTAH_CONFIG_DIR", "/cfg"), ("LOBSTAH_TMUX_SOCKET", "sk")];
         let got: Vec<(&str, &str)> = all.passthrough.iter().map(|(k, v)| (*k, v.as_str())).collect();
         assert_eq!(got, want);
+    }
+
+    #[test]
+    fn the_retry_wait_defaults_to_one_second_and_reads_the_override() {
+        let none = inputs(Platform::Macos, &[("HOME", "/h")]).unwrap();
+        assert_eq!(none.retry_wait, Duration::from_millis(1000));
+        let zero = inputs(Platform::Macos, &[("HOME", "/h"), ("LOBSTAH_SETUP_RETRY_MS", "0")]).unwrap();
+        assert_eq!(zero.retry_wait, Duration::ZERO);
+        let empty = inputs(Platform::Macos, &[("HOME", "/h"), ("LOBSTAH_SETUP_RETRY_MS", "")]).unwrap();
+        assert_eq!(empty.retry_wait, Duration::from_millis(1000));
+        for bad in ["-1", "1.5", "fast"] {
+            let e = inputs(Platform::Macos, &[("HOME", "/h"), ("LOBSTAH_SETUP_RETRY_MS", bad)]).unwrap_err();
+            assert_eq!(e, SetupError::BadRetryMs(bad.to_owned()));
+        }
     }
 
     #[test]

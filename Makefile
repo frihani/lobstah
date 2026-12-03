@@ -62,7 +62,7 @@ acceptance-stage6:
 	@test -n "$(LOBSTAH_ACC_GO_BIN)" || { echo "acceptance-stage6: set LOBSTAH_ACC_GO_BIN to the original binary"; exit 1; }
 	cargo test --locked -p lobstah-e2e --test guards --test acceptance --test tasks --test settings --test resume --test recover -- --test-threads=1
 
-# Stage 7 needs no original binary. The cases skip when LOBSTAH_ACC_ORIGINAL=1.
+# Stage 7 runs the stage 6 suites too, so it needs the original binary. The setup cases skip when LOBSTAH_ACC_ORIGINAL=1.
 acceptance-stage7:
 	@test -n "$(LOBSTAH_BIN)" || { echo "acceptance-stage7: set LOBSTAH_BIN to the binary under test"; exit 1; }
 	@test -n "$(LOBSTAH_ACC_GO_BIN)" || { echo "acceptance-stage7: set LOBSTAH_ACC_GO_BIN to the original binary"; exit 1; }

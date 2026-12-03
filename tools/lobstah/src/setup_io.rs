@@ -8,6 +8,7 @@ use std::io::{self, Write};
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::time::Duration;
 
 use crate::output;
 use crate::setup::Cmd;
@@ -54,14 +55,49 @@ impl std::fmt::Display for CmdFailed {
 
 impl Error for CmdFailed {}
 
-pub fn run_cmd(out: &mut impl Write, runner: &impl Runner, cmd: &Cmd) -> Result<(), Box<dyn Error>> {
-    let o = runner.run(cmd).map_err(|e| format!("cannot run `{}`: {e}", cmd.program))?;
+/// How many times a busy command is tried again after the first run.
+pub const RETRIES: u32 = 5;
+
+fn start(runner: &impl Runner, cmd: &Cmd) -> Result<Outcome, Box<dyn Error>> {
+    Ok(runner.run(cmd).map_err(|e| format!("cannot run `{}`: {e}", cmd.program))?)
+}
+
+fn report(out: &mut impl Write, cmd: &Cmd, o: Outcome) -> Result<(), Box<dyn Error>> {
     match o.code {
         Some(0) => output::line(out, &format!("ran: {cmd}"))?,
         Some(c) if cmd.gone.contains(&c) => output::line(out, &format!("not loaded, ignored: {cmd}"))?,
         code => return Err(CmdFailed { cmd: cmd.to_string(), code, stderr: o.stderr }.into()),
     }
     Ok(())
+}
+
+pub fn run_cmd(out: &mut impl Write, runner: &impl Runner, cmd: &Cmd) -> Result<(), Box<dyn Error>> {
+    let o = start(runner, cmd)?;
+    report(out, cmd, o)
+}
+
+fn attempt(
+    out: &mut impl Write,
+    runner: &impl Runner,
+    cmd: &Cmd,
+    wait: Duration,
+    n: u32,
+) -> Result<(), Box<dyn Error>> {
+    let o = start(runner, cmd)?;
+    match o.code.filter(|c| cmd.busy.contains(c)) {
+        Some(code) if n <= RETRIES => {
+            let why = "the old job is still being released";
+            output::line(out, &format!("retry {n} of {RETRIES}: {cmd} (exit {code}, {why})"))?;
+            std::thread::sleep(wait);
+            attempt(out, runner, cmd, wait, n + 1)
+        }
+        _ => report(out, cmd, o),
+    }
+}
+
+/// Like `run_cmd`, but runs the command again after a `busy` exit code, up to `RETRIES` times.
+pub fn run_load(out: &mut impl Write, runner: &impl Runner, cmd: &Cmd, wait: Duration) -> Result<(), Box<dyn Error>> {
+    attempt(out, runner, cmd, wait, 1)
 }
 
 pub fn read_existing(path: &Path) -> io::Result<Option<String>> {

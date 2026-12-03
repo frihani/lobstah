@@ -32,16 +32,25 @@ pub fn find_tools(path_var: &OsStr) -> Result<Tools, SetupError> {
     Ok(Tools { tmux_dir, claude_dir })
 }
 
-/// The service `PATH`: the tool directories first, then the system directories, without repeats.
+/// The service `PATH`, without repeats and in this order: the directory of the `lobstah` binary,
+/// the `tmux` and `claude` directories, every absolute entry of the setup-time `PATH`, then the system directories.
+///
+/// The daemon passes this to tmux and to Claude sessions, so tools found at setup time stay reachable.
 ///
 /// # Errors
 ///
 /// Fails when a directory is not text or holds a colon.
-pub fn service_path(platform: Platform, tools: &Tools) -> Result<String, SetupError> {
-    let found = [tools.tmux_dir.clone(), tools.claude_dir.clone()];
+pub fn service_path(
+    platform: Platform,
+    exe_dir: Option<&Path>,
+    tools: &Tools,
+    path_var: &OsStr,
+) -> Result<String, SetupError> {
+    let first = exe_dir.map(Path::to_path_buf).into_iter().chain([tools.tmux_dir.clone(), tools.claude_dir.clone()]);
+    let setup = std::env::split_paths(path_var).filter(|d| d.is_absolute());
     let system = platform.system_dirs().iter().map(PathBuf::from);
     let mut parts: Vec<String> = Vec::new(); // no-mut: collects with a repeat check
-    for dir in found.into_iter().chain(system) {
+    for dir in first.chain(setup).chain(system) {
         let text = dir.to_str().ok_or_else(|| SetupError::NotText(dir.clone()))?;
         if text.contains(':') {
             return Err(SetupError::ColonInPath(dir));
@@ -65,7 +74,7 @@ pub fn render(inputs: &Inputs, target: &Target, tools: &Tools) -> Result<String,
     let text = |p: &Path| p.to_str().map(str::to_owned).ok_or_else(|| SetupError::NotText(p.to_path_buf()));
     let exe = text(&inputs.exe)?;
     let log_dir = text(&log_dir(&inputs.state))?;
-    let path = service_path(target.platform, tools)?;
+    let path = service_path(target.platform, inputs.exe.parent(), tools, &inputs.path_var)?;
     let env: Vec<(&str, &str)> = inputs.passthrough.iter().map(|(k, v)| (*k, v.as_str())).collect();
     let spec = ServiceSpec { label: &target.label, exe: &exe, path: &path, log_dir: &log_dir, env: &env };
     Ok(match target.platform {
@@ -105,15 +114,46 @@ mod tests {
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).unwrap();
     }
 
+    fn svc_path(platform: Platform, exe_dir: &str, tools: &Tools, path_var: &str) -> Result<String, SetupError> {
+        service_path(platform, Some(Path::new(exe_dir)), tools, OsStr::new(path_var))
+    }
+
     #[test]
-    fn the_service_path_lists_tools_first_then_system_directories() {
-        let p = service_path(Platform::Linux, &tools()).unwrap();
-        assert_eq!(p, "/opt/tmuxbin:/home/u/.local/bin:/usr/local/bin:/usr/bin:/bin:/usr/local/sbin:/usr/sbin:/sbin");
+    fn the_service_path_lists_the_binary_then_tools_then_setup_path_then_system_directories() {
+        let p = svc_path(Platform::Linux, "/opt/bin", &tools(), "/home/u/.cargo/bin:/usr/bin:/x").unwrap();
+        let want = "/opt/bin:/opt/tmuxbin:/home/u/.local/bin:/home/u/.cargo/bin:/usr/bin:/x:\
+                    /usr/local/bin:/bin:/usr/local/sbin:/usr/sbin:/sbin";
+        assert_eq!(p, want);
         let same = Tools { tmux_dir: PathBuf::from("/usr/bin"), claude_dir: PathBuf::from("/usr/bin") };
-        assert!(service_path(Platform::Macos, &same).unwrap().starts_with("/usr/bin:/opt/homebrew/bin:"));
-        assert!(service_path(Platform::Macos, &tools()).unwrap().contains(":/opt/homebrew/bin:"));
+        let p = svc_path(Platform::Macos, "/usr/bin", &same, "").unwrap();
+        assert!(p.starts_with("/usr/bin:/opt/homebrew/bin:"), "{p}");
+        assert!(svc_path(Platform::Macos, "/opt/bin", &tools(), "").unwrap().contains(":/opt/homebrew/bin:"));
         let colon = Tools { tmux_dir: PathBuf::from("/a:b"), ..tools() };
-        assert!(matches!(service_path(Platform::Linux, &colon), Err(SetupError::ColonInPath(_))));
+        assert!(matches!(svc_path(Platform::Linux, "/opt/bin", &colon, ""), Err(SetupError::ColonInPath(_))));
+    }
+
+    #[test]
+    fn the_service_path_drops_repeats_keeps_the_first_place_and_skips_relative_and_empty_entries() {
+        let p = svc_path(Platform::Linux, "/opt/bin", &tools(), "rel:/b::/opt/bin:./c:/b:/opt/tmuxbin:/d").unwrap();
+        let dirs: Vec<&str> = p.split(':').collect();
+        assert_eq!(dirs[..5], ["/opt/bin", "/opt/tmuxbin", "/home/u/.local/bin", "/b", "/d"]);
+        assert!(dirs.iter().all(|d| d.starts_with('/')), "{p}");
+        let unique: std::collections::BTreeSet<&&str> = dirs.iter().collect();
+        assert_eq!(unique.len(), dirs.len(), "{p}");
+    }
+
+    #[test]
+    fn the_binary_directory_comes_first_and_render_uses_the_inputs() {
+        let pairs = [("HOME", "/h"), ("PATH", "/older/bin:/home/u/.cargo/bin")];
+        let i = inputs(Platform::Linux, &pairs);
+        let text = render(&i, &Target::resolve(&i, None).unwrap(), &tools()).unwrap();
+        let line = text.lines().find(|l| l.starts_with("Environment=\"PATH=")).unwrap();
+        assert!(line.starts_with("Environment=\"PATH=/opt/bin:/opt/tmuxbin:/home/u/.local/bin:/older/bin:"), "{line}");
+        assert!(line.contains(":/home/u/.cargo/bin:/usr/local/bin:"), "{line}");
+        assert_eq!(
+            service_path(Platform::Linux, None, &tools(), OsStr::new("")).unwrap().split(':').next(),
+            Some("/opt/tmuxbin")
+        );
     }
 
     #[test]
