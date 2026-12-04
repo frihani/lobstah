@@ -110,7 +110,7 @@ pub(super) fn unknown_runtime() -> RuntimeId {
 }
 
 pub(super) fn event(name: &str, session: Option<&ClaudeSessionId>) -> HookEvent {
-    HookEvent { name: name.to_owned(), session_id: session.cloned() }
+    HookEvent { name: name.to_owned(), session_id: session.cloned(), prompt: None }
 }
 
 pub(super) fn session_of(mem: &Mem, index: usize) -> ClaudeSessionId {
@@ -252,4 +252,77 @@ fn a_hook_event_and_done_on_one_task_end_in_one_consistent_order() {
     let hook_first = (Lifecycle::Open, Runtime::Live, Turn::Working);
     let done_first = (Lifecycle::Done, Runtime::None, Turn::Waiting);
     assert!(got == hook_first || got == done_first, "{got:?}");
+}
+
+fn prompt_event(app: &Tasks, mem: &Mem, index: usize, prompt: Option<&str>) -> Result<(), AppError> {
+    let r = row(mem, index);
+    let event = HookEvent {
+        name: "UserPromptSubmit".to_owned(),
+        session_id: Some(r.claude_session_id.clone()),
+        prompt: prompt.map(str::to_owned),
+    };
+    app.hook_event(Some(&r.id), r.runtime_id.as_ref(), &event)
+}
+
+#[test]
+fn the_first_prompt_sets_title_and_slug_once() {
+    let (mem, tmux) = (Mem::default(), FakeTmux::default());
+    let app = two(&mem, &tmux);
+    let session = row(&mem, 0).tmux_session;
+    prompt_event(&app, &mem, 0, Some("Fix the login bug. Then more.")).unwrap();
+    let first = row(&mem, 0);
+    assert_eq!((first.title.as_str(), first.slug.as_str()), ("Fix the login bug.", "fix-the-login-bug"));
+    assert_eq!(first.tmux_session, session);
+    prompt_event(&app, &mem, 0, Some("Something else entirely here.")).unwrap();
+    assert_eq!(row(&mem, 0).title, "Fix the login bug.");
+}
+
+#[test]
+fn a_rename_before_the_first_prompt_wins_and_a_missing_prompt_changes_nothing() {
+    let (mem, tmux) = (Mem::default(), FakeTmux::default());
+    let app = two(&mem, &tmux);
+    let before = row(&mem, 1);
+    prompt_event(&app, &mem, 1, None).unwrap();
+    assert_eq!((row(&mem, 1).title, row(&mem, 1).slug), (before.title, before.slug));
+    app.rename_task(row(&mem, 0).id.as_str(), "Mine").unwrap();
+    prompt_event(&app, &mem, 0, Some("Fix the login bug. Then more.")).unwrap();
+    assert_eq!(row(&mem, 0).title, "Mine");
+}
+
+#[test]
+fn a_taken_slug_gets_the_short_id() {
+    let (mem, tmux) = (Mem::default(), FakeTmux::default());
+    let app = two(&mem, &tmux);
+    prompt_event(&app, &mem, 0, Some("Same words for both tasks")).unwrap();
+    prompt_event(&app, &mem, 1, Some("Same words for both tasks")).unwrap();
+    let (a, b) = (row(&mem, 0), row(&mem, 1));
+    assert_eq!(a.slug, "same-words-for-both-tasks");
+    assert_eq!(b.slug, format!("same-words-for-both-tasks-{}", b.short_id));
+}
+
+#[test]
+fn a_prompt_with_no_title_keeps_the_task_provisional_for_the_next_prompt() {
+    let (mem, tmux) = (Mem::default(), FakeTmux::default());
+    let app = two(&mem, &tmux);
+    let before = row(&mem, 0).title;
+    for blank in ["", "  \n\t ", "```\n**"] {
+        prompt_event(&app, &mem, 0, Some(blank)).unwrap();
+        assert_eq!(row(&mem, 0).title, before);
+    }
+    prompt_event(&app, &mem, 0, Some("Fix the login bug. Then more.")).unwrap();
+    assert_eq!(row(&mem, 0).title, "Fix the login bug.");
+}
+
+#[test]
+fn a_prompt_from_another_session_does_not_name_the_task() {
+    let (mem, tmux) = (Mem::default(), FakeTmux::default());
+    let app = two(&mem, &tmux);
+    let r = row(&mem, 0);
+    let event = HookEvent {
+        name: "UserPromptSubmit".to_owned(),
+        session_id: Some(row(&mem, 1).claude_session_id),
+        prompt: Some("Fix the login bug. Then more.".to_owned()),
+    };
+    app.hook_event(Some(&r.id), None, &event).unwrap();
+    assert_eq!(row(&mem, 0).title, r.title);
 }

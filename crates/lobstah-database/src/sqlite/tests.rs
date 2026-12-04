@@ -1,4 +1,7 @@
+use super::rows::{decode_args, encode_args};
 use super::*;
+use lobstah_core::ids::{ClaudeSessionId, SessionName};
+use lobstah_core::state::Recovery;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -380,4 +383,40 @@ fn launch_arguments_round_trip_including_an_empty_argument() {
     let t = TaskRecord { launch_args: vec!["--effort".to_owned(), "low".to_owned()], ..task(1, "one") };
     store.insert(&t).unwrap();
     assert_eq!(store.list().unwrap()[0].launch_args, t.launch_args);
+}
+
+#[test]
+fn migration_six_marks_existing_rows_promoted_and_promote_runs_once() {
+    let dir = scratch();
+    let path = dir.db();
+    let conn = Connection::open(&path).unwrap();
+    let old = MIGRATIONS[..5].join("\n");
+    conn.execute_batch(&format!("{old}\nPRAGMA application_id = {APPLICATION_ID}; PRAGMA user_version = 5;")).unwrap();
+    conn.execute_batch(
+        "INSERT INTO tasks (id, short_id, title, slug, origin, cwd, lifecycle, runtime, turn, claude_session_id, \
+         tmux_session, created_at, updated_at) VALUES ('00000000-0000-4000-8000-000000000001','000001','kept','sl1','o','/w','OPEN','LIVE','NEW','00000000-0000-4000-8000-000000000011','lb-1','a','a')",
+    )
+    .unwrap();
+    drop(conn);
+    let store = SqliteStore::open(&path).unwrap();
+    assert_eq!(store.promote(&tid(1), "x", "y", "b"), Ok(false));
+    assert_eq!(store.list().unwrap()[0].title, "kept");
+    store.insert(&task(2, "dir")).unwrap();
+    store.mark_provisional(&tid(2)).unwrap();
+    assert_eq!(store.promote(&tid(2), "from prompt", "from-prompt", "b"), Ok(true));
+    assert_eq!(store.promote(&tid(2), "again", "again", "c"), Ok(false));
+    let all = store.list().unwrap();
+    let got = all.iter().find(|t| t.id == tid(2)).unwrap();
+    assert_eq!((got.title.as_str(), got.slug.as_str()), ("from prompt", "from-prompt"));
+}
+
+#[test]
+fn a_rename_ends_the_provisional_state() {
+    let dir = scratch();
+    let store = SqliteStore::open(&dir.db()).unwrap();
+    store.insert(&task(1, "dir")).unwrap();
+    store.mark_provisional(&tid(1)).unwrap();
+    store.set_title(&tid(1), "mine", "b").unwrap();
+    assert_eq!(store.promote(&tid(1), "x", "y", "c"), Ok(false));
+    assert_eq!(store.mark_provisional(&tid(9)), Err(AppError::NotFound));
 }

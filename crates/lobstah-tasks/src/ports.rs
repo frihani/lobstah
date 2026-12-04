@@ -99,6 +99,13 @@ pub trait TaskStore: Send + Sync {
     /// Fails with [`AppError::Storage`].
     fn insert(&self, task: &TaskRecord) -> Result<(), AppError>;
 
+    /// Adds a task whose title and slug come from the directory, in one write. See [`TaskStore::promote`].
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`AppError::Storage`].
+    fn insert_provisional(&self, task: &TaskRecord) -> Result<(), AppError>;
+
     /// Returns every task, oldest first.
     ///
     /// # Errors
@@ -111,7 +118,23 @@ pub trait TaskStore: Send + Sync {
     /// # Errors
     ///
     /// Fails with [`AppError::NotFound`] or [`AppError::Storage`].
+    /// Also ends the provisional state, so a first prompt never replaces a title the user chose.
     fn set_title(&self, id: &TaskId, title: &str, updated_at: &str) -> Result<(), AppError>;
+
+    /// Marks a task whose title and slug still come from the directory. Tasks start promoted.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`AppError::NotFound`] or [`AppError::Storage`].
+    fn mark_provisional(&self, id: &TaskId) -> Result<(), AppError>;
+
+    /// Sets title and slug of a provisional task and ends the provisional state.
+    /// Returns `false` and changes nothing when the task is not provisional.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`AppError::NotFound`] or [`AppError::Storage`].
+    fn promote(&self, id: &TaskId, title: &str, slug: &str, updated_at: &str) -> Result<bool, AppError>;
 
     /// Sets the lifecycle of the task with exactly this id.
     ///
@@ -215,6 +238,8 @@ pub struct HookEvent {
     pub name: String,
     /// The `session_id` field, `None` when it is absent or not a UUID.
     pub session_id: Option<ClaudeSessionId>,
+    /// The prompt text of a `UserPromptSubmit`, already bounded. Never stored or logged.
+    pub prompt: Option<String>,
 }
 
 /// What `delete_task` did.

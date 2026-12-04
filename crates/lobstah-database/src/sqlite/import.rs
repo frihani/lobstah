@@ -4,7 +4,8 @@ use lobstah_tasks::{AppError, TaskRecord};
 use rusqlite::types::Value;
 use rusqlite::{Connection, Transaction, TransactionBehavior};
 
-use super::{SqliteStore, insert_row};
+use super::SqliteStore;
+use super::rows::insert_row;
 
 /// The Go tables that are copied, and the only table names the import accepts.
 pub const HISTORY_TABLES: [&str; 7] =
@@ -110,7 +111,7 @@ impl SqliteStore {
             return Ok(Imported::NotEmpty { tasks: have_tasks, tables: have_tables });
         }
         for t in tasks {
-            insert_row(&tx, t).map_err(|_| AppError::Storage)?;
+            insert_row(&tx, t, false).map_err(|_| AppError::Storage)?;
         }
         for table in tables {
             tx.execute_batch(&create_sql(table)?).map_err(|_| AppError::Storage)?;

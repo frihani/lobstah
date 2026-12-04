@@ -11,12 +11,18 @@ use lobstah_tasks::{AppError, RuntimeInfo, TaskRecord, TaskStore};
 #[derive(Default)]
 pub struct MemoryStore {
     tasks: Mutex<Vec<TaskRecord>>,
+    provisional: Mutex<Vec<TaskId>>,
 }
 
 impl TaskStore for MemoryStore {
     fn insert(&self, task: &TaskRecord) -> Result<(), AppError> {
         self.tasks.lock().map_err(|_| AppError::Storage)?.push(task.clone());
         Ok(())
+    }
+
+    fn insert_provisional(&self, task: &TaskRecord) -> Result<(), AppError> {
+        self.insert(task)?;
+        self.mark_provisional(&task.id)
     }
 
     fn list(&self) -> Result<Vec<TaskRecord>, AppError> {
@@ -28,7 +34,26 @@ impl TaskStore for MemoryStore {
         let task = guard.iter_mut().find(|t| t.id == *id).ok_or(AppError::NotFound)?;
         title.clone_into(&mut task.title);
         updated_at.clone_into(&mut task.updated_at);
+        self.provisional.lock().map_err(|_| AppError::Storage)?.retain(|p| p != id);
         Ok(())
+    }
+
+    fn mark_provisional(&self, id: &TaskId) -> Result<(), AppError> {
+        self.provisional.lock().map_err(|_| AppError::Storage)?.push(id.clone());
+        Ok(())
+    }
+
+    fn promote(&self, id: &TaskId, title: &str, slug: &str, updated_at: &str) -> Result<bool, AppError> {
+        let mut marks = self.provisional.lock().map_err(|_| AppError::Storage)?; // no-mut: edited in place
+        if !marks.contains(id) {
+            return Ok(false);
+        }
+        let mut guard = self.tasks.lock().map_err(|_| AppError::Storage)?; // no-mut: the guard is edited in place
+        let task = guard.iter_mut().find(|t| t.id == *id).ok_or(AppError::NotFound)?;
+        (task.title, task.slug) = (title.to_owned(), slug.to_owned());
+        updated_at.clone_into(&mut task.updated_at);
+        marks.retain(|p| p != id);
+        Ok(true)
     }
 
     fn set_lifecycle(&self, id: &TaskId, lifecycle: Lifecycle, updated_at: &str) -> Result<(), AppError> {

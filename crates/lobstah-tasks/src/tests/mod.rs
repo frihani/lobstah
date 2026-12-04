@@ -17,6 +17,7 @@ use std::sync::{Arc, Mutex};
 #[derive(Clone, Default)]
 struct Mem {
     rows: Arc<Mutex<Vec<TaskRecord>>>,
+    provisional: Arc<Mutex<Vec<TaskId>>>,
     fail_insert: bool,
     /// Sleep before `set_states` writes, to open a window between a read and a write.
     states_delay: std::time::Duration,
@@ -31,6 +32,11 @@ impl TaskStore for Mem {
         Ok(())
     }
 
+    fn insert_provisional(&self, task: &TaskRecord) -> Result<(), AppError> {
+        self.insert(task)?;
+        self.mark_provisional(&task.id)
+    }
+
     fn list(&self) -> Result<Vec<TaskRecord>, AppError> {
         Ok(self.rows.lock().map_err(|_| AppError::Storage)?.clone())
     }
@@ -40,7 +46,26 @@ impl TaskStore for Mem {
         let row = rows.iter_mut().find(|t| t.id == *id).ok_or(AppError::NotFound)?;
         title.clone_into(&mut row.title);
         at.clone_into(&mut row.updated_at);
+        self.provisional.lock().map_err(|_| AppError::Storage)?.retain(|p| p != id);
         Ok(())
+    }
+
+    fn mark_provisional(&self, id: &TaskId) -> Result<(), AppError> {
+        self.provisional.lock().map_err(|_| AppError::Storage)?.push(id.clone());
+        Ok(())
+    }
+
+    fn promote(&self, id: &TaskId, title: &str, slug: &str, at: &str) -> Result<bool, AppError> {
+        let mut marks = self.provisional.lock().map_err(|_| AppError::Storage)?; // no-mut: edited in place
+        if !marks.contains(id) {
+            return Ok(false);
+        }
+        let mut rows = self.rows.lock().map_err(|_| AppError::Storage)?; // no-mut: edited in place
+        let row = rows.iter_mut().find(|t| t.id == *id).ok_or(AppError::NotFound)?;
+        (row.title, row.slug) = (title.to_owned(), slug.to_owned());
+        at.clone_into(&mut row.updated_at);
+        marks.retain(|p| p != id);
+        Ok(true)
     }
 
     fn set_lifecycle(&self, id: &TaskId, lifecycle: Lifecycle, at: &str) -> Result<(), AppError> {

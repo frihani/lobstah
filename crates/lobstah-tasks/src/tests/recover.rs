@@ -184,7 +184,8 @@ fn recovering_ends_when_claude_reports_session_start() {
     interrupted(&mem);
     let (app, _) = with_sessions(&mem, &[]);
     app.recover_task("000001", RecoverAction::Recover).unwrap();
-    let event = HookEvent { name: "SessionStart".to_owned(), session_id: Some(row(&mem, 0).claude_session_id) };
+    let event =
+        HookEvent { name: "SessionStart".to_owned(), session_id: Some(row(&mem, 0).claude_session_id), prompt: None };
     app.hook_event(Some(&row(&mem, 0).id), None, &event).unwrap();
     let after = row(&mem, 0);
     assert_eq!((after.runtime, after.recovery), (Runtime::Live, Recovery::None));

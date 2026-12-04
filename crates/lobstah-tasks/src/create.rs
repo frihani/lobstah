@@ -9,7 +9,7 @@ use lobstah_core::state::{Recovery, Runtime, Turn};
 use lobstah_core::task::Lifecycle;
 
 impl Tasks {
-    /// Creates a task and starts its terminal session. The title is the last part of the directory.
+    /// Creates a task and starts its terminal session. The title is the last part of the directory until the first prompt gives a better one.
     ///
     /// # Errors
     ///
@@ -77,7 +77,8 @@ impl Tasks {
             claude_started: false,
             launch_args: input.launch_args.clone(),
         };
-        if let Err(e) = self.store.insert(&record) {
+        if let Err(e) = self.store.insert_provisional(&record) {
+            let _ = self.store.delete(&id);
             let _ = self.tmux.kill_session(&tmux_session);
             return Err(e);
         }

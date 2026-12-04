@@ -70,7 +70,7 @@ They skip when `LOBSTAH_BIN` is unset or `LOBSTAH_ACC_ORIGINAL=1`. None runs aga
 
 ```sh
 LOBSTAH_BIN=<path to binary> make acceptance          # stages 1 to 10
-LOBSTAH_BIN=<path to binary> LOBSTAH_ACC_GO_BIN=<path to original> make acceptance-stage10   # guard tests, stages 1 to 10
+LOBSTAH_BIN=<path to binary> LOBSTAH_ACC_GO_BIN=<path to original> make acceptance-stage11   # guard tests, stages 1 to 11
 LOBSTAH_BIN=<path to binary> LOBSTAH_ACC_GO_BIN=<path to original> make acceptance-stage9   # guard tests, stages 1 to 9
 LOBSTAH_BIN=<path to binary> LOBSTAH_ACC_GO_BIN=<path to original> make acceptance-stage8   # guard tests, stages 1 to 8
 LOBSTAH_BIN=<path to binary> LOBSTAH_ACC_GO_BIN=<path to original> make acceptance-stage7   # guard tests, stages 1 to 7
@@ -91,7 +91,7 @@ Set `LOBSTAH_ACC_ORIGINAL=1` when the binary under test is the Go original.
 Case s07 then expects the original behavior: a failing exit marks the task DONE.
 Without it, s07 expects the rewrite behavior: the task stays OPEN. The test process reads it. The binary does not.
 
-Set `LOBSTAH_ACC_GO_BIN` to the absolute path of the Go original. Only stage 6 (`tests/import.rs`) reads it, to build source databases. The `acceptance-stage6` to `acceptance-stage10` targets need it because they also run the import suite.
+Set `LOBSTAH_ACC_GO_BIN` to the absolute path of the Go original. Only stage 6 (`tests/import.rs`) reads it, to build source databases. The `acceptance-stage6` to `acceptance-stage11` targets need it because they also run the import suite.
 The harness checks that the path is absolute and names a file. Stage 6 cases skip when it is unset.
 They also skip when `LOBSTAH_ACC_ORIGINAL=1`, because the original has no import command.
 The original starts through the same spawn function as the binary under test. A parameter picks the binary.
@@ -191,3 +191,4 @@ The guard tests in `tests/guards.rs` check these rules and need no binary.
 - `tests/setup.rs`: stage 7 cases (u01 to u35).
 - `tests/create.rs`: stage 8 cases (c01 to c16).
 - `tests/doctor.rs`: stage 10 cases (d01 to d22).
+- `tests/title.rs`: stage 11 cases (n01 to n14). Title and slug come from the first `UserPromptSubmit`. They skip when `LOBSTAH_ACC_ORIGINAL=1`.

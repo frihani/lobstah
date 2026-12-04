@@ -1,9 +1,11 @@
 //! Runtime reports and Claude hook events.
 
 use crate::errors::AppError;
-use crate::ports::{HookEvent, RuntimeInfo};
+use crate::ports::{HookEvent, RuntimeInfo, TaskRecord};
 use crate::tasks::Tasks;
+use lobstah_core::derive;
 use lobstah_core::ids::{RuntimeId, TaskId};
+use lobstah_core::naming;
 use lobstah_core::recover::recovery_after_hook;
 use lobstah_core::state::{ExitEffect, ExitStatus, HookKind, Runtime, States, apply_hook, on_exit};
 use lobstah_core::task::Lifecycle;
@@ -87,6 +89,11 @@ impl Tasks {
         .next()
         .ok_or(AppError::NotFound)?;
         let matches = session.is_some_and(|s| task.claude_session_id == *s);
+        // Only the task's own session names it, as only its own session moves the turn.
+        let prompt = event.prompt.as_deref().filter(|_| matches && event.name == "UserPromptSubmit");
+        if let Some(prompt) = prompt {
+            self.promote_from_prompt(task, &all, prompt, &self.clock.now())?;
+        }
         let now_states = States { runtime: task.runtime, turn: task.turn };
         match apply_hook(HookKind::from_name(&event.name), now_states, matches) {
             Some(next) => {
@@ -107,5 +114,20 @@ impl Tasks {
             }
             None => Ok(()),
         }
+    }
+
+    /// Gives a provisional task the title and slug its first prompt derives. The prompt is not kept.
+    fn promote_from_prompt(
+        &self,
+        task: &TaskRecord,
+        all: &[TaskRecord],
+        prompt: &str,
+        now: &str,
+    ) -> Result<(), AppError> {
+        let short = task.short_id.as_str();
+        let Some(title) = derive::derive_title(prompt) else { return Ok(()) };
+        let taken: Vec<&str> = all.iter().filter(|t| t.id != task.id).map(|t| t.slug.as_str()).collect();
+        let slug = naming::unique_slug(&naming::slug(&title, short), short, &taken);
+        self.store.promote(&task.id, &title, &slug, now).map(|_| ())
     }
 }

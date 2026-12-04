@@ -91,6 +91,28 @@ fn read_event(stdin: &mut impl Read) -> Result<Value, HookError> {
     if event.is_object() { Ok(event) } else { Err(HookError::Input("the payload is not an object")) }
 }
 
+/// Most bytes of a prompt sent to the daemon.
+pub const PROMPT_MAX: usize = 4096;
+
+/// The longest prefix of `text` of at most `max` bytes that ends on a character boundary.
+fn bounded(text: &str, max: usize) -> &str {
+    let end = (0..=max.min(text.len())).rev().find(|&i| text.is_char_boundary(i)).unwrap_or(0);
+    text.get(..end).unwrap_or_default()
+}
+
+/// The fields the daemon uses. Only `UserPromptSubmit` keeps text, cut to [`PROMPT_MAX`] bytes.
+fn slim(event: &Value) -> Value {
+    let name = event.get("hook_event_name").cloned().unwrap_or(Value::Null);
+    let session = event.get("session_id").cloned().unwrap_or(Value::Null);
+    let prompt = event.get("prompt").and_then(Value::as_str);
+    match (name.as_str(), prompt) {
+        (Some("UserPromptSubmit"), Some(text)) => {
+            json!({"hook_event_name": name, "session_id": session, "prompt": bounded(text, PROMPT_MAX)})
+        }
+        _ => json!({"hook_event_name": name, "session_id": session}),
+    }
+}
+
 /// Sends the event on `stdin` to the daemon.
 ///
 /// The socket is `env.socket`, else what `fallback` gives. `fallback` runs only when it is needed.
@@ -110,7 +132,7 @@ pub fn forward(
         return Err(HookError::BadSocket);
     }
     let socket = env.socket.clone().or_else(fallback).ok_or(HookError::NoSocket)?;
-    let params = json!({"task_id": env.task_id, "runtime_id": env.runtime_id, "event": event});
+    let params = json!({"task_id": env.task_id, "runtime_id": env.runtime_id, "event": slim(&event)});
     call_within(socket, METHOD, params, timeout)
 }
 
@@ -209,6 +231,19 @@ mod tests {
         assert_eq!(request["params"]["task_id"], "t1");
         assert_eq!(request["params"]["runtime_id"], "r1");
         assert_eq!(request["params"]["event"], serde_json::from_str::<Value>(EVENT).unwrap());
+    }
+
+    #[test]
+    fn only_a_prompt_event_carries_text_and_it_is_bounded() {
+        let long = "é".repeat(PROMPT_MAX);
+        let prompt = json!({"hook_event_name": "UserPromptSubmit", "session_id": "s1", "prompt": long, "x": 1});
+        let sent = slim(&prompt);
+        assert_eq!(sent.as_object().map(serde_json::Map::len), Some(3));
+        let text = sent["prompt"].as_str().unwrap();
+        assert!(text.len() <= PROMPT_MAX && text.chars().all(|c| c == 'é') && text.len() > PROMPT_MAX - 2);
+        let stop =
+            json!({"hook_event_name": "Stop", "session_id": "s1", "prompt": "secret", "last_assistant_message": "m"});
+        assert_eq!(slim(&stop), json!({"hook_event_name": "Stop", "session_id": "s1"}));
     }
 
     #[test]

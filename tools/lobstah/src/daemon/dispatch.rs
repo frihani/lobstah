@@ -140,13 +140,16 @@ fn force_of(force: bool) -> Force {
     if force { Force::Yes } else { Force::No }
 }
 
-/// Reads the two event fields the app uses. Other fields stay unread.
+/// Reads the event fields the app uses. The prompt is read for `UserPromptSubmit` only. Other fields stay unread.
 fn hook_event_of(event: &Value) -> Result<HookEvent, AppError> {
     let name = event.get("hook_event_name").and_then(Value::as_str);
     let session = event.get("session_id").and_then(Value::as_str).unwrap_or_default();
     match name {
         Some(name) if !name.is_empty() => {
-            Ok(HookEvent { name: name.to_owned(), session_id: ClaudeSessionId::parse(session).ok() })
+            let prompt = event.get("prompt").and_then(Value::as_str).filter(|_| name == "UserPromptSubmit");
+            let prompt =
+                prompt.map(|p| lobstah_core::derive::bounded(p, lobstah_core::derive::PROMPT_MAX_BYTES).to_owned());
+            Ok(HookEvent { name: name.to_owned(), session_id: ClaudeSessionId::parse(session).ok(), prompt })
         }
         _ => Err(AppError::InvalidInput("the event has no hook_event_name")),
     }
