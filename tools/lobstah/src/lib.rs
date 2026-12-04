@@ -1,6 +1,7 @@
 //! Lobstah: a local task and session manager for Claude Code. The surfaces: CLI, daemon and their helpers.
 
 pub mod cli;
+pub mod current;
 pub mod daemon;
 pub mod ids;
 pub mod importer;
@@ -17,3 +18,4 @@ pub mod setup_run;
 #[cfg(test)]
 pub(crate) mod testdir;
 pub mod timefmt;
+pub mod tmuxconf;

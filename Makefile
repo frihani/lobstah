@@ -1,4 +1,4 @@
-.PHONY: acceptance acceptance-stage1 acceptance-stage2 acceptance-stage3 acceptance-stage4 acceptance-stage5 acceptance-stage6 acceptance-stage7 acceptance-stage8 fmt fmt-check lint test layers no-mut check vuln ci build install
+.PHONY: acceptance acceptance-stage1 acceptance-stage2 acceptance-stage3 acceptance-stage4 acceptance-stage5 acceptance-stage6 acceptance-stage7 acceptance-stage8 acceptance-stage9 fmt fmt-check lint test layers no-mut check vuln ci build install
 
 fmt:
 	cargo fmt --all
@@ -73,3 +73,9 @@ acceptance-stage8:
 	@test -n "$(LOBSTAH_BIN)" || { echo "acceptance-stage8: set LOBSTAH_BIN to the binary under test"; exit 1; }
 	@test -n "$(LOBSTAH_ACC_GO_BIN)" || { echo "acceptance-stage8: set LOBSTAH_ACC_GO_BIN to the original binary"; exit 1; }
 	cargo test --locked -p lobstah-e2e --test guards --test acceptance --test tasks --test settings --test resume --test recover --test setup --test create -- --test-threads=1
+
+# Stage 9 runs the stage 8 suites too. The tmuxconf cases skip when LOBSTAH_ACC_ORIGINAL=1, because the original has no such file or `--current` behavior to compare.
+acceptance-stage9:
+	@test -n "$(LOBSTAH_BIN)" || { echo "acceptance-stage9: set LOBSTAH_BIN to the binary under test"; exit 1; }
+	@test -n "$(LOBSTAH_ACC_GO_BIN)" || { echo "acceptance-stage9: set LOBSTAH_ACC_GO_BIN to the original binary"; exit 1; }
+	cargo test --locked -p lobstah-e2e --test guards --test acceptance --test tasks --test settings --test resume --test recover --test setup --test create --test tmuxconf -- --test-threads=1

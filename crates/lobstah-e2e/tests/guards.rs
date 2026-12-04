@@ -628,3 +628,24 @@ fn script_check_rejects_bare_tools_and_outside_redirects() {
     }
     assert!(check_script("/bin/ps >>'/sb/a.log'\nn=$((n+1))\n[ ! -e /sb/m ] && exit 1\n", &tools, root).is_ok());
 }
+
+#[test]
+fn tmux_allows_only_the_bare_read_only_option_and_key_listings() {
+    for args in [&["show-options", "-g"][..], &["show-options", "-s"], &["list-keys", "-T", "prefix"]] {
+        assert_eq!(check_args(args), Ok(()), "{args:?} was refused");
+    }
+    for args in [
+        &["show-options", "-g", "-t", "x"][..],
+        &["show-options", "-t", "x"],
+        &["show-options", "-g", "status", "off"],
+        &["show-options", "-w"],
+        &["show-options", "-g", "-v", "status"],
+        &["list-keys", "-T", "prefix", "-t", "x"],
+        &["list-keys", "-T", "root"],
+        &["list-keys", "bind-key", "D", "kill-server"],
+        &["list-keys", "-T", "prefix", "bind-key", "x", "kill-server"],
+        &["list-keys", "set-option", "-g", "status", "off"],
+    ] {
+        assert!(check_args(args).is_err(), "{args:?} was allowed");
+    }
+}

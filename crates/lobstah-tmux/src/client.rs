@@ -12,11 +12,21 @@ use lobstah_tasks::{AppError, SessionSpec, Tmux};
 pub struct TmuxClient {
     binary: String,
     socket: String,
+    config: Option<String>,
 }
 
 impl TmuxClient {
     pub fn new(binary: &str, socket: &str) -> Self {
-        Self { binary: binary.to_owned(), socket: socket.to_owned() }
+        Self { binary: binary.to_owned(), socket: socket.to_owned(), config: None }
+    }
+
+    /// Uses `path` as the options file of the dedicated server.
+    ///
+    /// `-f` makes a server that this call starts read only that file, so `~/.tmux.conf` is skipped.
+    /// A server that already runs gets the file through `source-file` before the session starts.
+    #[must_use]
+    pub fn with_config(self, path: &str) -> Self {
+        Self { config: Some(path.to_owned()), ..self }
     }
 
     fn run(&self, args: &[String]) -> Result<bool, AppError> {
@@ -80,6 +90,31 @@ pub fn new_session_args(socket: &str, spec: &SessionSpec) -> Result<Vec<String>,
         .collect())
 }
 
+/// Like [`new_session_args`], and `-f <config>` right after the socket when a file is given.
+///
+/// tmux reads the file only when this command starts the server. It never reads `~/.tmux.conf` then.
+///
+/// # Errors
+///
+/// Fails like [`new_session_args`].
+pub fn new_session_args_with(socket: &str, config: Option<&str>, spec: &SessionSpec) -> Result<Vec<String>, AppError> {
+    let args = new_session_args(socket, spec)?;
+    Ok(match config {
+        Some(file) => args[..2]
+            .iter()
+            .cloned()
+            .chain(["-f".to_owned(), file.to_owned()])
+            .chain(args[2..].iter().cloned())
+            .collect(),
+        None => args,
+    })
+}
+
+/// The arguments for `source-file`, which loads the options into a server that already runs.
+pub fn source_file_args(socket: &str, config: &str) -> Vec<String> {
+    base(socket, &["source-file", "--", config])
+}
+
 /// The arguments for `has-session`. The `=` prefix makes tmux match the exact name.
 pub fn has_session_args(socket: &str, name: &SessionName) -> Vec<String> {
     base(socket, &["has-session", "-t", &format!("={name}")])
@@ -128,9 +163,40 @@ impl TmuxClient {
     }
 }
 
+/// Reads one `source-file` result. A missing server is fine: the next `new-session -f` loads the file.
+fn read_source_file(success: bool, stderr: &str) -> Result<(), AppError> {
+    if success || GONE[1..].iter().any(|parts| parts.iter().all(|p| stderr.contains(p))) {
+        Ok(())
+    } else {
+        Err(AppError::Runtime)
+    }
+}
+
+impl TmuxClient {
+    /// Loads the options file into a server that already runs. Without a file or a server it does nothing.
+    ///
+    /// Call it before `create_session`, so the first window of the new session gets the options too.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`AppError::Runtime`] when tmux cannot run or rejects the file.
+    pub fn apply_config(&self) -> Result<(), AppError> {
+        let Some(config) = &self.config else { return Ok(()) };
+        let out = Command::new(&self.binary)
+            .args(source_file_args(&self.socket, config))
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .output()
+            .map_err(|_| AppError::Runtime)?;
+        read_source_file(out.status.success(), &String::from_utf8_lossy(&out.stderr))
+    }
+}
+
 impl Tmux for TmuxClient {
     fn create_session(&self, spec: &SessionSpec) -> Result<(), AppError> {
-        if self.run(&new_session_args(&self.socket, spec)?)? { Ok(()) } else { Err(AppError::Runtime) }
+        let args = new_session_args_with(&self.socket, self.config.as_deref(), spec)?;
+        if self.run(&args)? { Ok(()) } else { Err(AppError::Runtime) }
     }
 
     fn has_session(&self, name: &SessionName) -> Result<bool, AppError> {
@@ -280,5 +346,38 @@ mod tests {
             assert_eq!(&list[..2], ["-L", "sock"]);
             assert!(!list.iter().any(|a| a.contains("kill-server")), "{list:?}");
         }
+    }
+
+    #[test]
+    fn the_config_goes_after_the_socket_and_before_the_command() {
+        let with = new_session_args_with("sock", Some("/c/tmux.conf"), &spec()).unwrap();
+        assert_eq!(with[..4], ["-L", "sock", "-f", "/c/tmux.conf"]);
+        assert_eq!(with[4], "new-session");
+        let plain = new_session_args("sock", &spec()).unwrap();
+        assert_eq!(new_session_args_with("sock", None, &spec()).unwrap(), plain);
+        let rest: Vec<String> = with[..2].iter().chain(&with[4..]).cloned().collect();
+        assert_eq!(rest, plain);
+    }
+
+    #[test]
+    fn source_file_uses_the_socket_and_never_kills_the_server() {
+        let args = source_file_args("sock", "/c/tmux.conf");
+        assert_eq!(args, ["-L", "sock", "source-file", "--", "/c/tmux.conf"]);
+        assert!(!args.iter().any(|a| a.contains("kill-server")));
+    }
+
+    #[test]
+    fn source_file_ignores_only_a_missing_server() {
+        assert_eq!(read_source_file(true, ""), Ok(()));
+        assert_eq!(read_source_file(false, "no server running on /tmp/tmux-1000/lobstah"), Ok(()));
+        assert_eq!(read_source_file(false, "error connecting to /s (No such file or directory)"), Ok(()));
+        for fault in ["/c/tmux.conf:3: unknown command: bad", "protocol version mismatch", ""] {
+            assert_eq!(read_source_file(false, fault), Err(AppError::Runtime), "{fault}");
+        }
+    }
+
+    #[test]
+    fn without_a_config_apply_does_nothing() {
+        assert_eq!(TmuxClient::new("/nonexistent/tmux", "s").apply_config(), Ok(()));
     }
 }

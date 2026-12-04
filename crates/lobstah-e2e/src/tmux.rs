@@ -4,7 +4,8 @@ use std::path::{Component, Path};
 use std::process::{Command, Stdio};
 
 /// The only tmux subcommands the harness runs.
-pub const TMUX_SUBCOMMANDS: [&str; 5] = ["list-sessions", "has-session", "capture-pane", "kill-server", "kill-session"];
+pub const TMUX_SUBCOMMANDS: [&str; 7] =
+    ["list-sessions", "has-session", "capture-pane", "kill-server", "kill-session", "show-options", "list-keys"];
 
 /// Why `tmux_check` refused a call.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -88,6 +89,8 @@ fn target(t: &str) -> Result<(), TmuxRefusal> {
 fn args_allowed(args: &[&str]) -> Result<(), TmuxRefusal> {
     match args {
         ["list-sessions"] | ["kill-server"] => Ok(()),
+        // Read-only: global session options, global server options, and the prefix key table.
+        ["show-options", "-g" | "-s"] | ["list-keys", "-T", "prefix"] => Ok(()),
         ["has-session", "-t", t]
         | ["kill-session", "-t", t]
         | ["capture-pane", "-t", t]

@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 
 use lobstah_core::ids::SessionName;
 
+use crate::current::{self, Lifecycle};
 use crate::daemon::{self, DaemonError, Settings};
 use crate::importer;
 use crate::new_task::{self, Attach, Request, Terminal};
@@ -65,14 +66,7 @@ enum Command {
         all: bool,
     },
     /// Mark a task done and stop its session
-    Done {
-        /// Task id, short id, slug or part of the title
-        #[arg(required = true, num_args = 1..)]
-        task: Vec<String>,
-        /// Stop the task even when Claude is working
-        #[arg(long)]
-        force: bool,
-    },
+    Done(Lifecycle),
     /// Move a done or archived task back to open
     Reopen {
         /// Task id, short id, slug or part of the title
@@ -80,14 +74,7 @@ enum Command {
         task: Vec<String>,
     },
     /// Archive a task and stop its session
-    Archive {
-        /// Task id, short id, slug or part of the title
-        #[arg(required = true, num_args = 1..)]
-        task: Vec<String>,
-        /// Stop the task even when Claude is working
-        #[arg(long)]
-        force: bool,
-    },
+    Archive(Lifecycle),
     /// Run Claude in this terminal and tell the daemon how it ended. The daemon starts it in each session
     Runtime {
         #[arg(long)]
@@ -236,9 +223,9 @@ fn execute(
             let result = call("task.list", &json!({"all": all}))?;
             print_tasks(out, &result["tasks"], *json)?;
         }
-        Command::Done { task, force } => finish(out, Verb::Done, &task.join(" "), *force)?,
+        Command::Done(args) => current::run(Verb::Done, args, hook_env, stdin, out)?,
         Command::Reopen { task } => finish(out, Verb::Reopen, &task.join(" "), false)?,
-        Command::Archive { task, force } => finish(out, Verb::Archive, &task.join(" "), *force)?,
+        Command::Archive(args) => current::run(Verb::Archive, args, hook_env, stdin, out)?,
         Command::Runtime { task_id, runtime_id, claude } => {
             let launch = Launch { task_id: task_id.clone(), runtime_id: runtime_id.clone(), argv: claude.clone() };
             return Ok(runtime::run(hook_env, &launch));
@@ -304,13 +291,13 @@ fn attach_args(socket: &str, name: &SessionName) -> Option<Vec<String>> {
 }
 
 #[derive(Clone, Copy)]
-enum Verb {
+pub(crate) enum Verb {
     Done,
     Reopen,
     Archive,
 }
 
-fn finish(out: &mut impl Write, verb: Verb, selector: &str, force: bool) -> Result<(), Failure> {
+pub(crate) fn finish(out: &mut impl Write, verb: Verb, selector: &str, force: bool) -> Result<(), Failure> {
     let method = match verb {
         Verb::Done => "task.complete",
         Verb::Reopen => "task.reopen",
@@ -324,7 +311,7 @@ fn finish(out: &mut impl Write, verb: Verb, selector: &str, force: bool) -> Resu
 }
 
 /// The lines printed after a lifecycle action. A repeat prints one line.
-fn finish_lines(verb: Verb, result: &Value) -> Vec<String> {
+pub(crate) fn finish_lines(verb: Verb, result: &Value) -> Vec<String> {
     let title = result["title"].as_str().unwrap_or("");
     let (repeat_key, repeat_word) = match verb {
         Verb::Done => ("already_done", "done"),

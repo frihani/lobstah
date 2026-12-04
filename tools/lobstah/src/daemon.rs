@@ -17,7 +17,6 @@ use lobstah_database::SqliteStore;
 use lobstah_tasks::{
     AppError, Clock, Deleted, Force, HookEvent, LaunchConfig, NewTask, RecoverAction, Recovered, TaskRecord, Tasks,
 };
-use lobstah_tmux::TmuxClient;
 use rustix::fs::{FlockOperation, Mode, flock};
 use rustix::io::Errno;
 use serde::de::DeserializeOwned;
@@ -27,6 +26,7 @@ use signal_hook::consts::{SIGINT, SIGTERM};
 
 use crate::paths::{Dirs, PathError};
 use crate::timefmt;
+use crate::tmuxconf;
 use lobstah_claude::settings;
 use lobstah_rpc::{self as rpc, ErrorCode, FrameError, Request, Response};
 
@@ -210,7 +210,7 @@ fn build_tasks(dirs: &Dirs, socket: &Path, exe: &Path) -> io::Result<Tasks> {
         settings_path: settings_path.to_string_lossy().into_owned(),
         socket: socket.to_string_lossy().into_owned(),
     };
-    let tmux = TmuxClient::new("tmux", &settings.tmux_socket);
+    let tmux = tmuxconf::Managed::new(&dirs.config, exe, &settings.tmux_socket, |name| std::env::var_os(name));
     Ok(Tasks::new(Box::new(store), Box::new(tmux), Box::new(SystemClock), Box::new(UuidSource), launch))
 }
 

@@ -52,10 +52,19 @@ A value that starts with a dash is written as `--flag=value`, for example `--app
 Stage 8 also refuses `-w`, `--worktree` and `--tmux`. The message for a worktree flag says to make the worktree first and pass it with `--cwd`.
 They skip when `LOBSTAH_BIN` is unset or `LOBSTAH_ACC_ORIGINAL=1`.
 
+Stage 9 covers the tmux options file `<config dir>/tmux.conf` and `done --current` or `archive --current`.
+The cases are in `tests/tmuxconf.rs` (x01 to x24). They check the file mode, text and rewrite rules, and that the daemon's server shows the options and the `D` binding.
+They check a server that ran before a daemon restart, a clipboard tool found on the sandbox `PATH` (Linux only), and that `~/.tmux.conf` and the default tmux server are not used.
+They check `--current` with and without `LOBSTAH_TASK_ID`, with a task argument, and the question for a working turn.
+The harness reads tmux options only through `show-options -g`, `show-options -s` and `list-keys -T prefix`.
+`Sandbox::cli_free_input` runs a command with text on stdin.
+They skip when `LOBSTAH_BIN` is unset or `LOBSTAH_ACC_ORIGINAL=1`. None runs against the original.
+
 ## Run it
 
 ```sh
-LOBSTAH_BIN=<path to binary> make acceptance          # stages 1 to 8
+LOBSTAH_BIN=<path to binary> make acceptance          # stages 1 to 9
+LOBSTAH_BIN=<path to binary> LOBSTAH_ACC_GO_BIN=<path to original> make acceptance-stage9   # guard tests, stages 1 to 9
 LOBSTAH_BIN=<path to binary> LOBSTAH_ACC_GO_BIN=<path to original> make acceptance-stage8   # guard tests, stages 1 to 8
 LOBSTAH_BIN=<path to binary> LOBSTAH_ACC_GO_BIN=<path to original> make acceptance-stage7   # guard tests, stages 1 to 7
 LOBSTAH_BIN=<path to binary> LOBSTAH_ACC_GO_BIN=<path to original> make acceptance-stage6   # guard tests, stages 1 to 6
@@ -75,7 +84,7 @@ Set `LOBSTAH_ACC_ORIGINAL=1` when the binary under test is the Go original.
 Case s07 then expects the original behavior: a failing exit marks the task DONE.
 Without it, s07 expects the rewrite behavior: the task stays OPEN. The test process reads it. The binary does not.
 
-Set `LOBSTAH_ACC_GO_BIN` to the absolute path of the Go original. Only stage 6 (`tests/import.rs`) reads it, to build source databases. The `acceptance-stage6`, `acceptance-stage7` and `acceptance-stage8` targets need it because they also run the import suite.
+Set `LOBSTAH_ACC_GO_BIN` to the absolute path of the Go original. Only stage 6 (`tests/import.rs`) reads it, to build source databases. The `acceptance-stage6` to `acceptance-stage9` targets need it because they also run the import suite.
 The harness checks that the path is absolute and names a file. Stage 6 cases skip when it is unset.
 They also skip when `LOBSTAH_ACC_ORIGINAL=1`, because the original has no import command.
 The original starts through the same spawn function as the binary under test. A parameter picks the binary.
@@ -109,8 +118,8 @@ It passes `-L <name>`. It refuses unless all of these hold:
 
 - The name starts with `acc-` and has more after the prefix. It refuses `lobstah` and the empty name.
 - `TMUX_TMPDIR` and the tmux binary sit inside the sandbox.
-- The subcommand is `list-sessions`, `has-session`, `capture-pane`, `kill-session` or `kill-server`.
-- The arguments match the subcommand. `list-sessions` and `kill-server` take none.
+- The subcommand is `list-sessions`, `has-session`, `capture-pane`, `kill-session`, `kill-server`, `show-options` or `list-keys`.
+- The arguments match the subcommand. `list-sessions` and `kill-server` take none. `show-options` takes `-g` or `-s` only. `list-keys` takes `-T prefix` only.
   `has-session` and `kill-session` take `-t <target>`. `capture-pane` takes `-t <target>` and an optional `-p`.
 - A target is one or more letters, digits, `.`, `_`, `:` or `-`. It does not start with `-`.
 
