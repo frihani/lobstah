@@ -6,7 +6,7 @@ Lobstah is a local daemon and CLI that runs many independent Claude Code tasks o
 machine. A terminal and a Telegram topic are peer control surfaces for the same task.
 This repository is a from-scratch Rust rewrite. It is in early development. The daemon runs and answers `daemon.ping`, `task.create`, `task.list`, `task.get`, `task.rename`, `task.complete`, `task.reopen`, `task.archive`, `task.delete`, `task.attach`, `task.recover` and `hook.event`.
 Tasks live in SQLite, and each task runs Claude in a tmux session. The CLI has
-`daemon`, `version`, `new`, `list`, `rename`, `done` (also `--current`), `reopen`, `archive` (also `--current`), `attach`, `recover`, `hook`, `import`, `setup` and `help`. A bare `lobstah` on a terminal runs `new`. Delete has an RPC method and no CLI command yet.
+`daemon`, `version`, `new`, `list`, `rename`, `done` (also `--current`), `reopen`, `archive` (also `--current`), `attach`, `recover`, `hook`, `import`, `setup`, `doctor [--json]` and `help`. A bare `lobstah` on a terminal runs `new`. Delete has an RPC method and no CLI command yet.
 
 ## Tech stack
 
@@ -22,10 +22,11 @@ make vuln       # cargo deny check, skipped when cargo-deny is not installed
 make ci         # check, then vuln
 make build      # release binary in target/release/
 make install    # cargo install --locked --path tools/lobstah
-LOBSTAH_BIN=<path to binary> make acceptance   # black-box suite, stages 1 to 9, one test at a time
+LOBSTAH_BIN=<path to binary> make acceptance   # black-box suite, stages 1 to 10, one test at a time
 LOBSTAH_BIN=<path to binary> make acceptance-stage1   # guard tests and stage 1 only
 LOBSTAH_BIN=<path to binary> make acceptance-stage2   # guard tests, stages 1 and 2 only
 LOBSTAH_BIN=<path to binary> make acceptance-stage3   # guard tests, stages 1 to 3 only
+LOBSTAH_BIN=<path to binary> LOBSTAH_ACC_GO_BIN=<path to original> make acceptance-stage10   # guard tests, stages 1 to 10
 LOBSTAH_BIN=<path to binary> LOBSTAH_ACC_GO_BIN=<path to original> make acceptance-stage9   # guard tests, stages 1 to 9
 LOBSTAH_ACC_ORIGINAL=1 LOBSTAH_BIN=<path to Go original> make acceptance   # the original is run with LOBSTAH_ACC_ORIGINAL=1
 cargo run -p lobstah -- --version
@@ -46,15 +47,15 @@ Dependencies point one way: `lobstah-core` <- `lobstah-tasks` <- `lobstah-databa
 | `lobstah-rpc` | Local protocol: frames, error codes, request parsing, the client `call`. | `wire` |
 | `lobstah-claude` | Everything about Claude: the settings file, the hook command and the session wrapper. | `settings`, `hooks`, `runtime` |
 | `lobstah-import` | One-time import of an original database: pure row mapping, safe read of a copy, plan, then one transaction. Uses core, tasks, database and tmux. Only the `lobstah` tool uses it. | `map`, `time`, `source`, `plan`, `error` |
-| `lobstah-e2e` | Black-box suite. Runs any `lobstah` binary in a sandbox. Not part of the layers. See its README. | stage 1: daemon, CLI, socket. stage 2: task lifecycle, fake claude, private tmux. stage 3: settings file, hook command, session wrapper. stage 4: resume after attach, reopen, a lost session or a daemon restart. stage 5: `recover` and launch arguments kept across a resume. stage 6: `import`. stage 7: `setup` with a fake service manager (`tests/setup.rs`, u01 to u27). stage 8: `new` (`tests/create.rs`, c01 to c16). stage 9: the tmux options file and `done`/`archive --current` (`tests/tmuxconf.rs`, x01 to x24) |
-| `lobstah` (`tools/lobstah`) | The binary. CLI, daemon and helpers. | `cli`, `daemon` (`dispatch`), `ids` (UUID id source), `importer` (the `import` command), `paths`, `output`, `secret`, `service` (unit text), `setup`, `setup_file`, `setup_io`, `setup_run` (the `setup` command), `new_task` (the `new` command), `recover` (the `recover` command), `tmuxconf` (the options file and the tmux adapter the daemon uses), `current` (`done` and `archive` with `--current`), `timefmt`, `testdir` (test only) |
+| `lobstah-e2e` | Black-box suite. Runs any `lobstah` binary in a sandbox. Not part of the layers. See its README. | stage 1: daemon, CLI, socket. stage 2: task lifecycle, fake claude, private tmux. stage 3: settings file, hook command, session wrapper. stage 4: resume after attach, reopen, a lost session or a daemon restart. stage 5: `recover` and launch arguments kept across a resume. stage 6: `import`. stage 7: `setup` with a fake service manager (`tests/setup.rs`, u01 to u27). stage 8: `new` (`tests/create.rs`, c01 to c16). stage 9: the tmux options file and `done`/`archive --current` (`tests/tmuxconf.rs`, x01 to x24). stage 10: `doctor` (`tests/doctor.rs`, d01 to d16) |
+| `lobstah` (`tools/lobstah`) | The binary. CLI, daemon and helpers. | `cli`, `daemon` (`dispatch`), `ids` (UUID id source), `importer` (the `import` command), `paths`, `output`, `secret`, `service` (unit text), `setup`, `setup_file`, `setup_io`, `setup_run` (the `setup` command), `new_task` (the `new` command), `recover` (the `recover` command), `tmuxconf` (the options file and the tmux adapter the daemon uses), `current` (`done` and `archive` with `--current`), `doctor`, `doctor_checks`, `doctor_facts` (the `doctor` command, its pure checks and its read-only facts), `timefmt`, `testdir` (test only) |
 
 Tool module roles:
 
 | Module | Role |
 |---|---|
 | `daemon` | Single writer of state. Owns the socket and the lock. `dispatch` is the method table and maps app errors to wire codes in `code_for`. |
-| `cli` | Argument parsing with `clap`. Holds no state. Commands: `daemon [--detached]`, `version`, `new [--no-attach] [--cwd <dir>] [--json] [-- <claude args>]`, `list [--json] [--all]`, `rename`, `done [task] [--current] [--force]`, `reopen`, `archive [task] [--current] [--force]`, `attach [--reopen]`, `recover [--yes]`, `hook`, `import`, `setup`, `help`. |
+| `cli` | Argument parsing with `clap`. Holds no state. Commands: `daemon [--detached]`, `version`, `new [--no-attach] [--cwd <dir>] [--json] [-- <claude args>]`, `list [--json] [--all]`, `rename`, `done [task] [--current] [--force]`, `reopen`, `archive [task] [--current] [--force]`, `attach [--reopen]`, `recover [--yes]`, `hook`, `import`, `setup`, `doctor [--json]`, `help`. |
 | `ids` | The UUID id source for tasks, runtimes and Claude sessions. |
 | `timefmt` | RFC 3339 UTC timestamps without a time crate. |
 | `paths` | Config and state directories, socket path length check. |

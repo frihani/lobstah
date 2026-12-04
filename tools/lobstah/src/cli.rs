@@ -14,6 +14,7 @@ use lobstah_core::ids::SessionName;
 
 use crate::current::{self, Lifecycle};
 use crate::daemon::{self, DaemonError, Settings};
+use crate::doctor;
 use crate::importer;
 use crate::new_task::{self, Attach, Request, Terminal};
 use crate::output;
@@ -127,6 +128,12 @@ enum Command {
         /// Unload the job and remove its file
         #[arg(long)]
         remove: bool,
+    },
+    /// Check what Lobstah needs on this machine. Reads only. Exits 1 when a required check fails
+    Doctor {
+        /// Print one JSON array
+        #[arg(long)]
+        json: bool,
     },
     /// Rename a task
     Rename {
@@ -255,6 +262,9 @@ fn execute(
         Command::Setup { label, dry_run, remove } => {
             let (action, mode) = (setup_run::action(*remove), setup_run::mode(*dry_run));
             setup_run::command(out, hook_env.exe.as_deref(), label.as_deref(), action, mode)?;
+        }
+        Command::Doctor { json } => {
+            return Ok(doctor::run(out, hook_env.exe.as_deref(), doctor::Format::from_flag(*json))?);
         }
         Command::Rename { task, title } => {
             let done = call("task.rename", &json!({"selector": task, "title": title.join(" ")}))?;

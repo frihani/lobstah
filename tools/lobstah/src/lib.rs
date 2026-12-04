@@ -3,6 +3,9 @@
 pub mod cli;
 pub mod current;
 pub mod daemon;
+pub mod doctor;
+pub mod doctor_checks;
+pub mod doctor_facts;
 pub mod ids;
 pub mod importer;
 pub mod new_task;

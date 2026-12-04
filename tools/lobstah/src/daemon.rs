@@ -31,8 +31,8 @@ use lobstah_claude::settings;
 use lobstah_rpc::{self as rpc, ErrorCode, FrameError, Request, Response};
 
 const LOCK_NAME: &str = "daemon.lock";
-const DB_NAME: &str = "state.db";
-const SETTINGS_NAME: &str = "claude-settings.json";
+pub(crate) const DB_NAME: &str = "state.db";
+pub(crate) const SETTINGS_NAME: &str = "claude-settings.json";
 const POLL: Duration = Duration::from_millis(25);
 const CONN_TIMEOUT: Duration = Duration::from_secs(5);
 

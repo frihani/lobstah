@@ -60,10 +60,17 @@ The harness reads tmux options only through `show-options -g`, `show-options -s`
 `Sandbox::cli_free_input` runs a command with text on stdin.
 They skip when `LOBSTAH_BIN` is unset or `LOBSTAH_ACC_ORIGINAL=1`. None runs against the original.
 
+Stage 10 covers `lobstah doctor [--json]`, a read-only check of the machine.
+The cases are in `tests/doctor.rs` (d01 to d16). They check a running daemon, a down daemon, a missing `tmux` or `claude`, an old `tmux -V`, a settings or service file that names another binary, a missing service file, PATH shadowing, the `--json` shape, a state dir with a wrong mode, and a `claude` that hangs.
+They also check that the sandbox tree is unchanged and no tmux server appears, and that a marker in a config file is never printed.
+`Sandbox::doctor` runs `doctor` with a cleared environment. It takes only `doctor` and `--json`, and every path stays inside the sandbox. It does not need a daemon.
+They skip when `LOBSTAH_BIN` is unset or `LOBSTAH_ACC_ORIGINAL=1`. None runs against the original.
+
 ## Run it
 
 ```sh
-LOBSTAH_BIN=<path to binary> make acceptance          # stages 1 to 9
+LOBSTAH_BIN=<path to binary> make acceptance          # stages 1 to 10
+LOBSTAH_BIN=<path to binary> LOBSTAH_ACC_GO_BIN=<path to original> make acceptance-stage10   # guard tests, stages 1 to 10
 LOBSTAH_BIN=<path to binary> LOBSTAH_ACC_GO_BIN=<path to original> make acceptance-stage9   # guard tests, stages 1 to 9
 LOBSTAH_BIN=<path to binary> LOBSTAH_ACC_GO_BIN=<path to original> make acceptance-stage8   # guard tests, stages 1 to 8
 LOBSTAH_BIN=<path to binary> LOBSTAH_ACC_GO_BIN=<path to original> make acceptance-stage7   # guard tests, stages 1 to 7
@@ -84,7 +91,7 @@ Set `LOBSTAH_ACC_ORIGINAL=1` when the binary under test is the Go original.
 Case s07 then expects the original behavior: a failing exit marks the task DONE.
 Without it, s07 expects the rewrite behavior: the task stays OPEN. The test process reads it. The binary does not.
 
-Set `LOBSTAH_ACC_GO_BIN` to the absolute path of the Go original. Only stage 6 (`tests/import.rs`) reads it, to build source databases. The `acceptance-stage6` to `acceptance-stage9` targets need it because they also run the import suite.
+Set `LOBSTAH_ACC_GO_BIN` to the absolute path of the Go original. Only stage 6 (`tests/import.rs`) reads it, to build source databases. The `acceptance-stage6` to `acceptance-stage10` targets need it because they also run the import suite.
 The harness checks that the path is absolute and names a file. Stage 6 cases skip when it is unset.
 They also skip when `LOBSTAH_ACC_ORIGINAL=1`, because the original has no import command.
 The original starts through the same spawn function as the binary under test. A parameter picks the binary.
@@ -183,3 +190,4 @@ The guard tests in `tests/guards.rs` check these rules and need no binary.
 - `tests/import.rs`: stage 6 cases (m01 to m12).
 - `tests/setup.rs`: stage 7 cases (u01 to u27).
 - `tests/create.rs`: stage 8 cases (c01 to c16).
+- `tests/doctor.rs`: stage 10 cases (d01 to d16).

@@ -5,6 +5,7 @@
 
 mod cli_free;
 mod daemon;
+mod doctor;
 mod error;
 mod fake;
 mod rpc;
@@ -13,6 +14,7 @@ mod service;
 mod tmux;
 
 pub use daemon::Daemon;
+pub use doctor::DoctorOpts;
 pub use error::HarnessError;
 pub use fake::ExitingFake;
 pub use rpc::RpcError;
