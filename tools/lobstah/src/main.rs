@@ -8,5 +8,13 @@ fn main() -> ExitCode {
     // The one place the hook command and the wrapper read their environment and their own path. Tests pass their own values.
     let exe = std::env::current_exe().and_then(std::fs::canonicalize).ok();
     let hook_env = HookEnv { exe, ..HookEnv::resolve(|name| std::env::var_os(name)) };
-    lobstah::cli::run(&args, &hook_env, &mut io::stdin().lock(), &mut io::stdout().lock(), &mut io::stderr().lock())
+    let term = lobstah::new_task::Terminal::detect();
+    lobstah::cli::run_in(
+        &args,
+        &hook_env,
+        term,
+        &mut io::stdin().lock(),
+        &mut io::stdout().lock(),
+        &mut io::stderr().lock(),
+    )
 }

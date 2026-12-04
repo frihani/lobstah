@@ -14,12 +14,15 @@ impl Tasks {
     /// # Errors
     ///
     /// Fails with [`AppError::InvalidInput`] for a directory that is empty, not absolute, or has a
-    /// NUL, newline or `#`, or a launch argument with `#`, [`AppError::Runtime`] when the session does not start, and [`AppError::Storage`] when the task is not saved. A session
+    /// NUL, newline or `#`, or a launch argument with `#` or a flag Lobstah owns, [`AppError::Runtime`] when the session does not start, and [`AppError::Storage`] when the task is not saved. A session
     /// that was started is then killed by its exact name.
     pub fn create_task(&self, input: &NewTask) -> Result<Created, AppError> {
         let cwd = input.cwd.as_str();
         check_cwd(cwd)?;
         let launch_args: Vec<&str> = input.launch_args.iter().map(String::as_str).collect();
+        if let Some(why) = input.launch_args.iter().find_map(|a| crate::launch::owned_reason(a)) {
+            return Err(AppError::InvalidInput(why));
+        }
         check_launch(&launch_args)?;
         check_launch(&[&self.launch.exe, &self.launch.claude_path, &self.launch.settings_path])?;
         let _changing = self.guard()?;

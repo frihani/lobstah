@@ -6,7 +6,7 @@ Lobstah is a local daemon and CLI that runs many independent Claude Code tasks o
 machine. A terminal and a Telegram topic are peer control surfaces for the same task.
 This repository is a from-scratch Rust rewrite. It is in early development. The daemon runs and answers `daemon.ping`, `task.create`, `task.list`, `task.get`, `task.rename`, `task.complete`, `task.reopen`, `task.archive`, `task.delete`, `task.attach`, `task.recover` and `hook.event`.
 Tasks live in SQLite, and each task runs Claude in a tmux session. The CLI has
-`daemon`, `version`, `list`, `rename`, `done`, `reopen`, `archive`, `attach`, `recover`, `hook`, `import` and `help`. Delete has an RPC method and no CLI command yet.
+`daemon`, `version`, `new`, `list`, `rename`, `done`, `reopen`, `archive`, `attach`, `recover`, `hook`, `import`, `setup` and `help`. A bare `lobstah` on a terminal runs `new`. Delete has an RPC method and no CLI command yet.
 
 ## Tech stack
 
@@ -22,10 +22,11 @@ make vuln       # cargo deny check, skipped when cargo-deny is not installed
 make ci         # check, then vuln
 make build      # release binary in target/release/
 make install    # cargo install --locked --path tools/lobstah
-LOBSTAH_BIN=<path to binary> make acceptance   # black-box suite, stages 1 to 5, one test at a time
+LOBSTAH_BIN=<path to binary> make acceptance   # black-box suite, stages 1 to 8, one test at a time
 LOBSTAH_BIN=<path to binary> make acceptance-stage1   # guard tests and stage 1 only
 LOBSTAH_BIN=<path to binary> make acceptance-stage2   # guard tests, stages 1 and 2 only
 LOBSTAH_BIN=<path to binary> make acceptance-stage3   # guard tests, stages 1 to 3 only
+LOBSTAH_BIN=<path to binary> LOBSTAH_ACC_GO_BIN=<path to original> make acceptance-stage8   # guard tests, stages 1 to 8
 LOBSTAH_ACC_ORIGINAL=1 LOBSTAH_BIN=<path to Go original> make acceptance   # the original is run with LOBSTAH_ACC_ORIGINAL=1
 cargo run -p lobstah -- --version
 ```
@@ -39,21 +40,21 @@ Dependencies point one way: `lobstah-core` <- `lobstah-tasks` <- `lobstah-databa
 | Package | Role | Modules |
 |---|---|---|
 | `lobstah-core` | Task identity and state rules. No dependencies. `no_std`, so no IO. | `task` lifecycle, `state` (runtime and turn states, hook rules), `naming` (short id, slug, session name, selector match), `ids` |
-| `lobstah-tasks` | Use cases and the port traits. Depends on `lobstah-core` only. | `ports` (records, traits), `errors` (`AppError`), `tasks` (`Tasks` service), `create`, `lifecycle`, `attach`, `recover`, `hooks` |
+| `lobstah-tasks` | Use cases and the port traits. Depends on `lobstah-core` only. | `ports` (records, traits), `errors` (`AppError`), `tasks` (`Tasks` service), `create`, `launch` (Claude flags Lobstah owns; `owned_flag`, `owned_reason`, `flag_name`), `lifecycle`, `attach`, `recover`, `hooks` |
 | `lobstah-database` | SQLite store and the in-memory store for tests. | `sqlite`, `store` |
 | `lobstah-tmux` | The tmux adapter. | `client` |
 | `lobstah-rpc` | Local protocol: frames, error codes, request parsing, the client `call`. | `wire` |
 | `lobstah-claude` | Everything about Claude: the settings file, the hook command and the session wrapper. | `settings`, `hooks`, `runtime` |
 | `lobstah-import` | One-time import of an original database: pure row mapping, safe read of a copy, plan, then one transaction. Uses core, tasks, database and tmux. Only the `lobstah` tool uses it. | `map`, `time`, `source`, `plan`, `error` |
-| `lobstah-e2e` | Black-box suite. Runs any `lobstah` binary in a sandbox. Not part of the layers. See its README. | stage 1: daemon, CLI, socket. stage 2: task lifecycle, fake claude, private tmux. stage 3: settings file, hook command, session wrapper. stage 4: resume after attach, reopen, a lost session or a daemon restart. stage 5: `recover` and launch arguments kept across a resume. stage 6: `import` |
-| `lobstah` (`tools/lobstah`) | The binary. CLI, daemon and helpers. | `cli`, `daemon` (`dispatch`), `ids` (UUID id source), `paths`, `output`, `secret`, `service` (unit text for the future `setup`), `timefmt` |
+| `lobstah-e2e` | Black-box suite. Runs any `lobstah` binary in a sandbox. Not part of the layers. See its README. | stage 1: daemon, CLI, socket. stage 2: task lifecycle, fake claude, private tmux. stage 3: settings file, hook command, session wrapper. stage 4: resume after attach, reopen, a lost session or a daemon restart. stage 5: `recover` and launch arguments kept across a resume. stage 6: `import`. stage 7: `setup` with a fake service manager (`tests/setup.rs`, u01 to u27). stage 8: `new` (`tests/create.rs`, c01 to c16) |
+| `lobstah` (`tools/lobstah`) | The binary. CLI, daemon and helpers. | `cli`, `daemon` (`dispatch`), `ids` (UUID id source), `importer` (the `import` command), `paths`, `output`, `secret`, `service` (unit text), `setup`, `setup_file`, `setup_io`, `setup_run` (the `setup` command), `new_task` (the `new` command), `recover` (the `recover` command), `timefmt`, `testdir` (test only) |
 
 Tool module roles:
 
 | Module | Role |
 |---|---|
 | `daemon` | Single writer of state. Owns the socket and the lock. `dispatch` is the method table and maps app errors to wire codes in `code_for`. |
-| `cli` | Argument parsing with `clap`. Holds no state. Commands: `daemon [--detached]`, `version`, `list [--json] [--all]`, `rename`, `done [--force]`, `reopen`, `archive [--force]`, `attach [--reopen]`, `recover [--yes]`, `hook`, `help`. |
+| `cli` | Argument parsing with `clap`. Holds no state. Commands: `daemon [--detached]`, `version`, `new [--no-attach] [--cwd <dir>] [--json] [-- <claude args>]`, `list [--json] [--all]`, `rename`, `done [--force]`, `reopen`, `archive [--force]`, `attach [--reopen]`, `recover [--yes]`, `hook`, `import`, `setup`, `help`. |
 | `ids` | The UUID id source for tasks, runtimes and Claude sessions. |
 | `timefmt` | RFC 3339 UTC timestamps without a time crate. |
 | `paths` | Config and state directories, socket path length check. |
@@ -129,12 +130,13 @@ Add a row when you add a pattern that others should copy.
 - Attach decision is one pure function, `lobstah_core::state::plan_attach`. It returns the session, refuses (`TASK_DONE`, `RECOVERY_REQUIRED`) or resumes. `Tasks::attach_task` runs it.
 - Attach order: selector errors, done or archived (`TASK_DONE`, unless `reopen`), interrupted work (`RECOVERY_REQUIRED`), live session (return it), else resume. `reopen` starts nothing by itself.
 - Resume starts a new session with the same name and a new runtime id. The turn is kept. The command uses `--resume <id>` once `runtime.started` arrived for that Claude session id, else `--session-id <id>` again.
-- Resume drops the launch arguments of `task.create`, because the store does not keep them yet.
+- Resume and recover replay the launch arguments of `task.create` after the session flag (case c13).
+- `lobstah new` calls `task.create` and then attaches. Both the CLI and the daemon refuse the Claude flags in `lobstah_tasks::launch`, only at create. Import, attach and recover never check them, so old tasks keep working.
 - Attach kills a session only when the exact session exists and the runtime is not `STARTING` or `LIVE`. That session is stale. A tmux failure kills nothing.
 - The boot check (`Tasks::reconcile_boot`) runs once at daemon start, before the socket serves. It asks `has-session` with the exact name, once per task recorded `STARTING` or `LIVE`.
 - The boot check keeps a found session as it is. For a missing one it sets `INTERRUPTED` and `INTERRUPTED_WORK` when the turn is `WORKING`, `QUESTION` or `PERMISSION`, else `PAUSED` and `RESUMABLE`.
 - The boot check never starts or kills a session. When tmux cannot run, it changes nothing. It never uses `list-sessions`.
-- Task view adds `recovery`: `NONE`, `RESUMABLE` or `INTERRUPTED_WORK`. Nothing clears `INTERRUPTED_WORK` yet, because `lobstah recover` is not built.
+- Task view adds `recovery`: `NONE`, `RESUMABLE` or `INTERRUPTED_WORK`. `lobstah recover` resumes that work. `leave` does not clear it.
 - `lobstah attach <task> [--reopen]` calls `task.attach`, then replaces the process with `tmux -L <socket> attach-session -t =<name>`. It exits 1 with `attach needs a terminal` when input is not a terminal.
 - `runtime.started` and `runtime.exited` act only for the task's current runtime id. A late report from a replaced session changes nothing.
 - The wrapper sends no `runtime.exited` after SIGHUP or SIGTERM. The daemon or tmux ended that session, so a killed session keeps its recorded runtime until the boot check or attach acts.

@@ -1,4 +1,4 @@
-.PHONY: acceptance acceptance-stage1 acceptance-stage2 acceptance-stage3 acceptance-stage4 acceptance-stage5 acceptance-stage6 acceptance-stage7 fmt fmt-check lint test layers no-mut check vuln ci build install
+.PHONY: acceptance acceptance-stage1 acceptance-stage2 acceptance-stage3 acceptance-stage4 acceptance-stage5 acceptance-stage6 acceptance-stage7 acceptance-stage8 fmt fmt-check lint test layers no-mut check vuln ci build install
 
 fmt:
 	cargo fmt --all
@@ -67,3 +67,9 @@ acceptance-stage7:
 	@test -n "$(LOBSTAH_BIN)" || { echo "acceptance-stage7: set LOBSTAH_BIN to the binary under test"; exit 1; }
 	@test -n "$(LOBSTAH_ACC_GO_BIN)" || { echo "acceptance-stage7: set LOBSTAH_ACC_GO_BIN to the original binary"; exit 1; }
 	cargo test --locked -p lobstah-e2e --test guards --test acceptance --test tasks --test settings --test resume --test recover --test setup -- --test-threads=1
+
+# Stage 8 runs the stage 7 suites too. The create cases skip when LOBSTAH_ACC_ORIGINAL=1, because the original has no --no-attach, --cwd or --json.
+acceptance-stage8:
+	@test -n "$(LOBSTAH_BIN)" || { echo "acceptance-stage8: set LOBSTAH_BIN to the binary under test"; exit 1; }
+	@test -n "$(LOBSTAH_ACC_GO_BIN)" || { echo "acceptance-stage8: set LOBSTAH_ACC_GO_BIN to the original binary"; exit 1; }
+	cargo test --locked -p lobstah-e2e --test guards --test acceptance --test tasks --test settings --test resume --test recover --test setup --test create -- --test-threads=1

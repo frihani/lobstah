@@ -14,6 +14,7 @@ use lobstah_core::ids::SessionName;
 
 use crate::daemon::{self, DaemonError, Settings};
 use crate::importer;
+use crate::new_task::{self, Attach, Request, Terminal};
 use crate::output;
 use crate::paths::Dirs;
 use crate::recover::{self, Outcome};
@@ -23,7 +24,7 @@ use lobstah_claude::runtime::{self, Launch};
 use lobstah_rpc as rpc;
 
 #[derive(Parser)]
-#[command(name = "lobstah", version, about = "Local task and session manager for Claude Code")]
+#[command(name = "lobstah", version, about = "Run Claude Code tasks. With no command, start one here")]
 struct Cli {
     #[command(subcommand)]
     command: Option<Command>,
@@ -39,6 +40,21 @@ enum Command {
     },
     /// Print the version
     Version,
+    /// Start a task in this directory and attach. Claude arguments go after `--`
+    New {
+        /// Create the task and print it, but do not attach
+        #[arg(long)]
+        no_attach: bool,
+        /// Use this directory instead of the current one
+        #[arg(long)]
+        cwd: Option<PathBuf>,
+        /// Print the task as JSON
+        #[arg(long)]
+        json: bool,
+        /// Arguments for Claude, such as `--model opus`
+        #[arg(last = true)]
+        claude: Vec<String>,
+    },
     /// List tasks
     List {
         /// Print JSON
@@ -148,16 +164,29 @@ pub fn run(
     out: &mut impl Write,
     err: &mut impl Write,
 ) -> ExitCode {
+    run_in(args, hook_env, Terminal::NONE, stdin, out, err)
+}
+
+/// Like [`run`], with the terminal state given. A bare `lobstah` starts a task only on a terminal.
+pub fn run_in(
+    args: &[String],
+    hook_env: &HookEnv,
+    term: Terminal,
+    stdin: &mut impl Read,
+    out: &mut impl Write,
+    err: &mut impl Write,
+) -> ExitCode {
     let argv = std::iter::once("lobstah".to_owned()).chain(args.iter().cloned());
     let cli = match Cli::try_parse_from(argv) {
         Ok(cli) => cli,
         Err(e) => return report_parse_error(&e, out, err),
     };
     let result = match &cli.command {
+        None if term.is_interactive() => new_task::run(hook_env, &Request::bare(), term, out),
         None => {
             output::text(out, &Cli::command().render_help().to_string()).map(|()| ExitCode::SUCCESS).map_err(Into::into)
         }
-        Some(command) => execute(command, hook_env, stdin, out),
+        Some(command) => execute(command, hook_env, term, stdin, out),
     };
     match result {
         Ok(code) => code,
@@ -185,6 +214,7 @@ fn report_parse_error(e: &clap::Error, out: &mut impl Write, err: &mut impl Writ
 fn execute(
     command: &Command,
     hook_env: &HookEnv,
+    term: Terminal,
     stdin: &mut impl Read,
     out: &mut impl Write,
 ) -> Result<ExitCode, Failure> {
@@ -197,6 +227,10 @@ fn execute(
                 Err(e) => Err(e.into()),
                 Ok(()) => Ok(ExitCode::SUCCESS),
             };
+        }
+        Command::New { no_attach, cwd, json, claude } => {
+            let req = Request { cwd: cwd.as_deref(), claude, attach: Attach::from_flag(*no_attach), json: *json };
+            return new_task::run(hook_env, &req, term, out);
         }
         Command::List { json, all } => {
             let result = call("task.list", &json!({"all": all}))?;
@@ -244,7 +278,7 @@ fn execute(
 }
 
 /// Replaces this process with `tmux attach` to the session in `result`. It returns only on failure.
-fn exec_attach(result: &Value) -> Failure {
+pub(crate) fn exec_attach(result: &Value) -> Failure {
     let name = match SessionName::parse(result["tmux_session"].as_str().unwrap_or_default()) {
         Ok(name) => name,
         Err(e) => return e.into(),

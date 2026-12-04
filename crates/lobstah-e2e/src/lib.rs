@@ -3,6 +3,7 @@
 //! `tmux_run` takes `list-sessions` and `kill-server` with no arguments, `has-session -t <target>`, `kill-session -t <target>`, and `capture-pane -t <target>` with an optional `-p`.
 //! A target is one or more letters, digits, `.`, `_`, `:` or `-`, and does not start with `-`.
 
+mod cli_free;
 mod daemon;
 mod error;
 mod fake;

@@ -22,13 +22,13 @@ Stage 5 covers the `recover` command, which is the `task.recover` RPC, and launc
 The cases are in `tests/recover.rs` (v01 to v14).
 They check that a report changes nothing, that `recover` resumes the same Claude session, and that `leave` changes no state.
 They check the unknown and done task errors, the CLI report, and the extra Claude arguments after stop, restart and recover.
-The Rust binary has no `recover` yet, so it fails the cases that need it. The original passes all of them.
+The original and the Rust binary both run these cases.
 Case v03 records that `leave` does not clear interrupted work. The state rules forbid that change.
 Cases v10 to v13 cover `recover` with no selector: the summary list and the bare command output.
 Case v14 covers `recover` on a stopped task. It resumes the same session and sets no recovery state.
 
 Stage 6 covers `lobstah import`, a one-time copy of tasks and history from an original database into a new one.
-The cases are in `tests/import.rs` (m01 to m12). The command does not exist yet, so the Rust binary fails them at the import step.
+The cases are in `tests/import.rs` (m01 to m12). The original cannot run them, because it has no import command.
 Each case builds a source database first. The original binary runs in its own sandbox, then its daemon stops and its tmux server ends.
 The binary under test imports into a second sandbox. The Rust daemon then lists the result.
 The cases check the imported values, the resume of an imported session, and that the source files never change.
@@ -39,10 +39,25 @@ They check that an interrupted task stays interrupted work.
 The expected messages are constants at the top of `tests/import.rs`.
 The case file skips when `LOBSTAH_ACC_GO_BIN` is unset or `LOBSTAH_ACC_ORIGINAL=1`.
 
+Stage 7 covers `lobstah setup`, which installs the daemon as a launchd agent or a systemd user unit.
+The cases are in `tests/setup.rs` (u01 to u27). Every run uses a fake service manager and a service directory inside the sandbox.
+No case calls a real one. Expectations follow the current OS. The cases skip when `LOBSTAH_BIN` is unset or `LOBSTAH_ACC_ORIGINAL=1`.
+
+Stage 8 covers `lobstah new`, which creates a task through `task.create`.
+The cases are in `tests/create.rs` (c01 to c16). The harness has no terminal, so `new` never attaches. Output goes to a file.
+They check the task and its fake claude launch, the arguments after `--`, and every refused Claude flag.
+They check that the daemon refuses the same flags in a raw `task.create`, with a message that names the flag.
+They check the missing daemon error, nested runs, `--cwd`, `--json`, and that launch arguments replay on a later resume.
+A value that starts with a dash is written as `--flag=value`, for example `--append-system-prompt=-p`. A separate value that equals an owned flag is refused.
+Stage 8 also refuses `-w`, `--worktree` and `--tmux`. The message for a worktree flag says to make the worktree first and pass it with `--cwd`.
+They skip when `LOBSTAH_BIN` is unset or `LOBSTAH_ACC_ORIGINAL=1`.
+
 ## Run it
 
 ```sh
-LOBSTAH_BIN=<path to binary> make acceptance          # stages 1 to 6
+LOBSTAH_BIN=<path to binary> make acceptance          # stages 1 to 8
+LOBSTAH_BIN=<path to binary> LOBSTAH_ACC_GO_BIN=<path to original> make acceptance-stage8   # guard tests, stages 1 to 8
+LOBSTAH_BIN=<path to binary> LOBSTAH_ACC_GO_BIN=<path to original> make acceptance-stage7   # guard tests, stages 1 to 7
 LOBSTAH_BIN=<path to binary> LOBSTAH_ACC_GO_BIN=<path to original> make acceptance-stage6   # guard tests, stages 1 to 6
 LOBSTAH_BIN=<path to binary> make acceptance-stage5   # guard tests, stages 1 to 5
 LOBSTAH_BIN=<path to binary> make acceptance-stage4   # guard tests, stages 1 to 4
@@ -60,7 +75,7 @@ Set `LOBSTAH_ACC_ORIGINAL=1` when the binary under test is the Go original.
 Case s07 then expects the original behavior: a failing exit marks the task DONE.
 Without it, s07 expects the rewrite behavior: the task stays OPEN. The test process reads it. The binary does not.
 
-Set `LOBSTAH_ACC_GO_BIN` to the absolute path of the Go original. Stage 6 uses it to build source databases.
+Set `LOBSTAH_ACC_GO_BIN` to the absolute path of the Go original. Only stage 6 (`tests/import.rs`) reads it, to build source databases. The `acceptance-stage6`, `acceptance-stage7` and `acceptance-stage8` targets need it because they also run the import suite.
 The harness checks that the path is absolute and names a file. Stage 6 cases skip when it is unset.
 They also skip when `LOBSTAH_ACC_ORIGINAL=1`, because the original has no import command.
 The original starts through the same spawn function as the binary under test. A parameter picks the binary.
@@ -75,15 +90,15 @@ The suite refuses a socket path longer than 100 bytes.
 The suite may run on a machine that has a live daemon. These rules protect it.
 
 1. Three places start a process: `Sandbox::spawn_with` for a lobstah binary, `tmux_run` for tmux, and `/bin/kill` to stop the daemon.
-2. That function clears the environment and sets a fixed list of 14 variables.
+2. That function clears the environment and sets a fixed list of 14 variables. A `setup` run adds the fake service manager, the service directory, and two optional variables.
 3. Each test creates a fresh sandbox directory under the base directory.
 4. HOME, the config, state, workspace and tmux directories, and the socket all sit inside the sandbox.
 5. PATH holds one directory with links to `tmux` and `git`. It has no `systemctl`, `launchctl`, `claude` or `lobstah`.
 6. Telegram is disabled. The tmux socket name is unique.
 7. The harness refuses a base that is the real home directory or is in or under a refused location. The list is below.
 8. The harness refuses a socket path that equals the live socket.
-9. The daemon starts first. Before each CLI call the harness sends `daemon.ping`. It refuses the call if the daemon does not answer. The `daemon`, `version` and `import` commands skip this gate.
-10. The harness never runs `setup`, `restart`, `doctor`, `lead`, `run` or `ensure`. It never sends SIGHUP.
+9. The daemon starts first. Before each CLI call the harness sends `daemon.ping`. It refuses the call if the daemon does not answer. The `daemon`, `version` and `import` commands skip this gate. So does `Sandbox::cli_free`, which stage 8 uses for the missing daemon case.
+10. `Sandbox::cli` refuses `setup`, `restart`, `doctor`, `lead`, `run` or `ensure`. Only `Sandbox::setup` runs `setup`, and only with a fake service manager inside the sandbox. It never sends SIGHUP.
 11. A guard value stops each daemon when the test ends, even after a failure. The sandbox is then removed.
 
 ## The tmux rule
@@ -148,6 +163,8 @@ The guard tests in `tests/guards.rs` check these rules and need no binary.
 - `src/fake.rs`: fake claude and hook sender.
 - `src/daemon.rs`: start, wait for ping, stop.
 - `src/rpc.rs`: one JSON request per connection over the socket.
+- `src/service.rs`: the fake service manager and `Sandbox::setup`.
+- `src/cli_free.rs`: `Sandbox::cli_free`, a CLI call with no daemon check.
 - `tests/guards.rs`: guard tests.
 - `tests/acceptance.rs`: stage 1 cases.
 - `tests/tasks.rs`: stage 2 cases.
@@ -155,3 +172,5 @@ The guard tests in `tests/guards.rs` check these rules and need no binary.
 - `tests/resume.rs`: stage 4 cases (r01 to r09).
 - `tests/recover.rs`: stage 5 cases (v01 to v14).
 - `tests/import.rs`: stage 6 cases (m01 to m12).
+- `tests/setup.rs`: stage 7 cases (u01 to u27).
+- `tests/create.rs`: stage 8 cases (c01 to c16).

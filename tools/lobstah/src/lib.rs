@@ -4,6 +4,7 @@ pub mod cli;
 pub mod daemon;
 pub mod ids;
 pub mod importer;
+pub mod new_task;
 pub mod output;
 pub mod paths;
 pub mod recover;

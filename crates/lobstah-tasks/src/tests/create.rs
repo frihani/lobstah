@@ -196,3 +196,42 @@ fn list_hides_finished_tasks_unless_all() {
     assert_eq!(app.list_tasks(false).unwrap().len(), 1);
     assert_eq!(app.list_tasks(true).unwrap().len(), 2);
 }
+
+#[test]
+fn a_flag_that_lobstah_owns_is_refused_and_starts_nothing() {
+    let (mem, tmux) = (Mem::default(), FakeTmux::default());
+    let app = make(&mem, &tmux);
+    for flag in [
+        "--resume=abc",
+        "-c",
+        "--session-id",
+        "--settings=x.json",
+        "-p",
+        "--print",
+        "--fork-session",
+        "-r",
+        "--bare",
+        "--safe-mode",
+        "--no-session-persistence",
+        "--from-pr",
+        "--teleport",
+        "--bg",
+        "--background",
+        "--cloud",
+        "--environment=e",
+        "--desktop",
+        "--output-format",
+        "--input-format",
+        "-w",
+        "--worktree=x",
+        "--tmux=classic",
+        "-wname",
+        "-pc",
+        "-rabc",
+    ] {
+        let args = NewTask { launch_args: vec!["--model".to_owned(), flag.to_owned()], ..input("/w/p") };
+        assert!(matches!(app.create_task(&args), Err(AppError::InvalidInput(_))), "{flag}");
+    }
+    assert!(tmux.calls.lock().unwrap().is_empty());
+    assert!(mem.rows.lock().unwrap().is_empty());
+}

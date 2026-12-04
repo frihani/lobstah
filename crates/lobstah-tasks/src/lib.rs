@@ -4,6 +4,7 @@ mod attach;
 mod create;
 mod errors;
 mod hooks;
+mod launch;
 mod lifecycle;
 mod ports;
 mod recover;
@@ -12,6 +13,7 @@ mod tasks;
 mod tests;
 
 pub use errors::AppError;
+pub use launch::{flag_name, owned_advice, owned_flag};
 pub use ports::{
     Attached, Clock, Created, Deleted, Force, HookEvent, IdSource, LaunchConfig, Moved, NewTask, RuntimeInfo,
     SessionSpec, TaskRecord, TaskStore, Tmux,
