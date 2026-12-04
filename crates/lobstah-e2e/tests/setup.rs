@@ -549,3 +549,147 @@ fn u27_the_directory_of_the_binary_comes_before_every_other_path_entry() {
     assert_eq!(dirs[0], exe_dir(&c), "{dirs:?}");
     assert_eq!(dirs[1], c.sb.path_dir().to_string_lossy(), "{dirs:?}");
 }
+
+fn only_file(c: &Ctx, label: &str) -> String {
+    file_for(c, label).file_name().unwrap().to_string_lossy().into_owned()
+}
+
+/// Installs a service under `label` with the flag and checks it worked.
+fn install_as(c: &Ctx, label: &str) {
+    let o = run(c, &["setup", "--label", label]);
+    assert_eq!(o.status, Some(0), "{}", o.stderr);
+}
+
+const OUT_USING: &str = "using the installed label";
+
+#[test]
+fn u28_a_plain_setup_reuses_the_one_installed_label_and_leaves_one_file() {
+    let Some(c) = ready() else { return };
+    install_as(&c, "lily");
+    let o = run(&c, &["setup"]);
+    assert_eq!(o.status, Some(0), "{}", o.stderr);
+    assert!(o.stdout.contains(&format!("{OUT_USING} {}", if MAC { "lily" } else { "lily.service" })), "{}", o.stdout);
+    assert_eq!(listing(&c.svc.dir), [only_file(&c, "lily")]);
+    assert!(!c.svc.dir.join(default_name()).exists());
+    assert!(c.svc.calls().contains(&stop_call("lily")));
+}
+
+#[test]
+fn u29_two_installed_services_make_a_plain_setup_refuse_and_change_nothing() {
+    let Some(c) = ready() else { return };
+    install_as(&c, "a");
+    install_as(&c, "b");
+    let before = (listing(&c.svc.dir), text(&file_for(&c, "a")), text(&file_for(&c, "b")), c.svc.calls().len());
+    let o = run(&c, &["setup"]);
+    assert_ne!(o.status, Some(0));
+    let err = &o.stderr;
+    assert!(err.contains(&only_label(&c, "a")) && err.contains(&only_label(&c, "b")), "{err}");
+    assert!(err.contains("--label") && err.contains("setup --remove --label <label>"), "{err}");
+    assert_eq!(err.trim().lines().count(), 1, "{err}");
+    let after = (listing(&c.svc.dir), text(&file_for(&c, "a")), text(&file_for(&c, "b")), c.svc.calls().len());
+    assert_eq!(before, after);
+}
+
+fn only_label(c: &Ctx, label: &str) -> String {
+    if MAC { label.to_owned() } else { only_file(c, label) }
+}
+
+#[test]
+fn u30_a_plain_remove_removes_the_one_installed_service() {
+    let Some(c) = ready() else { return };
+    install_as(&c, "lily");
+    let o = run(&c, &["setup", "--remove"]);
+    assert_eq!(o.status, Some(0), "{}", o.stderr);
+    assert!(listing(&c.svc.dir).is_empty(), "{:?}", listing(&c.svc.dir));
+    assert!(c.svc.calls().contains(&stop_call("lily")) || verbs(&c).contains(&"disable".to_owned()));
+}
+
+/// The install lists the other service and says that two services fight for the daemon lock.
+fn assert_warns_about(stdout: &str, c: &Ctx, label: &str) {
+    let other =
+        format!("another Lobstah service is installed: {} ({})", only_label(c, label), file_for(c, label).display());
+    assert!(stdout.contains(&other), "{stdout}");
+    assert!(
+        stdout.contains("fight for the daemon lock") && stdout.contains("setup --remove --label <label>"),
+        "{stdout}"
+    );
+}
+
+#[test]
+fn u31_the_environment_label_wins_over_the_installed_one() {
+    let Some(c) = ready() else { return };
+    install_as(&c, "lily");
+    let opts = SetupOpts { label_env: Some("envy".to_owned()), ..SetupOpts::default() };
+    let o = c.sb.setup(&c.svc, &["setup"], &opts).unwrap();
+    assert_eq!(o.status, Some(0), "{}", o.stderr);
+    assert!(!o.stdout.contains(OUT_USING), "{}", o.stdout);
+    assert_warns_about(&o.stdout, &c, "lily");
+    let want: BTreeSet<String> = [only_file(&c, "envy"), only_file(&c, "lily")].into();
+    assert_eq!(listing(&c.svc.dir).into_iter().collect::<BTreeSet<_>>(), want);
+}
+
+#[test]
+fn u32_the_flag_wins_over_the_environment_and_the_installed_label() {
+    let Some(c) = ready() else { return };
+    install_as(&c, "lily");
+    let opts = SetupOpts { label_env: Some("envy".to_owned()), ..SetupOpts::default() };
+    let o = c.sb.setup(&c.svc, &["setup", "--label", "flagged"], &opts).unwrap();
+    assert_eq!(o.status, Some(0), "{}", o.stderr);
+    assert_warns_about(&o.stdout, &c, "lily");
+    let want: BTreeSet<String> = [only_file(&c, "flagged"), only_file(&c, "lily")].into();
+    assert_eq!(listing(&c.svc.dir).into_iter().collect::<BTreeSet<_>>(), want);
+}
+
+#[test]
+fn u33_a_dry_run_shows_the_installed_label_and_changes_nothing() {
+    let Some(c) = ready() else { return };
+    install_as(&c, "lily");
+    let before = (listing(&c.svc.dir), text(&file_for(&c, "lily")), c.svc.calls().len());
+    let o = run(&c, &["setup", "--dry-run"]);
+    assert_eq!(o.status, Some(0), "{}", o.stderr);
+    assert!(o.stdout.contains(OUT_USING) && o.stdout.contains(&file_for(&c, "lily").to_string_lossy().into_owned()));
+    assert_eq!(before, (listing(&c.svc.dir), text(&file_for(&c, "lily")), c.svc.calls().len()));
+}
+
+#[test]
+fn u34_services_that_do_not_run_the_daemon_and_backups_are_not_counted() {
+    let Some(c) = ready() else { return };
+    install_as(&c, "lily");
+    let ext = if MAC { "plist" } else { "service" };
+    let other = |exe: &str, args: &[&str]| unrelated_body(exe, args);
+    fs::write(c.svc.dir.join(format!("com.google.keystone.agent.{ext}")), other("/x/keystone", &["-run"])).unwrap();
+    fs::write(
+        c.svc.dir.join(format!("lily-maintain.{ext}")),
+        other("/opt/lobstah", &["maintain", "--phase", "reminders"]),
+    )
+    .unwrap();
+    fs::write(c.svc.dir.join(format!("{}.bak", only_file(&c, "other"))), text(&file_for(&c, "lily"))).unwrap();
+    let o = run(&c, &["setup"]);
+    assert_eq!(o.status, Some(0), "{}", o.stderr);
+    assert!(o.stdout.contains(OUT_USING), "{}", o.stdout);
+    let files: Vec<String> = listing(&c.svc.dir).into_iter().filter(|n| n == &only_file(&c, "lily")).collect();
+    assert_eq!(files.len(), 1, "{:?}", listing(&c.svc.dir));
+    assert!(!c.svc.dir.join(default_name()).exists());
+}
+
+/// Text of a service file that does not run `lobstah daemon`: a plist on macOS, unit text elsewhere.
+fn unrelated_body(exe: &str, args: &[&str]) -> String {
+    if MAC {
+        let items = std::iter::once(exe).chain(args.iter().copied()).collect::<Vec<_>>().join("</string><string>");
+        let items = format!("<string>{items}</string>");
+        format!("<plist><dict><key>ProgramArguments</key><array>{items}</array></dict></plist>\n")
+    } else {
+        format!("ExecStart=\"{exe}\" {}\n", args.join(" "))
+    }
+}
+
+#[test]
+fn u35_a_dry_run_with_a_named_label_lists_the_other_service_and_changes_nothing() {
+    let Some(c) = ready() else { return };
+    install_as(&c, "lily");
+    let before = (listing(&c.svc.dir), c.svc.calls().len());
+    let o = run(&c, &["setup", "--dry-run", "--label", "other"]);
+    assert_eq!(o.status, Some(0), "{}", o.stderr);
+    assert_warns_about(&o.stdout, &c, "lily");
+    assert_eq!(before, (listing(&c.svc.dir), c.svc.calls().len()));
+}

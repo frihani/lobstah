@@ -12,6 +12,8 @@ use std::time::{Duration, Instant};
 use serde_json::json;
 
 use crate::daemon::{DB_NAME, SETTINGS_NAME, Settings};
+use crate::doctor_service::Installed;
+use crate::installed::{annotate, scan_dir};
 use crate::paths::Dirs;
 use crate::setup::{Inputs, Platform, Target};
 use crate::setup_file::which;
@@ -89,6 +91,7 @@ pub struct Facts {
     pub settings: Place,
     pub tmux_conf: Place,
     pub service: Place,
+    pub installed: Installed,
     pub first_on_path: Option<PathBuf>,
 }
 
@@ -247,12 +250,20 @@ fn env_name(lookup: &impl Fn(&str) -> Option<OsString>, names: &[&'static str]) 
     names.iter().copied().find(|n| lookup(n).is_some_and(|v| !v.is_empty()))
 }
 
-fn service_place(lookup: &impl Fn(&str) -> Option<OsString>, exe: Option<&Path>) -> Place {
+fn service_place(lookup: &impl Fn(&str) -> Option<OsString>, exe: Option<&Path>) -> (Place, Installed) {
     let uid = rustix::process::geteuid().as_raw();
-    let inputs = Inputs::resolve(Platform::current(), exe, uid, lookup, |p| p.is_dir()).map_err(|e| e.to_string())?;
-    let target = Target::resolve(&inputs, None).map_err(|e| e.to_string())?;
-    let doc = read_doc(&target.file);
-    Ok((target.file, doc))
+    let place = Inputs::resolve(Platform::current(), exe, uid, lookup, |p| p.is_dir())
+        .and_then(|inputs| Target::resolve(&inputs, None).map(|target| (inputs, target)))
+        .map_err(|e| e.to_string())
+        .map(|(inputs, target)| {
+            let scanned = target.file.parent().map(|d| scan_dir(inputs.platform, d, exe)).unwrap_or_default();
+            let found = annotate(&inputs, scanned);
+            (target.file.clone(), read_doc(&target.file), Installed { named: inputs.label_env.is_some(), found })
+        });
+    match place {
+        Ok((file, doc, installed)) => (Ok((file, doc)), installed),
+        Err(why) => (Err(why), Installed::default()),
+    }
 }
 
 /// Reads every fact. `exe` is the canonical path of the running binary.
@@ -273,6 +284,7 @@ pub fn gather(exe: Option<&Path>, lookup: impl Fn(&str) -> Option<OsString>) -> 
             (path, doc)
         })
     };
+    let (service, installed) = service_place(&lookup, exe);
     let first_on_path =
         which("lobstah", &path_var).map(|d| d.join("lobstah")).map(|p| fs::canonicalize(&p).unwrap_or(p));
     Facts {
@@ -285,7 +297,8 @@ pub fn gather(exe: Option<&Path>, lookup: impl Fn(&str) -> Option<OsString>) -> 
         db: in_dirs(&|d| d.state.join(DB_NAME)),
         settings: place(&|d| d.config.join(SETTINGS_NAME)),
         tmux_conf: place(&|d| d.config.join(tmuxconf::FILE_NAME)),
-        service: service_place(&lookup, exe),
+        service,
+        installed,
         tmux_socket: settings.tmux_socket,
         tmux,
         claude,

@@ -382,3 +382,103 @@ fn d16_the_tmux_server_line_counts_sessions() {
     assert!(d.contains(&r.sb.env().iter().find(|(k, _)| k == "LOBSTAH_TMUX_SOCKET").unwrap().1), "{d}");
     assert!(d.ends_with("1 session"), "{d}");
 }
+
+const CUSTOM: &str = "acc-lily";
+
+fn service_body(exe: &str, label: &str) -> String {
+    if cfg!(target_os = "macos") {
+        format!(
+            "<plist><dict><key>Label</key><string>{label}</string><key>ProgramArguments</key>\n<array>\n<string>{exe}</string>\n<string>daemon</string>\n</array></dict></plist>\n"
+        )
+    } else {
+        format!("ExecStart=\"{exe}\" daemon\n")
+    }
+}
+
+fn custom_name(label: &str) -> String {
+    if cfg!(target_os = "macos") { format!("{label}.plist") } else { format!("{label}.service") }
+}
+
+fn write_custom(sb: &Sandbox, label: &str, exe: &str) {
+    std::fs::create_dir_all(svc_dir(sb)).unwrap();
+    std::fs::write(svc_dir(sb).join(custom_name(label)), service_body(exe, label)).unwrap();
+}
+
+fn doctor_without_label(sb: &Sandbox) -> Output {
+    let o = DoctorOpts { path: None, service_dir: Some(svc_dir(sb)), label_env: None };
+    sb.doctor(&["doctor"], &o).unwrap()
+}
+
+#[test]
+fn d17_a_service_under_a_custom_label_is_ok_and_names_its_file_and_label() {
+    let Some(r) = rig() else { return };
+    write_custom(&r.sb, CUSTOM, &r.exe.display().to_string());
+    let out = doctor_without_label(&r.sb);
+    assert_eq!(status(&out, "service"), "ok", "{}", out.stdout);
+    let d = line(&out, "service").detail;
+    assert!(d.contains(&custom_name(CUSTOM)) && d.contains(CUSTOM), "{d}");
+}
+
+#[test]
+fn d18_two_services_warn_with_both_files_and_no_setup_command_that_adds_a_job() {
+    let Some(r) = rig() else { return };
+    write_custom(&r.sb, "acc-one", &r.exe.display().to_string());
+    write_custom(&r.sb, "acc-two", &r.exe.display().to_string());
+    let out = doctor_without_label(&r.sb);
+    assert_eq!(status(&out, "service"), "warn", "{}", out.stdout);
+    let d = line(&out, "service").detail;
+    assert!(d.contains(&custom_name("acc-one")) && d.contains(&custom_name("acc-two")), "{d}");
+    let fix = fix_after(&out, "service").unwrap();
+    assert!(fix.contains("--label") && fix.contains("setup --remove --label <label>"), "{fix}");
+    assert!(!fix.contains("run `lobstah setup`"), "{fix}");
+}
+
+#[test]
+fn d19_one_service_that_names_another_binary_gets_a_fix_with_its_label() {
+    let Some(r) = rig() else { return };
+    write_custom(&r.sb, CUSTOM, "/other/lobstah");
+    let out = doctor_without_label(&r.sb);
+    assert_eq!(status(&out, "service"), "warn", "{}", out.stdout);
+    assert!(line(&out, "service").detail.contains("another binary"));
+    let want = if cfg!(target_os = "macos") { CUSTOM.to_owned() } else { custom_name(CUSTOM) };
+    assert_eq!(fix_after(&out, "service"), Some(format!("run `lobstah setup --label {want}`")));
+}
+
+#[test]
+fn d20_the_environment_label_wins_over_the_services_found() {
+    let Some(r) = rig() else { return };
+    write_custom(&r.sb, "acc-one", &r.exe.display().to_string());
+    write_custom(&r.sb, "acc-two", &r.exe.display().to_string());
+    let out = doctor(&r.sb);
+    assert_eq!(status(&out, "service"), "warn", "{}", out.stdout);
+    assert!(line(&out, "service").detail.contains("does not exist"), "{}", out.stdout);
+    let fix = fix_after(&out, "service").unwrap_or_default();
+    assert!(fix.starts_with("unset LOBSTAH_SERVICE_LABEL") && fix.contains("setup --remove --label <label>"), "{fix}");
+    assert!(!fix.contains("run `lobstah setup`"), "{fix}");
+    let d = line(&out, "service").detail;
+    assert!(d.contains(&custom_name("acc-one")) && d.contains(&custom_name("acc-two")), "{d}");
+}
+
+#[test]
+fn d21_a_service_with_the_default_name_is_still_found_with_no_label_set() {
+    let Some(r) = rig() else { return };
+    let (label, file) = if cfg!(target_os = "macos") {
+        ("com.lobstah.daemon", "com.lobstah.daemon.plist")
+    } else {
+        ("lobstah", "lobstah.service")
+    };
+    std::fs::create_dir_all(svc_dir(&r.sb)).unwrap();
+    std::fs::write(svc_dir(&r.sb).join(file), service_body(&r.exe.display().to_string(), label)).unwrap();
+    let out = doctor_without_label(&r.sb);
+    assert_eq!(status(&out, "service"), "ok", "{}", out.stdout);
+}
+
+#[test]
+fn d22_the_environment_label_with_a_missing_file_and_one_service_found_says_to_set_that_label() {
+    let Some(r) = rig() else { return };
+    write_custom(&r.sb, CUSTOM, &r.exe.display().to_string());
+    let out = doctor(&r.sb);
+    assert_eq!(status(&out, "service"), "warn", "{}", out.stdout);
+    let want = if cfg!(target_os = "macos") { CUSTOM.to_owned() } else { custom_name(CUSTOM) };
+    assert_eq!(fix_after(&out, "service"), Some(format!("set LOBSTAH_SERVICE_LABEL to {want}")));
+}

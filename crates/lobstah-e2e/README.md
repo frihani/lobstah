@@ -40,7 +40,7 @@ The expected messages are constants at the top of `tests/import.rs`.
 The case file skips when `LOBSTAH_ACC_GO_BIN` is unset or `LOBSTAH_ACC_ORIGINAL=1`.
 
 Stage 7 covers `lobstah setup`, which installs the daemon as a launchd agent or a systemd user unit.
-The cases are in `tests/setup.rs` (u01 to u27). Every run uses a fake service manager and a service directory inside the sandbox.
+The cases are in `tests/setup.rs` (u01 to u35). Every run uses a fake service manager and a service directory inside the sandbox. `setup` and `doctor` find a service installed under another label (flag, then `LOBSTAH_SERVICE_LABEL`, then the one installed service, then the default).
 No case calls a real one. Expectations follow the current OS. The cases skip when `LOBSTAH_BIN` is unset or `LOBSTAH_ACC_ORIGINAL=1`.
 
 Stage 8 covers `lobstah new`, which creates a task through `task.create`.
@@ -61,7 +61,7 @@ The harness reads tmux options only through `show-options -g`, `show-options -s`
 They skip when `LOBSTAH_BIN` is unset or `LOBSTAH_ACC_ORIGINAL=1`. None runs against the original.
 
 Stage 10 covers `lobstah doctor [--json]`, a read-only check of the machine.
-The cases are in `tests/doctor.rs` (d01 to d16). They check a running daemon, a down daemon, a missing `tmux` or `claude`, an old `tmux -V`, a settings or service file that names another binary, a missing service file, PATH shadowing, the `--json` shape, a state dir with a wrong mode, and a `claude` that hangs.
+The cases are in `tests/doctor.rs` (d01 to d22). They check a running daemon, a down daemon, a missing `tmux` or `claude`, an old `tmux -V`, a settings or service file that names another binary, a missing service file, PATH shadowing, the `--json` shape, a state dir with a wrong mode, a `claude` that hangs, and a service installed under a custom label.
 They also check that the sandbox tree is unchanged and no tmux server appears, and that a marker in a config file is never printed.
 `Sandbox::doctor` runs `doctor` with a cleared environment. It takes only `doctor` and `--json`, and every path stays inside the sandbox. It does not need a daemon.
 They skip when `LOBSTAH_BIN` is unset or `LOBSTAH_ACC_ORIGINAL=1`. None runs against the original.
@@ -188,6 +188,6 @@ The guard tests in `tests/guards.rs` check these rules and need no binary.
 - `tests/resume.rs`: stage 4 cases (r01 to r09).
 - `tests/recover.rs`: stage 5 cases (v01 to v14).
 - `tests/import.rs`: stage 6 cases (m01 to m12).
-- `tests/setup.rs`: stage 7 cases (u01 to u27).
+- `tests/setup.rs`: stage 7 cases (u01 to u35).
 - `tests/create.rs`: stage 8 cases (c01 to c16).
-- `tests/doctor.rs`: stage 10 cases (d01 to d16).
+- `tests/doctor.rs`: stage 10 cases (d01 to d22).

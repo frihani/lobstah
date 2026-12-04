@@ -50,7 +50,7 @@ pub fn evaluate(f: &Facts, version: &str) -> Vec<Check> {
         checks::tmux_server(&f.tmux_socket, tmux_usable, &f.sessions),
         checks::claude_settings(&f.settings, exe),
         checks::tmux_options(&f.tmux_conf, exe),
-        checks::service(&f.service, exe),
+        crate::doctor_service::service(&f.service, &f.installed, exe),
         checks::path_shadow(f.first_on_path.as_deref(), exe),
         checks::telegram(),
     ]

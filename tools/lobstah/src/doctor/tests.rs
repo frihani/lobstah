@@ -28,6 +28,7 @@ fn facts(ping: Ping, tmux: Option<&str>) -> Facts {
         settings: Ok(("/c/s.json".into(), none.clone())),
         tmux_conf: Ok(("/c/tmux.conf".into(), none.clone())),
         service: Ok(("/svc/lobstah.service".into(), none)),
+        installed: crate::doctor_service::Installed::default(),
         first_on_path: None,
     }
 }
@@ -150,49 +151,43 @@ fn a_too_long_socket_path_still_fails_the_daemon_with_the_shorten_fix() {
 
 mod limited {
     use crate::doctor_facts::{Run, TOOL_LIMIT, run_limited};
-    use crate::testdir::TestDir;
-    use std::os::unix::fs::PermissionsExt;
+    use std::path::Path;
     use std::time::{Duration, Instant};
 
-    fn script(dir: &TestDir, body: &str) -> std::path::PathBuf {
-        let path = dir.0.join("prog");
-        std::fs::write(&path, format!("#!/bin/sh\n{body}")).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
-        path
+    /// Runs `body` through `/bin/sh -c`. A test never executes a file it wrote, because a parallel test
+    /// that forks at that moment keeps the file open for writing and the exec fails with "Text file busy".
+    fn sh(body: &str) -> Run {
+        run_limited(Path::new("/bin/sh"), &["-c", body], TOOL_LIMIT)
     }
 
     #[test]
     fn a_grandchild_holding_stdout_does_not_block() {
-        let dir = TestDir::new();
-        let prog = script(&dir, "sleep 30 &\necho hi\n");
+        let body = "sleep 30 &\necho hi\n";
         let start = Instant::now();
-        let run = run_limited(&prog, &[], TOOL_LIMIT);
+        let run = sh(body);
         assert!(start.elapsed() < TOOL_LIMIT, "{:?}", start.elapsed());
         assert_eq!(run, Run::Out("hi".into()));
     }
 
     #[test]
     fn large_output_is_kept_short_and_is_not_a_timeout() {
-        let dir = TestDir::new();
-        let prog = script(&dir, "head -c 300000 /dev/zero | tr '\\0' a\n");
-        let run = run_limited(&prog, &[], TOOL_LIMIT);
+        let body = "head -c 300000 /dev/zero | tr '\\0' a\n";
+        let run = sh(body);
         assert!(matches!(&run, Run::Out(t) if !t.is_empty() && t.len() <= 4096), "{run:?}");
     }
 
     #[test]
     fn a_hang_ends_near_the_limit() {
-        let dir = TestDir::new();
-        let prog = script(&dir, "exec /bin/sleep 60\n");
+        let body = "exec /bin/sleep 60\n";
         let start = Instant::now();
-        assert_eq!(run_limited(&prog, &[], TOOL_LIMIT), Run::Timeout);
+        assert_eq!(sh(body), Run::Timeout);
         assert!(start.elapsed() < TOOL_LIMIT * 3, "{:?}", start.elapsed());
         assert!(start.elapsed() >= TOOL_LIMIT - Duration::from_millis(100));
     }
 
     #[test]
     fn a_failing_program_reports_stderr() {
-        let dir = TestDir::new();
-        let prog = script(&dir, "echo oops >&2\nexit 3\n");
-        assert_eq!(run_limited(&prog, &[], TOOL_LIMIT), Run::Failed("oops".into()));
+        let body = "echo oops >&2\nexit 3\n";
+        assert_eq!(sh(body), Run::Failed("oops".into()));
     }
 }

@@ -66,7 +66,7 @@ pub fn install(
     mode: Mode,
     runner: &impl Runner,
 ) -> Result<(), Box<dyn Error>> {
-    let target = Target::resolve(inputs, flag_label)?;
+    let target = crate::installed::choose_install_target(out, inputs, flag_label)?;
     let tools: Tools = find_tools(&inputs.path_var)?;
     let text = render(inputs, &target, &tools)?;
     let old = read_existing(&target.file)?;
@@ -103,7 +103,7 @@ pub fn remove(
     mode: Mode,
     runner: &impl Runner,
 ) -> Result<(), Box<dyn Error>> {
-    let target = Target::resolve(inputs, flag_label)?;
+    let target = crate::installed::choose_target(out, inputs, flag_label)?;
     let exists = target.file.exists();
     let cmds: Vec<Cmd> = if exists {
         std::iter::once(target.unload()).chain(target.after_remove()).collect()
