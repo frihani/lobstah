@@ -1,6 +1,7 @@
 mod attach;
 mod create;
 mod exits;
+mod folders;
 mod lifecycle;
 mod recover;
 use crate::*;
@@ -18,7 +19,10 @@ use std::sync::{Arc, Mutex};
 struct Mem {
     rows: Arc<Mutex<Vec<TaskRecord>>>,
     provisional: Arc<Mutex<Vec<TaskId>>>,
+    paths: Arc<Mutex<Vec<(TaskId, String)>>>,
     fail_insert: bool,
+    fail_task_paths: bool,
+    fail_set_task_path: bool,
     /// Sleep before `set_states` writes, to open a window between a read and a write.
     states_delay: std::time::Duration,
 }
@@ -66,6 +70,23 @@ impl TaskStore for Mem {
         at.clone_into(&mut row.updated_at);
         marks.retain(|p| p != id);
         Ok(true)
+    }
+
+    fn set_task_path(&self, id: &TaskId, path: &str) -> Result<(), AppError> {
+        if self.fail_set_task_path {
+            return Err(AppError::Storage);
+        }
+        let mut paths = self.paths.lock().map_err(|_| AppError::Storage)?; // no-mut: edited in place
+        paths.retain(|(p, _)| p != id);
+        paths.push((id.clone(), path.to_owned()));
+        Ok(())
+    }
+
+    fn task_paths(&self) -> Result<Vec<(TaskId, String)>, AppError> {
+        if self.fail_task_paths {
+            return Err(AppError::Storage);
+        }
+        Ok(self.paths.lock().map_err(|_| AppError::Storage)?.clone())
     }
 
     fn set_lifecycle(&self, id: &TaskId, lifecycle: Lifecycle, at: &str) -> Result<(), AppError> {

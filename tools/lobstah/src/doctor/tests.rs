@@ -30,6 +30,7 @@ fn facts(ping: Ping, tmux: Option<&str>) -> Facts {
         service: Ok(("/svc/lobstah.service".into(), none)),
         installed: crate::doctor_service::Installed::default(),
         first_on_path: None,
+        config: crate::doctor_config::Fact::unknown(),
     }
 }
 
@@ -55,6 +56,7 @@ fn the_checks_come_in_order() {
             "tmux options",
             "service",
             "PATH",
+            "config",
             "telegram"
         ]
     );

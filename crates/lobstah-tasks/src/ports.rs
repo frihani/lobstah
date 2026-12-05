@@ -136,6 +136,20 @@ pub trait TaskStore: Send + Sync {
     /// Fails with [`AppError::NotFound`] or [`AppError::Storage`].
     fn promote(&self, id: &TaskId, title: &str, slug: &str, updated_at: &str) -> Result<bool, AppError>;
 
+    /// Stores the planned folder path of a task. Nothing is created on disk.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`AppError::NotFound`] when no task has this id, or with [`AppError::Storage`].
+    fn set_task_path(&self, id: &TaskId, path: &str) -> Result<(), AppError>;
+
+    /// Every task that has a planned path, as (id, path). A task without one is left out.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`AppError::Storage`].
+    fn task_paths(&self) -> Result<Vec<(TaskId, String)>, AppError>;
+
     /// Sets the lifecycle of the task with exactly this id.
     ///
     /// # Errors

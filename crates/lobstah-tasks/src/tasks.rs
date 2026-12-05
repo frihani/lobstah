@@ -1,6 +1,7 @@
 //! The `Tasks` service: its ports, its one lock and the helpers every use case shares.
 
 use crate::errors::AppError;
+use crate::folder::FolderPlan;
 use crate::ports::{Clock, IdSource, LaunchConfig, TaskStore, Tmux};
 use lobstah_core::ids::{ClaudeSessionId, RuntimeId, TaskId};
 use std::sync::{Mutex, MutexGuard};
@@ -38,6 +39,8 @@ pub struct Tasks {
     pub(crate) clock: Box<dyn Clock>,
     pub(crate) ids: Box<dyn IdSource>,
     pub(crate) launch: LaunchConfig,
+    /// Set when the config names a tasks root and a good template. Without it no path is planned.
+    pub(crate) folders: Option<FolderPlan>,
     /// One lock for every state change: creation, lifecycle actions, deletion and hook events.
     /// It is the only lock in this type, so there is no lock order to break.
     pub(crate) changing: Mutex<()>,
@@ -51,7 +54,13 @@ impl Tasks {
         ids: Box<dyn IdSource>,
         launch: LaunchConfig,
     ) -> Self {
-        Self { store, tmux, clock, ids, launch, changing: Mutex::new(()) }
+        Self { store, tmux, clock, ids, launch, folders: None, changing: Mutex::new(()) }
+    }
+
+    /// Turns on the planned folder path. The daemon calls it once at start.
+    #[must_use]
+    pub fn with_folders(self, plan: FolderPlan) -> Self {
+        Self { folders: Some(plan), ..self }
     }
 
     pub(crate) fn guard(&self) -> Result<MutexGuard<'_, ()>, AppError> {

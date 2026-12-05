@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 
 const LABEL: &str = "acc-doctor";
 const MARKER: &str = "SECRET-MARKER-7f3a91";
-const NAMES: [&str; 13] = [
+const NAMES: [&str; 14] = [
     "binary",
     "config dir",
     "state dir",
@@ -27,6 +27,7 @@ const NAMES: [&str; 13] = [
     "tmux options",
     "service",
     "PATH",
+    "config",
     "telegram",
 ];
 
@@ -149,10 +150,11 @@ fn d01_every_check_passes_with_a_running_daemon() {
     assert_eq!(out.status, Some(0), "{}\n{}", out.stdout, out.stderr);
     let got: Vec<String> = lines(&out).iter().map(|l| l.name.clone()).collect();
     assert_eq!(got, NAMES);
-    for n in NAMES.iter().filter(|n| **n != "telegram") {
+    for n in NAMES.iter().filter(|n| !["telegram", "config"].contains(*n)) {
         assert_eq!(status(&out, n), "ok", "{n}:\n{}", out.stdout);
     }
     assert_eq!(status(&out, "telegram"), "skip");
+    assert_eq!(status(&out, "config"), "skip");
     assert!(line(&out, "binary").detail.contains(&r.exe.display().to_string()));
     assert!(line(&out, "config dir").detail.contains("LOBSTAH_CONFIG_DIR"), "{}", out.stdout);
     assert!(line(&out, "state dir").detail.contains("LOBSTAH_STATE_DIR"), "{}", out.stdout);
@@ -290,7 +292,7 @@ fn d10_json_is_one_array_that_parses() {
         assert!(i["detail"].is_string(), "{i}");
         assert!(i["fix"].is_null() || i["fix"].is_string(), "{i}");
     }
-    assert_eq!(items[12], json!({"name": "telegram", "status": "skip", "detail": items[12]["detail"], "fix": null}));
+    assert_eq!(items[13], json!({"name": "telegram", "status": "skip", "detail": items[13]["detail"], "fix": null}));
 }
 
 #[test]

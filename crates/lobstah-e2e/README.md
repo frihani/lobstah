@@ -192,3 +192,4 @@ The guard tests in `tests/guards.rs` check these rules and need no binary.
 - `tests/create.rs`: stage 8 cases (c01 to c16).
 - `tests/doctor.rs`: stage 10 cases (d01 to d22).
 - `tests/title.rs`: stage 11 cases (n01 to n14). Title and slug come from the first `UserPromptSubmit`. They skip when `LOBSTAH_ACC_ORIGINAL=1`.
+- `tests/folders.rs`: stage 12 cases (f01 to f18). The config file and the planned task folder path. The daemon creates nothing on disk. They skip when `LOBSTAH_ACC_ORIGINAL=1`. Run with `make acceptance-stage12`.

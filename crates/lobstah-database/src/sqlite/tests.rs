@@ -420,3 +420,21 @@ fn a_rename_ends_the_provisional_state() {
     assert_eq!(store.promote(&tid(1), "x", "y", "c"), Ok(false));
     assert_eq!(store.mark_provisional(&tid(9)), Err(AppError::NotFound));
 }
+
+#[test]
+fn migration_seven_gives_old_rows_no_path_and_the_path_round_trips() {
+    let dir = scratch();
+    let path = dir.db();
+    let conn = Connection::open(&path).unwrap();
+    let old = MIGRATIONS[..6].join("\n");
+    conn.execute_batch(&format!("{old}\nPRAGMA application_id = {APPLICATION_ID}; PRAGMA user_version = 6;")).unwrap();
+    drop(conn);
+    let store = SqliteStore::open(&path).unwrap();
+    store.insert(&task(1, "one")).unwrap();
+    store.insert(&task(2, "two")).unwrap();
+    assert_eq!(store.task_paths(), Ok(vec![]));
+    store.set_task_path(&tid(2), "/t/two").unwrap();
+    assert_eq!(store.task_paths(), Ok(vec![(tid(2), "/t/two".to_owned())]));
+    assert_eq!(store.set_task_path(&tid(9), "/x"), Err(AppError::NotFound));
+    assert_eq!(store.list().unwrap().len(), 2);
+}

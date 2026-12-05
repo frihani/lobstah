@@ -12,6 +12,7 @@ use lobstah_tasks::{AppError, RuntimeInfo, TaskRecord, TaskStore};
 pub struct MemoryStore {
     tasks: Mutex<Vec<TaskRecord>>,
     provisional: Mutex<Vec<TaskId>>,
+    paths: Mutex<Vec<(TaskId, String)>>,
 }
 
 impl TaskStore for MemoryStore {
@@ -54,6 +55,20 @@ impl TaskStore for MemoryStore {
         updated_at.clone_into(&mut task.updated_at);
         marks.retain(|p| p != id);
         Ok(true)
+    }
+
+    fn set_task_path(&self, id: &TaskId, path: &str) -> Result<(), AppError> {
+        if !self.tasks.lock().map_err(|_| AppError::Storage)?.iter().any(|t| t.id == *id) {
+            return Err(AppError::NotFound);
+        }
+        let mut paths = self.paths.lock().map_err(|_| AppError::Storage)?; // no-mut: edited in place
+        paths.retain(|(p, _)| p != id);
+        paths.push((id.clone(), path.to_owned()));
+        Ok(())
+    }
+
+    fn task_paths(&self) -> Result<Vec<(TaskId, String)>, AppError> {
+        Ok(self.paths.lock().map_err(|_| AppError::Storage)?.iter().filter(|(_, p)| !p.is_empty()).cloned().collect())
     }
 
     fn set_lifecycle(&self, id: &TaskId, lifecycle: Lifecycle, updated_at: &str) -> Result<(), AppError> {

@@ -93,6 +93,7 @@ pub struct Facts {
     pub service: Place,
     pub installed: Installed,
     pub first_on_path: Option<PathBuf>,
+    pub config: crate::doctor_config::Fact,
 }
 
 pub fn stat(path: &Path) -> Node {
@@ -305,6 +306,7 @@ pub fn gather(exe: Option<&Path>, lookup: impl Fn(&str) -> Option<OsString>) -> 
         socket,
         ping,
         first_on_path,
+        config: crate::doctor_config::gather(&dirs, lookup("HOME").and_then(|h| h.into_string().ok()).as_deref()),
         dirs,
     }
 }

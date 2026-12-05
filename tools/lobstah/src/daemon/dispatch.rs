@@ -16,12 +16,13 @@ pub fn code_for(error: &AppError) -> ErrorCode {
     }
 }
 
-fn task_json(task: &TaskRecord, alive: bool) -> Value {
+fn task_json(task: &TaskRecord, alive: bool, task_path: &str) -> Value {
     json!({
         "id": task.id.as_str(),
         "short_id": task.short_id.as_str(),
         "title": task.title,
         "slug": task.slug,
+        "task_path": task_path,
         "origin": task.origin,
         "lifecycle": task.lifecycle.as_str(),
         "runtime": task.runtime.as_str(),
@@ -38,8 +39,20 @@ fn task_json(task: &TaskRecord, alive: bool) -> Value {
 }
 
 /// The task view. `tmux_alive` costs one tmux call for a task that should have a session.
-fn view(tasks: &Tasks, task: &TaskRecord) -> Value {
-    task_json(task, tasks.session_alive(task))
+fn view(tasks: &Tasks, task: &TaskRecord, paths: &[(TaskId, String)]) -> Value {
+    let path = paths.iter().find(|(id, _)| *id == task.id).map_or("", |(_, p)| p.as_str());
+    task_json(task, tasks.session_alive(task), path)
+}
+
+/// The views of many tasks. The planned paths are read once, and a storage error is an error.
+fn views(tasks: &Tasks, list: &[TaskRecord]) -> Result<Vec<Value>, AppError> {
+    let paths = tasks.task_paths()?;
+    Ok(list.iter().map(|t| view(tasks, t, &paths)).collect())
+}
+
+/// The view of one task.
+fn one_view(tasks: &Tasks, task: &TaskRecord) -> Result<Value, AppError> {
+    Ok(view(tasks, task, &tasks.task_paths()?))
 }
 
 #[derive(Deserialize)]
@@ -93,11 +106,11 @@ fn action_of(name: &str) -> Result<RecoverAction, AppError> {
     }
 }
 
-fn recovered_json(tasks: &Tasks, recovered: &Recovered) -> Value {
-    match recovered {
+fn recovered_json(tasks: &Tasks, recovered: &Recovered) -> Result<Value, AppError> {
+    Ok(match recovered {
         Recovered::Summary(list) if list.is_empty() => json!({"summary": {}}),
         Recovered::Summary(list) => {
-            json!({"summary": {"interrupted": list.iter().map(|t| view(tasks, t)).collect::<Vec<_>>()}})
+            json!({"summary": {"interrupted": views(tasks, list)?}})
         }
         Recovered::Report(t) => {
             json!({"summary": {}, "report": {"task_id": t.id.as_str(), "title": t.title, "recovery": t.recovery.as_str()}})
@@ -111,7 +124,7 @@ fn recovered_json(tasks: &Tasks, recovered: &Recovered) -> Value {
             };
             json!({"summary": {}, "started": a.resumed, "task_id": a.task_id.as_str(), "tmux_session": a.tmux_session.as_str(), "notice": notice})
         }
-    }
+    })
 }
 
 #[derive(Deserialize)]
@@ -196,11 +209,13 @@ fn dispatch(state: &State, request: &Request) -> Response {
         }),
         "task.list" => with(id, params, |p: ListParams| {
             let list = tasks.list_tasks(p.all)?;
-            Ok(json!({"tasks": list.iter().map(|t| view(tasks, t)).collect::<Vec<_>>()}))
+            Ok(json!({"tasks": views(tasks, &list)?}))
         }),
-        "task.get" => with(id, params, |p: GetParams| Ok(json!({"task": view(tasks, &tasks.get_task(&p.selector)?)}))),
+        "task.get" => {
+            with(id, params, |p: GetParams| Ok(json!({"task": one_view(tasks, &tasks.get_task(&p.selector)?)?})))
+        }
         "task.rename" => {
-            with(id, params, |p: RenameParams| Ok(view(tasks, &tasks.rename_task(&p.selector, &p.title)?)))
+            with(id, params, |p: RenameParams| one_view(tasks, &tasks.rename_task(&p.selector, &p.title)?))
         }
         "task.complete" => with(id, params, |p: ForceParams| {
             let m = tasks.complete_task(&p.selector, force_of(p.force))?;
@@ -249,7 +264,7 @@ fn dispatch(state: &State, request: &Request) -> Response {
         }),
         "task.recover" => with(id, params, |p: RecoverParams| {
             let action = action_of(&p.action)?;
-            Ok(recovered_json(tasks, &tasks.recover_task(&p.selector, action)?))
+            recovered_json(tasks, &tasks.recover_task(&p.selector, action)?)
         }),
         "runtime.started" => with(id, params, |p: RuntimeParams| {
             let (task_id, runtime_id) = ids_of(&p)?;

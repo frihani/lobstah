@@ -47,6 +47,8 @@ const MIGRATIONS: &[&str] = &[
     "ALTER TABLE tasks ADD COLUMN launch_args TEXT NOT NULL DEFAULT '';",
     // 1 while the title and slug still come from the directory. Every row that exists now counts as promoted.
     "ALTER TABLE tasks ADD COLUMN provisional INTEGER NOT NULL DEFAULT 0;",
+    // The planned folder path. Empty text means none. The daemon creates nothing there.
+    "ALTER TABLE tasks ADD COLUMN task_path TEXT NOT NULL DEFAULT '';",
 ];
 
 /// The ownership mark in `PRAGMA application_id`: the ASCII bytes of `LBSR`.
@@ -252,6 +254,29 @@ impl TaskStore for SqliteStore {
             )
             .map_err(|_| AppError::Storage)?;
         Ok(changed > 0)
+    }
+
+    fn set_task_path(&self, id: &TaskId, path: &str) -> Result<(), AppError> {
+        let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
+        let changed = conn
+            .execute("UPDATE tasks SET task_path = ?1 WHERE id = ?2", params![path, id.as_str()])
+            .map_err(|_| AppError::Storage)?;
+        if changed == 0 { Err(AppError::NotFound) } else { Ok(()) }
+    }
+
+    fn task_paths(&self) -> Result<Vec<(TaskId, String)>, AppError> {
+        let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
+        let rows = conn
+            .prepare("SELECT id, task_path FROM tasks WHERE task_path <> '' ORDER BY created_at, rowid")
+            // no-mut: query_map needs &mut Statement
+            .and_then(|mut stmt| {
+                stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
+                    .collect::<Result<Vec<_>, _>>()
+            })
+            .map_err(|_| AppError::Storage)?;
+        rows.into_iter()
+            .map(|(id, path)| TaskId::parse(&id).map(|id| (id, path)).map_err(|_| AppError::Storage))
+            .collect()
     }
 
     fn set_lifecycle(&self, id: &TaskId, lifecycle: Lifecycle, updated_at: &str) -> Result<(), AppError> {

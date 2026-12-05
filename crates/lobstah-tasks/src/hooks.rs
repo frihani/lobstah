@@ -128,6 +128,10 @@ impl Tasks {
         let Some(title) = derive::derive_title(prompt) else { return Ok(()) };
         let taken: Vec<&str> = all.iter().filter(|t| t.id != task.id).map(|t| t.slug.as_str()).collect();
         let slug = naming::unique_slug(&naming::slug(&title, short), short, &taken);
-        self.store.promote(&task.id, &title, &slug, now).map(|_| ())
+        if self.store.promote(&task.id, &title, &slug, now)? {
+            // The path is optional and the daemon has no warning log, so a failure here is dropped.
+            self.plan_folder(task, &slug).ok();
+        }
+        Ok(())
     }
 }

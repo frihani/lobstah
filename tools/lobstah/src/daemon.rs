@@ -10,12 +10,14 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+use crate::folders;
 use crate::ids::UuidSource;
 use lobstah_core::ids::{ClaudeSessionId, RuntimeId, TaskId};
 use lobstah_core::state::{ExitStatus, States, needs_force};
 use lobstah_database::SqliteStore;
 use lobstah_tasks::{
-    AppError, Clock, Deleted, Force, HookEvent, LaunchConfig, NewTask, RecoverAction, Recovered, TaskRecord, Tasks,
+    AppError, Clock, Deleted, FolderPlan, Force, HookEvent, LaunchConfig, NewTask, RecoverAction, Recovered,
+    TaskRecord, Tasks,
 };
 use rustix::fs::{FlockOperation, Mode, flock};
 use rustix::io::Errno;
@@ -211,7 +213,19 @@ fn build_tasks(dirs: &Dirs, socket: &Path, exe: &Path) -> io::Result<Tasks> {
         socket: socket.to_string_lossy().into_owned(),
     };
     let tmux = tmuxconf::Managed::new(&dirs.config, exe, &settings.tmux_socket, |name| std::env::var_os(name));
-    Ok(Tasks::new(Box::new(store), Box::new(tmux), Box::new(SystemClock), Box::new(UuidSource), launch))
+    let tasks = Tasks::new(Box::new(store), Box::new(tmux), Box::new(SystemClock), Box::new(UuidSource), launch);
+    // A missing or bad config turns the folder plan off. `doctor` reports the reason.
+    Ok(match folders::load(&dirs.config, std::env::var("HOME").ok().as_deref()) {
+        folders::Loaded::Plan(r) => {
+            let exists = Box::new(|p: &str| match fs::symlink_metadata(p) {
+                Ok(_) => Ok(true),
+                Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+                Err(_) => Err(AppError::Runtime),
+            });
+            tasks.with_folders(FolderPlan::new(r.root, r.template, exists))
+        }
+        folders::Loaded::Absent | folders::Loaded::Off(_) => tasks,
+    })
 }
 
 /// Runs the daemon in the foreground until SIGTERM or SIGINT.
