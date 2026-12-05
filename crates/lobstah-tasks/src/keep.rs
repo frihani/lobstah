@@ -1,6 +1,6 @@
 //! `keep`: make the task folder and its `task.md`, and keep the header of `task.md` current.
 //!
-//! Every disk effect goes through [`FolderDisk`]. Nothing here deletes, renames a folder or overwrites a file.
+//! Every disk effect goes through [`FolderDisk`]. Nothing here deletes, renames a folder or overwrites a file. The adapter has one delete: a stale `task.md.lobstah-tmp` in `replace`.
 
 use crate::errors::AppError;
 use crate::ports::TaskRecord;
@@ -17,6 +17,7 @@ pub enum Probe {
 }
 
 /// The disk port of the folder features. The daemon passes the `std::fs` adapter.
+/// The only delete allowed behind this port is a stale regular `task.md.lobstah-tmp` beside `task.md`, inside `replace`.
 pub trait FolderDisk: Send + Sync {
     /// True when `root` is absolute, exists as a directory (a symlink is followed) and is neither `/` nor the home directory.
     fn root_usable(&self, root: &str) -> bool;
@@ -47,6 +48,8 @@ pub trait FolderDisk: Send + Sync {
 
     /// Replaces the text of an existing regular file through a temp file in the same folder and a rename.
     /// The file mode stays. A symlink or a missing file changes nothing.
+    /// A stale regular `task.md.lobstah-tmp` beside `task.md` is removed once and the write retried.
+    /// This is the only delete behind the port.
     ///
     /// # Errors
     ///

@@ -1,4 +1,5 @@
-//! The `std::fs` side of the task folder features. It never deletes, never recurses and never follows a leaf symlink.
+//! The `std::fs` side of the task folder features. It never recurses and never follows a leaf symlink.
+//! Its only delete is a stale regular `task.md.lobstah-tmp` beside `task.md`, in `replace`.
 
 use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::io::{ErrorKind, Read, Write};
@@ -31,6 +32,21 @@ fn write_all(file: &mut File, text: &str) -> Result<(), AppError> {
     file.sync_all().map_err(|_| AppError::Runtime)
 }
 
+/// Makes the temp file with `create_new`.
+fn open_temp(temp: &str, mode: u32) -> std::io::Result<File> {
+    OpenOptions::new().write(true).create_new(true).mode(mode).open(temp)
+}
+
+/// True only for a regular file named `task.md.lobstah-tmp` that sits beside a file named `task.md`.
+fn stale_temp(file: &str, temp: &str) -> bool {
+    let (file, temp) = (Path::new(file), Path::new(temp));
+    file.file_name().is_some_and(|n| n == "task.md")
+        && temp.file_name().is_some_and(|n| n == "task.md.lobstah-tmp")
+        && file.parent() == temp.parent()
+        && fs::symlink_metadata(temp).is_ok_and(|m| m.file_type().is_file())
+}
+
+/// The adapter of the port. `replace` holds the only delete: see the module comment.
 impl FolderDisk for StdDisk {
     fn root_usable(&self, root: &str) -> bool {
         let Ok(real) = fs::canonicalize(root) else { return false };
@@ -85,12 +101,15 @@ impl FolderDisk for StdDisk {
         }
         let temp = format!("{file}.lobstah-tmp");
         let mode = meta.permissions().mode() & 0o777;
-        let mut f = OpenOptions::new() // no-mut: write_all needs &mut
-            .write(true)
-            .create_new(true)
-            .mode(mode)
-            .open(&temp)
-            .map_err(|_| AppError::Runtime)?;
+        // no-mut: write_all needs &mut
+        let mut f = match open_temp(&temp, mode) {
+            Err(e) if e.kind() == ErrorKind::AlreadyExists && stale_temp(file, &temp) => {
+                // The only delete in the folder writer: one stale regular temp file, one retry.
+                fs::remove_file(&temp).map_err(|_| AppError::Runtime)?;
+                open_temp(&temp, mode).map_err(|_| AppError::Runtime)?
+            }
+            other => other.map_err(|_| AppError::Runtime)?,
+        };
         write_all(&mut f, text)?;
         fs::set_permissions(&temp, fs::Permissions::from_mode(mode)).map_err(|_| AppError::Runtime)?;
         fs::rename(&temp, file).map_err(|_| AppError::Runtime)
@@ -100,7 +119,7 @@ impl FolderDisk for StdDisk {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::symlink;
+    use std::os::unix::fs::{FileTypeExt, symlink};
     use std::process::Command;
 
     /// A fresh folder under the project `target` directory. Nothing here touches the real notes folder.
@@ -138,14 +157,67 @@ mod tests {
     }
 
     #[test]
-    fn a_stale_temp_file_makes_replace_fail_and_changes_nothing() {
+    fn a_stale_regular_temp_file_is_removed_and_the_edit_succeeds() {
         let dir = scratch("stale");
         let file = dir.join("task.md");
         fs::write(&file, "old\n").unwrap();
         fs::write(dir.join("task.md.lobstah-tmp"), "stale\n").unwrap();
+        disk().replace(&file.to_string_lossy(), "new\n").unwrap();
+        assert_eq!(fs::read_to_string(&file).unwrap(), "new\n");
+        assert!(!dir.join("task.md.lobstah-tmp").exists());
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_stale_symlink_temp_is_kept_and_the_edit_fails() {
+        let dir = scratch("stale-link");
+        let file = dir.join("task.md");
+        fs::write(&file, "old\n").unwrap();
+        fs::write(dir.join("target"), "keep\n").unwrap();
+        let temp = dir.join("task.md.lobstah-tmp");
+        symlink(dir.join("target"), &temp).unwrap();
         assert!(disk().replace(&file.to_string_lossy(), "new\n").is_err());
         assert_eq!(fs::read_to_string(&file).unwrap(), "old\n");
-        assert_eq!(fs::read_to_string(dir.join("task.md.lobstah-tmp")).unwrap(), "stale\n");
+        assert_eq!(fs::read_link(&temp).unwrap(), dir.join("target"));
+        assert_eq!(fs::read_to_string(dir.join("target")).unwrap(), "keep\n");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_stale_directory_temp_is_kept_and_the_edit_fails() {
+        let dir = scratch("stale-dir");
+        let file = dir.join("task.md");
+        fs::write(&file, "old\n").unwrap();
+        fs::create_dir(dir.join("task.md.lobstah-tmp")).unwrap();
+        assert!(disk().replace(&file.to_string_lossy(), "new\n").is_err());
+        assert_eq!(fs::read_to_string(&file).unwrap(), "old\n");
+        assert!(dir.join("task.md.lobstah-tmp").is_dir());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_stale_fifo_temp_is_kept_and_the_edit_fails() {
+        let dir = scratch("stale-fifo");
+        let file = dir.join("task.md");
+        fs::write(&file, "old\n").unwrap();
+        let temp = dir.join("task.md.lobstah-tmp");
+        assert!(Command::new("mkfifo").arg(&temp).status().unwrap().success());
+        assert!(disk().replace(&file.to_string_lossy(), "new\n").is_err());
+        assert_eq!(fs::read_to_string(&file).unwrap(), "old\n");
+        assert!(fs::symlink_metadata(&temp).unwrap().file_type().is_fifo());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_delete_rule_does_not_apply_to_another_file_name() {
+        let dir = scratch("stale-other");
+        let file = dir.join("notes.md");
+        fs::write(&file, "old\n").unwrap();
+        fs::write(dir.join("notes.md.lobstah-tmp"), "stale\n").unwrap();
+        assert!(disk().replace(&file.to_string_lossy(), "new\n").is_err());
+        assert_eq!(fs::read_to_string(&file).unwrap(), "old\n");
+        assert_eq!(fs::read_to_string(dir.join("notes.md.lobstah-tmp")).unwrap(), "stale\n");
         let _ = fs::remove_dir_all(&dir);
     }
 

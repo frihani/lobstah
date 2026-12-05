@@ -571,3 +571,22 @@ fn k22_the_terminal_task_id_matches_exactly_for_keep_and_run_list() {
         assert_eq!(sb.cli_run(&["run", "--list"], &[("LOBSTAH_TASK_ID", t.id)]).unwrap().status, Some(0));
     });
 }
+
+#[test]
+fn k23_done_removes_a_stale_temp_file_and_changes_nothing_else() {
+    with_sandbox!(sb, {
+        setup(&sb, "");
+        let _d = common::started(&sb);
+        let t = named(&sb, "proj", PROMPT);
+        keep(&sb, &t);
+        let path = path_of(&sb, &t.id);
+        let before = md(&path);
+        let stale = Path::new(&path).join("task.md.lobstah-tmp");
+        std::fs::write(&stale, "stale\n").unwrap();
+        finish(&sb, "done", &t);
+        assert!(md(&path).contains("Status: done\n"));
+        assert!(!stale.exists());
+        assert_eq!(entries(Path::new(&path)), ["task.md"]);
+        assert_eq!(md(&path).replace("Status: done\n", "Status: open\n").lines().count(), before.lines().count() + 1);
+    });
+}
