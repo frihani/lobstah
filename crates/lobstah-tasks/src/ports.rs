@@ -150,6 +150,33 @@ pub trait TaskStore: Send + Sync {
     /// Fails with [`AppError::Storage`].
     fn task_paths(&self) -> Result<Vec<(TaskId, String)>, AppError>;
 
+    /// Imported tasks with no planned path, with the path the Go original kept. Empty when nothing was imported.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`AppError::Storage`].
+    fn adopt_candidates(&self) -> Result<Vec<(TaskId, String)>, AppError> {
+        Ok(Vec::new())
+    }
+
+    /// Stores the path of a task that has none, and marks the folder as adopted from the Go original.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`AppError::NotFound`] when the task is gone or already has a path, or with [`AppError::Storage`].
+    fn adopt_path(&self, _id: &TaskId, _path: &str) -> Result<(), AppError> {
+        Err(AppError::Storage)
+    }
+
+    /// True when the folder of the task was adopted from the Go original.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`AppError::NotFound`] or [`AppError::Storage`].
+    fn is_adopted(&self, _id: &TaskId) -> Result<bool, AppError> {
+        Ok(false)
+    }
+
     /// Sets the lifecycle of the task with exactly this id.
     ///
     /// # Errors

@@ -1,9 +1,6 @@
 //! The SQLite task store. One connection behind a mutex. The daemon is the only writer.
 
 use std::fmt;
-use std::fs::{self, OpenOptions, Permissions};
-use std::io::Read;
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::Path;
 use std::sync::Mutex;
 use std::time::Duration;
@@ -13,53 +10,6 @@ use lobstah_core::state::{Runtime, Turn};
 use lobstah_core::task::Lifecycle;
 use lobstah_tasks::{AppError, RuntimeInfo, TaskRecord, TaskStore};
 use rusqlite::{Connection, params};
-
-/// Forward-only migrations. Entry `n` takes the schema from version `n` to `n + 1`.
-const MIGRATIONS: &[&str] = &[
-    "CREATE TABLE tasks (
-        id TEXT PRIMARY KEY,
-        short_id TEXT NOT NULL,
-        title TEXT NOT NULL,
-        slug TEXT NOT NULL,
-        origin TEXT NOT NULL,
-        cwd TEXT NOT NULL,
-        lifecycle TEXT NOT NULL,
-        runtime TEXT NOT NULL,
-        turn TEXT NOT NULL,
-        claude_session_id TEXT NOT NULL,
-        tmux_session TEXT NOT NULL UNIQUE,
-        created_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL
-    ) STRICT;
-    CREATE INDEX tasks_short_id ON tasks (short_id);",
-    // The turn starts as NEW, as the spec names it. Rows written before this slice hold NONE.
-    "ALTER TABLE tasks ADD COLUMN runtime_id TEXT NOT NULL DEFAULT '';
-    UPDATE tasks SET turn = 'NEW' WHERE turn = 'NONE';",
-    // Empty text means not done. Rows already done get their last update time.
-    "ALTER TABLE tasks ADD COLUMN completed_at TEXT NOT NULL DEFAULT '';
-    UPDATE tasks SET completed_at = updated_at WHERE lifecycle = 'DONE';",
-    // Recovery state after a restart, and whether Claude ever started under the task's session id.
-    // A LIVE runtime or a turn past NEW proves Claude started.
-    "ALTER TABLE tasks ADD COLUMN recovery TEXT NOT NULL DEFAULT 'NONE';
-    ALTER TABLE tasks ADD COLUMN claude_started INTEGER NOT NULL DEFAULT 0;
-    UPDATE tasks SET claude_started = 1 WHERE runtime = 'LIVE' OR turn <> 'NEW';",
-    // The extra Claude arguments from create. Each is stored after a unit separator. Empty text is no arguments.
-    "ALTER TABLE tasks ADD COLUMN launch_args TEXT NOT NULL DEFAULT '';",
-    // 1 while the title and slug still come from the directory. Every row that exists now counts as promoted.
-    "ALTER TABLE tasks ADD COLUMN provisional INTEGER NOT NULL DEFAULT 0;",
-    // The planned folder path. Empty text means none. The daemon creates nothing there.
-    "ALTER TABLE tasks ADD COLUMN task_path TEXT NOT NULL DEFAULT '';",
-    // The newest replies of each task, for the run offer. The daemon keeps 10 per task. A deleted task takes them along.
-    "CREATE TABLE task_replies (
-        seq INTEGER PRIMARY KEY AUTOINCREMENT,
-        task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
-        created_at TEXT NOT NULL,
-        body TEXT NOT NULL
-    ) STRICT;
-    CREATE INDEX task_replies_task ON task_replies (task_id, seq);",
-    // The first prompt of a task, at most 4096 bytes, for `task.md`. It is read only by `keep`. Empty text means none.
-    "ALTER TABLE tasks ADD COLUMN first_prompt TEXT NOT NULL DEFAULT '';",
-];
 
 /// The ownership mark in `PRAGMA application_id`: the ASCII bytes of `LBSR`.
 const APPLICATION_ID: i64 = 0x4C42_5352;
@@ -100,64 +50,9 @@ impl From<rusqlite::Error> for StoreError {
     }
 }
 
-/// Creates the file with mode 0600 first. SQLite gives the `-wal` and `-shm` files the same mode.
-fn create_private(path: &Path) -> std::io::Result<()> {
-    OpenOptions::new().write(true).create(true).truncate(false).mode(0o600).open(path)?;
-    fs::set_permissions(path, Permissions::from_mode(0o600))
-}
-
 fn version(conn: &Connection) -> Result<usize, StoreError> {
     let v: u32 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
     Ok(usize::try_from(v).unwrap_or(usize::MAX))
-}
-
-/// The size of the SQLite file header.
-const HEADER_LEN: usize = 100;
-/// The first 16 bytes of every SQLite database file.
-const MAGIC: &[u8; 16] = b"SQLite format 3\0";
-
-/// A big-endian 32-bit header field, or 0 when the header is too short.
-fn be32(header: &[u8], at: usize) -> u32 {
-    header.get(at..at + 4).and_then(|s| <[u8; 4]>::try_from(s).ok()).map_or(0, u32::from_be_bytes)
-}
-
-/// Pure rule: accept an empty file, our application id, or a SQLite header with no schema yet.
-///
-/// Header fields: schema cookie at byte 40, user version at 60, application id at 68.
-fn header_is_ours(header: &[u8]) -> bool {
-    if header.is_empty() {
-        return true;
-    }
-    if header.len() < HEADER_LEN || header.get(..MAGIC.len()) != Some(MAGIC.as_slice()) {
-        return false;
-    }
-    let id = i64::from(be32(header, 68));
-    id == APPLICATION_ID || (id == 0 && be32(header, 60) == 0 && be32(header, 40) == 0)
-}
-
-/// Decides ownership from the file header, with plain file reads only.
-///
-/// A SQLite connection is not used here. Even a read-only one writes side files next to a
-/// database in WAL mode.
-fn check_owner(path: &Path) -> Result<(), StoreError> {
-    let name = path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-    // no-mut: read_to_end needs a mutable reader
-    let mut head = fs::File::open(path).map_err(StoreError::Io)?.take(HEADER_LEN as u64);
-    // no-mut: read_to_end fills the buffer
-    let mut header = Vec::with_capacity(HEADER_LEN);
-    head.read_to_end(&mut header).map_err(StoreError::Io)?;
-    if header_is_ours(&header) { Ok(()) } else { Err(StoreError::NotOurs(name)) }
-}
-
-/// Second check, on the open connection: a header can lag behind a write-ahead log.
-fn check_owner_open(conn: &Connection, path: &Path) -> Result<(), StoreError> {
-    let id: i64 = conn.query_row("PRAGMA application_id", [], |r| r.get(0))?;
-    let objects: i64 = conn.query_row("SELECT count(*) FROM sqlite_master", [], |r| r.get(0))?;
-    if id == APPLICATION_ID || (id == 0 && objects == 0) {
-        Ok(())
-    } else {
-        Err(StoreError::NotOurs(path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned())))
-    }
 }
 
 fn apply(conn: &Connection, to: usize, sql: &str) -> Result<(), StoreError> {
@@ -400,6 +295,18 @@ impl TaskStore for SqliteStore {
         }
     }
 
+    fn adopt_candidates(&self) -> Result<Vec<(TaskId, String)>, AppError> {
+        adopt::candidates(&*self.conn.lock().map_err(|_| AppError::Storage)?)
+    }
+
+    fn adopt_path(&self, id: &TaskId, path: &str) -> Result<(), AppError> {
+        adopt::adopt(&*self.conn.lock().map_err(|_| AppError::Storage)?, id, path)
+    }
+
+    fn is_adopted(&self, id: &TaskId) -> Result<bool, AppError> {
+        adopt::is_adopted(&*self.conn.lock().map_err(|_| AppError::Storage)?, id)
+    }
+
     fn delete(&self, id: &TaskId) -> Result<(), AppError> {
         let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
         let changed =
@@ -408,9 +315,14 @@ impl TaskStore for SqliteStore {
     }
 }
 
+mod adopt;
 mod import;
+mod migrations;
+mod owner;
 mod rows;
 pub use import::{HISTORY_TABLES, HistoryTable, Imported};
+use migrations::MIGRATIONS;
+use owner::{check_owner, check_owner_open, create_private};
 use rows::{COLUMNS, insert_row, row_to_task};
 
 #[cfg(test)]

@@ -40,6 +40,14 @@ fn current_id(env: &HookEnv) -> Result<&str, Failure> {
     }
 }
 
+/// The id of the task of this terminal, checked against the task list by exact id.
+/// An id that names no task fails, so the id text can never match another task by title.
+pub(crate) fn current_task(env: &HookEnv) -> Result<String, Failure> {
+    let id = current_id(env)?;
+    let task = pick(&call(env, "task.list", &json!({"all": true}))?, id)?;
+    Ok(task["id"].as_str().unwrap_or(id).to_owned())
+}
+
 /// Calls the daemon on the socket the terminal names, else on the default socket.
 pub(crate) fn call(env: &HookEnv, method: &str, params: &Value) -> Result<Value, Failure> {
     match &env.socket {

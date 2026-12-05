@@ -11,11 +11,11 @@ use alloc::vec::Vec;
 /// The most bytes read back from a `task.md`.
 pub const MAX_READ_BYTES: usize = 256 * 1024;
 
-/// `YYYY-MM-DD HH:MM` from an RFC 3339 time, in the zone of the input (UTC). Other text is returned as is.
+/// `YYYY-MM-DD HH:MM UTC` from an RFC 3339 time that ends in `Z`. Other text is returned as is.
 #[must_use]
 pub fn stamp(rfc3339: &str) -> String {
     match (rfc3339.get(..10), rfc3339.get(11..16)) {
-        (Some(day), Some(time)) if rfc3339.len() >= 16 => alloc::format!("{day} {time}"),
+        (Some(day), Some(time)) if rfc3339.len() >= 16 && rfc3339.ends_with('Z') => alloc::format!("{day} {time} UTC"),
         _ => rfc3339.to_owned(),
     }
 }
@@ -56,41 +56,50 @@ pub fn is_task(text: &str, short_id: &str) -> bool {
     header.starts_with("# ") && header.lines().any(|l| l.trim_end() == line)
 }
 
+/// The line end of a line: `\r\n`, `\n` or none.
+fn eol(line: &str) -> &str {
+    if line.ends_with("\r\n") {
+        "\r\n"
+    } else if line.ends_with('\n') {
+        "\n"
+    } else {
+        ""
+    }
+}
+
 /// The text with the status changed, or `None` when nothing must change or the header is not ours.
 ///
-/// The first header line must be exactly `Status: open` or `Status: done`, so a status a person set
-/// (`blocked`, `living`) stays. For `done`, a `Completed:` line follows it. For `open`, that line goes.
+/// Only the first `Status:` line of the header and a `Completed:` line right after it change.
+/// That line must be exactly `Status: open` or `Status: done`, so a status a person set (`blocked`, `living`) stays.
+/// For `done`, a `Completed:` line follows it. For `open`, that line goes. The new lines keep the line end of the old ones.
 #[must_use]
 pub fn set_status(text: &str, done: bool, completed: &str) -> Option<String> {
     let end = header_len(text);
-    let header = text.get(..end)?;
-    let lines: Vec<&str> = header.split('\n').collect();
+    let lines: Vec<&str> = text.get(..end)?.split_inclusive('\n').collect();
     let at = lines.iter().position(|l| l.starts_with("Status:"))?;
-    let now = lines.get(at)?.trim_end();
+    let status = *lines.get(at)?;
+    let now = status.trim_end();
     let want = if done { "Status: done" } else { "Status: open" };
     if now != "Status: open" && now != "Status: done" {
         return None;
     }
-    let has_completed = lines.iter().any(|l| l.starts_with("Completed:"));
-    if now == want && has_completed == done {
+    let old = lines.get(at + 1).copied().filter(|l| l.starts_with("Completed:"));
+    if now == want && old.is_some() == done {
         return None;
     }
-    let kept: Vec<String> = lines
-        .iter()
-        .enumerate()
-        .filter(|(_, l)| !l.starts_with("Completed:"))
-        .flat_map(|(i, l)| {
-            if i != at {
-                return alloc::vec![(*l).to_owned()];
-            }
-            let mut v = alloc::vec![want.to_owned()]; // no-mut: one or two lines
-            if done {
-                v.push(alloc::format!("Completed: {completed}"));
-            }
-            v
-        })
-        .collect();
-    Some(alloc::format!("{}{}", kept.join("\n"), text.get(end..)?))
+    // A last line with no line end gets one only while another line follows it.
+    let tail = old.map_or_else(|| eol(status), eol);
+    let first = if done && eol(status).is_empty() {
+        "\n"
+    } else if done {
+        eol(status)
+    } else {
+        tail
+    };
+    let added = if done { alloc::format!("Completed: {completed}{tail}") } else { String::new() };
+    let before = lines.get(..at)?.concat();
+    let after = lines.get(at + 1 + usize::from(old.is_some())..)?.concat();
+    Some(alloc::format!("{before}{want}{first}{added}{after}{}", text.get(end..)?))
 }
 
 #[cfg(test)]
@@ -104,11 +113,11 @@ mod tests {
         let t = render("Fix it", AT, "Desktop", "abc123", "  do the thing\nStatus: x\n# heading\n");
         assert_eq!(
             t,
-            "# Fix it\n\nCreated: 2026-09-07 14:05\nOrigin: Desktop\nTask: abc123\nStatus: open\n\n## Request\n\ndo the thing\nStatus: x\n# heading\n"
+            "# Fix it\n\nCreated: 2026-09-07 14:05 UTC\nOrigin: Desktop\nTask: abc123\nStatus: open\n\n## Request\n\ndo the thing\nStatus: x\n# heading\n"
         );
         assert_eq!(
             render("T", AT, "Desktop", "abc123", " "),
-            "# T\n\nCreated: 2026-09-07 14:05\nOrigin: Desktop\nTask: abc123\nStatus: open\n"
+            "# T\n\nCreated: 2026-09-07 14:05 UTC\nOrigin: Desktop\nTask: abc123\nStatus: open\n"
         );
     }
 
@@ -121,10 +130,17 @@ mod tests {
     }
 
     #[test]
+    fn a_short_id_that_is_a_prefix_of_another_does_not_match() {
+        let t = render("T", AT, "Desktop", "abc123", "");
+        assert!(is_task(&t, "abc123") && !is_task(&t, "abc1234") && !is_task(&t, "abc12"));
+        assert!(!is_task(&render("T", AT, "Desktop", "abc1234", ""), "abc123"));
+    }
+
+    #[test]
     fn done_and_reopen_edit_only_the_header() {
         let t = render("T", AT, "Desktop", "abc123", "Status: open\n# x\nCompleted: never");
-        let done = set_status(&t, true, "2026-09-08 09:00").unwrap_or_default();
-        assert!(done.contains("Status: done\nCompleted: 2026-09-08 09:00\n\n## Request"));
+        let done = set_status(&t, true, "2026-09-08 09:00 UTC").unwrap_or_default();
+        assert!(done.contains("Status: done\nCompleted: 2026-09-08 09:00 UTC\n\n## Request"));
         assert!(done.ends_with("Status: open\n# x\nCompleted: never\n"));
         assert_eq!(set_status(&done, true, "x"), None);
         assert_eq!(set_status(&done, false, "x").unwrap_or_default(), t);
@@ -135,5 +151,46 @@ mod tests {
         assert_eq!(set_status("# T\n\nStatus: living\n", true, "x"), None);
         assert_eq!(set_status("# T\n\nStatus: open - wait\n", true, "x"), None);
         assert_eq!(set_status("no header at all\n", true, "x"), None);
+    }
+
+    #[test]
+    fn only_the_status_line_and_the_completed_line_after_it_change() {
+        let own = "# T\nTask: a\nStatus: open\nCompleted: mine\nStatus: x\n";
+        assert_eq!(
+            set_status(own, true, "D").unwrap_or_default(),
+            "# T\nTask: a\nStatus: done\nCompleted: D\nStatus: x\n"
+        );
+        let later = "# T\nTask: a\nStatus: done\nOrigin: x\nCompleted: mine\n";
+        assert_eq!(
+            set_status(later, false, "D").unwrap_or_default(),
+            "# T\nTask: a\nStatus: open\nOrigin: x\nCompleted: mine\n"
+        );
+    }
+
+    #[test]
+    fn done_then_reopen_gives_back_the_bytes_for_lf_crlf_and_no_final_newline() {
+        for open in [
+            "# T\n\nTask: a\nStatus: open\nOrigin: x\n\n## Request\n\nq\n",
+            "# T\r\n\r\nTask: a\r\nStatus: open\r\nOrigin: x\r\n\r\n## Request\r\n\r\nq\r\n",
+            "# T\nTask: a\nStatus: open",
+            "# T\r\nTask: a\r\nStatus: open",
+        ] {
+            let done = set_status(open, true, "D UTC").unwrap_or_default();
+            assert!(done.contains("Status: done") && done.contains("Completed: D UTC"), "{done:?}");
+            assert_eq!(set_status(&done, false, "x").unwrap_or_default(), open);
+        }
+        assert_eq!(
+            set_status("# T\r\nTask: a\r\nStatus: open\r\n", true, "D").unwrap_or_default(),
+            "# T\r\nTask: a\r\nStatus: done\r\nCompleted: D\r\n"
+        );
+        assert_eq!(set_status("# T\nStatus: open", true, "D").unwrap_or_default(), "# T\nStatus: done\nCompleted: D");
+    }
+
+    #[test]
+    fn a_header_from_before_the_zone_mark_is_still_edited() {
+        let old = "# T\n\nCreated: 2026-09-07 14:05\nTask: a\nStatus: open\n";
+        let done = set_status(old, true, &stamp(AT)).unwrap_or_default();
+        assert_eq!(done, "# T\n\nCreated: 2026-09-07 14:05\nTask: a\nStatus: done\nCompleted: 2026-09-07 14:05 UTC\n");
+        assert_eq!(stamp("2026-09-07T14:05:59+02:00"), "2026-09-07T14:05:59+02:00");
     }
 }

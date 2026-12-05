@@ -6,6 +6,9 @@ use crate::tasks::Tasks;
 use lobstah_core::folder;
 use lobstah_core::ids::TaskId;
 
+/// The Go default of `tasks.archive_dir`.
+pub const DEFAULT_ARCHIVE: &str = "{tasks}/archive/{yyyy}";
+
 /// Tells whether a path is already taken on disk. The daemon passes an `lstat` check.
 /// An error other than "not found" is an `Err`: the path is not known to be free.
 pub type Exists = Box<dyn Fn(&str) -> Result<bool, AppError> + Send + Sync>;
@@ -17,18 +20,26 @@ pub struct FolderPlan {
     exists: Exists,
     pub(crate) disk: Option<Box<dyn crate::keep::FolderDisk>>,
     pub(crate) always: bool,
+    /// The `tasks.archive_dir` text, with the tokens `{tasks}`, `{yyyy}` and `{mm}`.
+    pub(crate) archive: String,
 }
 
 impl FolderPlan {
     /// `root` is an absolute path without a trailing slash. `template` has passed [`folder::check_template`].
     pub fn new(root: String, template: String, exists: Exists) -> Self {
-        Self { root, template, exists, disk: None, always: false }
+        Self { root, template, exists, disk: None, always: false, archive: DEFAULT_ARCHIVE.to_owned() }
     }
 
     /// Adds the disk port that `keep` writes through. `always` makes the folder at the first prompt.
     #[must_use]
     pub fn with_disk(self, disk: Box<dyn crate::keep::FolderDisk>, always: bool) -> Self {
         Self { disk: Some(disk), always, ..self }
+    }
+
+    /// Sets the `tasks.archive_dir` text. It only tells adoption where Go archived folders are.
+    #[must_use]
+    pub fn with_archive(self, archive: String) -> Self {
+        Self { archive, ..self }
     }
 
     pub(crate) fn root(&self) -> &str {

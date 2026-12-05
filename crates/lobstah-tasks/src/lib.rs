@@ -1,5 +1,6 @@
 //! Use cases and the port traits that adapters implement.
 
+mod adopt;
 mod attach;
 mod commands;
 mod create;

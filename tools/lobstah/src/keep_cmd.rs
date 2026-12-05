@@ -39,7 +39,13 @@ fn selector(args: &KeepArgs, env: &HookEnv) -> Result<String, Failure> {
 ///
 /// Fails with [`Usage`] without a task, and with the daemon error otherwise.
 pub fn run(args: &KeepArgs, env: &HookEnv, out: &mut impl Write) -> Result<(), Failure> {
-    let got = current::call(env, "task.keep", &json!({"selector": selector(args, env)?}))?;
+    let words = args.task.join(" ");
+    let task = if words.trim().is_empty() && !env.task_id.is_empty() {
+        current::current_task(env)?
+    } else {
+        selector(args, env)?
+    };
+    let got = current::call(env, "task.keep", &json!({"selector": task}))?;
     if args.json {
         let view = json!({"task_id": got["task_id"], "task_path": got["task_path"], "created": got["created"]});
         return Ok(output::line(out, &view.to_string())?);

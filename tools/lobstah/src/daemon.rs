@@ -216,7 +216,7 @@ fn build_tasks(dirs: &Dirs, socket: &Path, exe: &Path) -> io::Result<Tasks> {
     let tmux = tmuxconf::Managed::new(&dirs.config, exe, &settings.tmux_socket, |name| std::env::var_os(name));
     let tasks = Tasks::new(Box::new(store), Box::new(tmux), Box::new(SystemClock), Box::new(UuidSource), launch);
     // A missing or bad config turns the folder plan off. `doctor` reports the reason.
-    Ok(match folders::load(&dirs.config, std::env::var("HOME").ok().as_deref()) {
+    let tasks = match folders::load(&dirs.config, std::env::var("HOME").ok().as_deref()) {
         folders::Loaded::Plan(r) => {
             let exists = Box::new(|p: &str| match fs::symlink_metadata(p) {
                 Ok(_) => Ok(true),
@@ -225,11 +225,16 @@ fn build_tasks(dirs: &Dirs, socket: &Path, exe: &Path) -> io::Result<Tasks> {
             });
             let home = std::env::var("HOME").ok();
             let always = folders::create_always(&dirs.config);
-            let plan = FolderPlan::new(r.root, r.template, exists).with_disk(Box::new(StdDisk::new(home)), always);
+            let plan = FolderPlan::new(r.root, r.template, exists)
+                .with_archive(folders::archive_dir(&dirs.config))
+                .with_disk(Box::new(StdDisk::new(home)), always);
             tasks.with_folders(plan)
         }
         folders::Loaded::Absent | folders::Loaded::Off(_) => tasks,
-    })
+    };
+    // Imported tasks adopt their Go folder once at start. It reads the disk only and a failure adopts nothing.
+    tasks.adopt_imported();
+    Ok(tasks)
 }
 
 /// Runs the daemon in the foreground until SIGTERM or SIGINT.

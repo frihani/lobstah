@@ -7,6 +7,7 @@ use std::path::Path;
 
 use lobstah_core::taskmd::MAX_READ_BYTES;
 use lobstah_tasks::{AppError, FolderDisk, Probe};
+use rustix::fs::OFlags;
 
 /// The directory mode, as the Go original.
 const DIR_MODE: u32 = 0o755;
@@ -24,8 +25,10 @@ impl StdDisk {
     }
 }
 
+/// Writes the text and flushes it to disk, so a crash cannot leave a partial file that is then adopted.
 fn write_all(file: &mut File, text: &str) -> Result<(), AppError> {
-    file.write_all(text.as_bytes()).map_err(|_| AppError::Runtime)
+    file.write_all(text.as_bytes()).map_err(|_| AppError::Runtime)?;
+    file.sync_all().map_err(|_| AppError::Runtime)
 }
 
 impl FolderDisk for StdDisk {
@@ -50,12 +53,14 @@ impl FolderDisk for StdDisk {
 
     fn read_task_md(&self, folder: &str) -> Option<String> {
         let file = Path::new(folder).join("task.md");
-        let meta = fs::symlink_metadata(&file).ok()?;
-        if !meta.file_type().is_file() {
+        // No-follow refuses a symlink at the open. Non-blocking lets a FIFO open, and the handle check then refuses it.
+        let flags = i32::try_from((OFlags::NOFOLLOW | OFlags::NONBLOCK).bits()).ok()?;
+        let handle = OpenOptions::new().read(true).custom_flags(flags).open(&file).ok()?;
+        if !handle.metadata().ok()?.file_type().is_file() {
             return None;
         }
         let mut text = String::new(); // no-mut: read_to_string needs &mut
-        File::open(&file).ok()?.take(MAX_READ_BYTES as u64 + 1).read_to_string(&mut text).ok()?;
+        handle.take(MAX_READ_BYTES as u64 + 1).read_to_string(&mut text).ok()?;
         (text.len() <= MAX_READ_BYTES).then_some(text)
     }
 
@@ -89,5 +94,70 @@ impl FolderDisk for StdDisk {
         write_all(&mut f, text)?;
         fs::set_permissions(&temp, fs::Permissions::from_mode(mode)).map_err(|_| AppError::Runtime)?;
         fs::rename(&temp, file).map_err(|_| AppError::Runtime)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::symlink;
+    use std::process::Command;
+
+    /// A fresh folder under the project `target` directory. Nothing here touches the real notes folder.
+    fn scratch(name: &str) -> std::path::PathBuf {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target/disk-tests")
+            .join(format!("{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn disk() -> StdDisk {
+        StdDisk::new(None)
+    }
+
+    #[test]
+    fn a_regular_task_md_is_read_and_a_symlink_task_md_is_not() {
+        let dir = scratch("symlink");
+        fs::write(dir.join("real.md"), "# T\n").unwrap();
+        fs::write(dir.join("task.md"), "# T\n").unwrap();
+        assert_eq!(disk().read_task_md(&dir.to_string_lossy()).as_deref(), Some("# T\n"));
+        fs::remove_file(dir.join("task.md")).unwrap();
+        symlink(dir.join("real.md"), dir.join("task.md")).unwrap();
+        assert_eq!(disk().read_task_md(&dir.to_string_lossy()), None);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_fifo_task_md_is_refused_and_the_read_returns() {
+        let dir = scratch("fifo");
+        assert!(Command::new("mkfifo").arg(dir.join("task.md")).status().unwrap().success());
+        assert_eq!(disk().read_task_md(&dir.to_string_lossy()), None);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_stale_temp_file_makes_replace_fail_and_changes_nothing() {
+        let dir = scratch("stale");
+        let file = dir.join("task.md");
+        fs::write(&file, "old\n").unwrap();
+        fs::write(dir.join("task.md.lobstah-tmp"), "stale\n").unwrap();
+        assert!(disk().replace(&file.to_string_lossy(), "new\n").is_err());
+        assert_eq!(fs::read_to_string(&file).unwrap(), "old\n");
+        assert_eq!(fs::read_to_string(dir.join("task.md.lobstah-tmp")).unwrap(), "stale\n");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn replace_and_write_new_leave_the_new_bytes_and_no_temp_file() {
+        let dir = scratch("write");
+        let file = dir.join("task.md");
+        disk().write_new(&file.to_string_lossy(), "one\n").unwrap();
+        assert!(disk().write_new(&file.to_string_lossy(), "two\n").is_err());
+        disk().replace(&file.to_string_lossy(), "three\n").unwrap();
+        assert_eq!(fs::read_to_string(&file).unwrap(), "three\n");
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+        let _ = fs::remove_dir_all(&dir);
     }
 }

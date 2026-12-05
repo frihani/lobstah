@@ -1,7 +1,10 @@
+use super::owner::{MAGIC, header_is_ours};
 use super::rows::{decode_args, encode_args};
 use super::*;
 use lobstah_core::ids::{ClaudeSessionId, SessionName};
 use lobstah_core::state::Recovery;
+use std::fs::{self, Permissions};
+use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -480,7 +483,7 @@ fn migration_eight_adds_the_reply_table_to_a_version_seven_database() {
     drop(conn);
     let store = SqliteStore::open(&dir.db()).unwrap();
     assert_eq!(store.schema_version().unwrap(), MIGRATIONS.len());
-    assert_eq!(MIGRATIONS.len(), 9);
+    assert_eq!(MIGRATIONS.len(), 10);
     store.insert(&task(1, "a")).unwrap();
     store.add_reply(&tid(1), "x", "t", 10).unwrap();
     assert_eq!(store.replies(&tid(1)).unwrap(), ["x"]);
@@ -494,7 +497,7 @@ fn migration_nine_adds_the_first_prompt_and_the_reply_delete_keeps_the_task() {
     conn.execute_batch(&format!("{old}\nPRAGMA application_id = {APPLICATION_ID}; PRAGMA user_version = 8;")).unwrap();
     drop(conn);
     let store = SqliteStore::open(&dir.db()).unwrap();
-    assert_eq!(store.schema_version().unwrap(), 9);
+    assert_eq!(store.schema_version().unwrap(), 10);
     store.insert(&task(1, "a")).unwrap();
     assert_eq!(store.first_prompt(&tid(1)).unwrap(), "");
     store.set_first_prompt(&tid(1), "first").unwrap();
@@ -505,4 +508,33 @@ fn migration_nine_adds_the_first_prompt_and_the_reply_delete_keeps_the_task() {
     store.delete_replies(&tid(1)).unwrap();
     assert!(store.replies(&tid(1)).unwrap().is_empty());
     assert_eq!(store.list().unwrap().len(), 1);
+}
+
+#[test]
+fn migration_ten_and_adoption_use_the_import_table_and_the_empty_path() {
+    let dir = scratch();
+    let store = SqliteStore::open(&dir.db()).unwrap();
+    store.insert(&task(1, "a")).unwrap();
+    store.insert(&task(2, "b")).unwrap();
+    assert!(store.adopt_candidates().unwrap().is_empty(), "no import table");
+    store
+        .conn
+        .lock()
+        .unwrap()
+        .execute_batch(&format!(
+            "CREATE TABLE import_go_tasks (id TEXT, task_path TEXT);
+             INSERT INTO import_go_tasks VALUES ('{}', '/r/a');
+             INSERT INTO import_go_tasks VALUES ('{}', NULL);",
+            tid(1),
+            tid(2)
+        ))
+        .unwrap();
+    assert_eq!(store.adopt_candidates().unwrap(), [(tid(1), "/r/a".to_owned())]);
+    assert!(!store.is_adopted(&tid(1)).unwrap());
+    store.adopt_path(&tid(1), "/r/a").unwrap();
+    assert!(store.is_adopted(&tid(1)).unwrap() && !store.is_adopted(&tid(2)).unwrap());
+    assert_eq!(store.task_paths().unwrap(), [(tid(1), "/r/a".to_owned())]);
+    assert!(store.adopt_candidates().unwrap().is_empty());
+    assert_eq!(store.adopt_path(&tid(1), "/r/other"), Err(AppError::NotFound));
+    assert_eq!(store.is_adopted(&tid(3)), Err(AppError::NotFound));
 }

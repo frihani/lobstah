@@ -68,9 +68,27 @@ const ROOT: AppError =
     AppError::InvalidInput("the tasks root must be an existing directory, and not the home directory or /");
 
 /// The folder name when `path` is exactly `<root>/<name>` and the name passes the name check.
-fn direct_child<'a>(root: &str, path: &'a str) -> Option<&'a str> {
+pub(crate) fn direct_child<'a>(root: &str, path: &'a str) -> Option<&'a str> {
     let name = path.strip_prefix(root)?.strip_prefix('/')?;
     (!name.contains('/') && folder::check_name(name).is_ok()).then_some(name)
+}
+
+const GONE: AppError = AppError::InvalidInput(
+    "the folder this task kept from the Go original is gone, so keep makes no new folder: restore it or rename the task",
+);
+
+/// The adopted folder, reported as is. It is never written. A missing folder is an error, not a new plan:
+/// a new folder would split the task from the folder of its Go history.
+fn adopted_folder(
+    disk: &dyn FolderDisk,
+    claimed: &[(lobstah_core::ids::TaskId, String)],
+    id: &lobstah_core::ids::TaskId,
+) -> Result<(String, bool), AppError> {
+    let path = claimed.iter().find(|(i, _)| i == id).map(|(_, p)| p.clone()).ok_or(GONE)?;
+    match disk.probe(&path)? {
+        Probe::Dir => Ok((path, false)),
+        _ => Err(GONE),
+    }
 }
 
 enum Spot {
@@ -109,6 +127,9 @@ impl Tasks {
             return Err(ROOT);
         }
         let claimed = self.store.task_paths()?;
+        if self.store.is_adopted(&task.id)? {
+            return adopted_folder(disk.as_ref(), &claimed, &task.id);
+        }
         let stored = claimed.iter().find(|(id, _)| *id == task.id).map(|(_, p)| p.clone());
         // A stored path outside the current root, or with a bad name, is planned again under the current root.
         let (first, name) = match stored.as_deref().and_then(|p| direct_child(root, p).map(|n| (p, n))) {
@@ -169,6 +190,10 @@ impl Tasks {
     fn try_mark(&self, task: &TaskRecord, done: bool, now: &str) -> Option<()> {
         let plan = self.folders.as_ref()?;
         let disk = plan.disk.as_ref()?;
+        // A folder adopted from the Go original keeps its Go header. Nothing here edits it.
+        if self.store.is_adopted(&task.id).ok()? {
+            return None;
+        }
         let path = self.store.task_paths().ok()?.into_iter().find(|(id, _)| *id == task.id)?.1;
         direct_child(plan.root(), &path)?;
         if !disk.root_usable(plan.root()) || disk.probe(&path).ok()? != Probe::Dir {

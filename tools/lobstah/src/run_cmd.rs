@@ -81,7 +81,12 @@ pub fn run(args: &RunArgs, env: &HookEnv, out: &mut impl Write) -> Result<(), Fa
             Usage("running a command is not built yet. Use `lobstah run --list` to see the offered commands").into()
         );
     }
-    let mut params = json!({"selector": selector(args, env)?}); // no-mut: the limit is added when given
+    let task = if args.task.join(" ").trim().is_empty() && !env.task_id.is_empty() {
+        current::current_task(env)?
+    } else {
+        selector(args, env)?
+    };
+    let mut params = json!({"selector": task}); // no-mut: the limit is added when given
     if let (Some(limit), Some(map)) = (args.limit, params.as_object_mut()) {
         map.insert("limit".to_owned(), json!(limit));
     }

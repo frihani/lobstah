@@ -168,7 +168,7 @@ fn k01_keep_makes_the_folder_and_task_md_with_the_first_prompt() {
         assert_eq!(Path::new(&path).parent().unwrap(), root);
         let at = field(&sb, &t.id, "created_at");
         let want = format!(
-            "# {PROMPT}\n\nCreated: {} {}\nOrigin: Desktop\nTask: {}\nStatus: open\n\n## Request\n\n{PROMPT}\n",
+            "# {PROMPT}\n\nCreated: {} {} UTC\nOrigin: Desktop\nTask: {}\nStatus: open\n\n## Request\n\n{PROMPT}\n",
             &at[0..10],
             &at[11..16],
             short(&t)
@@ -359,7 +359,7 @@ fn k12_done_flips_the_status_and_reopen_flips_it_back() {
         finish(&sb, "done", &t);
         let after = md(&path);
         let done = field(&sb, &t.id, "completed_at");
-        let stamp = format!("Completed: {} {}", &done[0..10], &done[11..16]);
+        let stamp = format!("Completed: {} {} UTC", &done[0..10], &done[11..16]);
         assert_eq!(after, before.replace("Status: open\n", &format!("Status: done\n{stamp}\n")));
         assert_eq!(sb.cli(&["reopen", &t.id]).unwrap().status, Some(0));
         assert_eq!(md(&path), before);
@@ -542,5 +542,32 @@ fn k21_a_path_outside_the_current_root_is_planned_again() {
         assert!(path.starts_with(new.to_str().unwrap()), "{path}");
         assert!(entries(&old).is_empty(), "nothing is written under the old root");
         assert!(Path::new(&path).join("task.md").is_file());
+    });
+}
+
+#[test]
+fn k22_the_terminal_task_id_matches_exactly_for_keep_and_run_list() {
+    with_sandbox!(sb, {
+        let root = setup(&sb, "");
+        let _d = common::started(&sb);
+        let t = named(&sb, "proj", PROMPT);
+        // The id text is part of the title, so an ordinary selector would match this task.
+        for bad in ["login bug", "acmeco", &short(&t)] {
+            for args in [&["keep"][..], &["run", "--list"][..]] {
+                let o = if args[0] == "keep" {
+                    sb.cli_keep(args, Some(bad)).unwrap()
+                } else {
+                    sb.cli_run(args, &[("LOBSTAH_TASK_ID", bad.to_owned())]).unwrap()
+                };
+                assert!(o.status.is_some_and(|c| c != 0), "{bad} {args:?}: {}{}", o.stdout, o.stderr);
+                assert!(o.stderr.contains("no task has the id"), "{bad} {args:?}: {}", o.stderr);
+            }
+        }
+        assert!(entries(&root).is_empty(), "{:?}", entries(&root));
+        let o = sb.cli_keep(&["keep", "--json"], Some(&t.id)).unwrap();
+        assert_eq!(o.status, Some(0), "{}{}", o.stdout, o.stderr);
+        let got: Value = serde_json::from_str(&o.stdout).unwrap();
+        assert_eq!((got["task_id"].as_str(), got["created"].as_bool()), (Some(t.id.as_str()), Some(true)));
+        assert_eq!(sb.cli_run(&["run", "--list"], &[("LOBSTAH_TASK_ID", t.id)]).unwrap().status, Some(0));
     });
 }

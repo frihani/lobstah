@@ -1,0 +1,50 @@
+//! The forward-only schema steps of the SQLite store.
+
+/// Forward-only migrations. Entry `n` takes the schema from version `n` to `n + 1`.
+pub(super) const MIGRATIONS: &[&str] = &[
+    "CREATE TABLE tasks (
+        id TEXT PRIMARY KEY,
+        short_id TEXT NOT NULL,
+        title TEXT NOT NULL,
+        slug TEXT NOT NULL,
+        origin TEXT NOT NULL,
+        cwd TEXT NOT NULL,
+        lifecycle TEXT NOT NULL,
+        runtime TEXT NOT NULL,
+        turn TEXT NOT NULL,
+        claude_session_id TEXT NOT NULL,
+        tmux_session TEXT NOT NULL UNIQUE,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    ) STRICT;
+    CREATE INDEX tasks_short_id ON tasks (short_id);",
+    // The turn starts as NEW, as the spec names it. Rows written before this slice hold NONE.
+    "ALTER TABLE tasks ADD COLUMN runtime_id TEXT NOT NULL DEFAULT '';
+    UPDATE tasks SET turn = 'NEW' WHERE turn = 'NONE';",
+    // Empty text means not done. Rows already done get their last update time.
+    "ALTER TABLE tasks ADD COLUMN completed_at TEXT NOT NULL DEFAULT '';
+    UPDATE tasks SET completed_at = updated_at WHERE lifecycle = 'DONE';",
+    // Recovery state after a restart, and whether Claude ever started under the task's session id.
+    // A LIVE runtime or a turn past NEW proves Claude started.
+    "ALTER TABLE tasks ADD COLUMN recovery TEXT NOT NULL DEFAULT 'NONE';
+    ALTER TABLE tasks ADD COLUMN claude_started INTEGER NOT NULL DEFAULT 0;
+    UPDATE tasks SET claude_started = 1 WHERE runtime = 'LIVE' OR turn <> 'NEW';",
+    // The extra Claude arguments from create. Each is stored after a unit separator. Empty text is no arguments.
+    "ALTER TABLE tasks ADD COLUMN launch_args TEXT NOT NULL DEFAULT '';",
+    // 1 while the title and slug still come from the directory. Every row that exists now counts as promoted.
+    "ALTER TABLE tasks ADD COLUMN provisional INTEGER NOT NULL DEFAULT 0;",
+    // The planned folder path. Empty text means none. The daemon creates nothing there.
+    "ALTER TABLE tasks ADD COLUMN task_path TEXT NOT NULL DEFAULT '';",
+    // The newest replies of each task, for the run offer. The daemon keeps 10 per task. A deleted task takes them along.
+    "CREATE TABLE task_replies (
+        seq INTEGER PRIMARY KEY AUTOINCREMENT,
+        task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+        created_at TEXT NOT NULL,
+        body TEXT NOT NULL
+    ) STRICT;
+    CREATE INDEX task_replies_task ON task_replies (task_id, seq);",
+    // The first prompt of a task, at most 4096 bytes, for `task.md`. It is read only by `keep`. Empty text means none.
+    "ALTER TABLE tasks ADD COLUMN first_prompt TEXT NOT NULL DEFAULT '';",
+    // 1 when the folder was adopted from the Go original at import. `keep` then never writes its `task.md`.
+    "ALTER TABLE tasks ADD COLUMN adopted INTEGER NOT NULL DEFAULT 0;",
+];
