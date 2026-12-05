@@ -6,6 +6,7 @@ mod create;
 mod errors;
 mod folder;
 mod hooks;
+mod keep;
 mod launch;
 mod lifecycle;
 mod ports;
@@ -17,6 +18,7 @@ mod tests;
 pub use commands::{DEFAULT_OFFER, MAX_OFFER, REPLIES_KEPT};
 pub use errors::AppError;
 pub use folder::FolderPlan;
+pub use keep::{FolderDisk, Kept, Probe};
 pub use launch::{flag_name, owned_advice, owned_flag};
 pub use ports::{
     Attached, Clock, Created, Deleted, Force, HookEvent, IdSource, LaunchConfig, Moved, NewTask, RuntimeInfo,

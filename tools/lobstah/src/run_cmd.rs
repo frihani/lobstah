@@ -24,6 +24,12 @@ impl fmt::Display for Usage {
     }
 }
 
+impl Usage {
+    pub(crate) const fn new(text: &'static str) -> Self {
+        Self(text)
+    }
+}
+
 impl Error for Usage {}
 
 /// The arguments of `run`.

@@ -122,7 +122,7 @@ impl Tasks {
         }
     }
 
-    /// Gives a provisional task the title and slug its first prompt derives. The prompt is not kept.
+    /// Gives a provisional task the title and slug its first prompt derives. The bounded prompt is stored for `task.md`.
     fn promote_from_prompt(
         &self,
         task: &TaskRecord,
@@ -135,8 +135,10 @@ impl Tasks {
         let taken: Vec<&str> = all.iter().filter(|t| t.id != task.id).map(|t| t.slug.as_str()).collect();
         let slug = naming::unique_slug(&naming::slug(&title, short), short, &taken);
         if self.store.promote(&task.id, &title, &slug, now)? {
-            // The path is optional and the daemon has no warning log, so a failure here is dropped.
+            // The prompt, the path and the folder are optional and the daemon has no warning log, so a failure is dropped.
+            self.store.set_first_prompt(&task.id, derive::bounded(prompt, derive::PROMPT_MAX_BYTES)).ok();
             self.plan_folder(task, &slug).ok();
+            self.make_folder_if_always(&TaskRecord { title, slug, ..task.clone() });
         }
         Ok(())
     }

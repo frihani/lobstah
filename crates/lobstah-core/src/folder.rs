@@ -27,7 +27,7 @@ fn time_parts(at: &str) -> Option<[&str; 4]> {
 }
 
 /// Why a name is refused. The text never holds a value from the config.
-fn check_name(name: &str) -> Result<(), &'static str> {
+pub fn check_name(name: &str) -> Result<(), &'static str> {
     if name.is_empty() {
         Err("the name is empty")
     } else if name.len() > MAX_NAME_BYTES {

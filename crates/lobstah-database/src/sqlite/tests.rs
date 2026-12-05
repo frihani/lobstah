@@ -480,8 +480,29 @@ fn migration_eight_adds_the_reply_table_to_a_version_seven_database() {
     drop(conn);
     let store = SqliteStore::open(&dir.db()).unwrap();
     assert_eq!(store.schema_version().unwrap(), MIGRATIONS.len());
-    assert_eq!(MIGRATIONS.len(), 8);
+    assert_eq!(MIGRATIONS.len(), 9);
     store.insert(&task(1, "a")).unwrap();
     store.add_reply(&tid(1), "x", "t", 10).unwrap();
     assert_eq!(store.replies(&tid(1)).unwrap(), ["x"]);
+}
+
+#[test]
+fn migration_nine_adds_the_first_prompt_and_the_reply_delete_keeps_the_task() {
+    let dir = scratch();
+    let old = MIGRATIONS.iter().take(8).copied().collect::<Vec<_>>().join("\n");
+    let conn = Connection::open(dir.db()).unwrap();
+    conn.execute_batch(&format!("{old}\nPRAGMA application_id = {APPLICATION_ID}; PRAGMA user_version = 8;")).unwrap();
+    drop(conn);
+    let store = SqliteStore::open(&dir.db()).unwrap();
+    assert_eq!(store.schema_version().unwrap(), 9);
+    store.insert(&task(1, "a")).unwrap();
+    assert_eq!(store.first_prompt(&tid(1)).unwrap(), "");
+    store.set_first_prompt(&tid(1), "first").unwrap();
+    store.set_first_prompt(&tid(1), "second").unwrap();
+    assert_eq!(store.first_prompt(&tid(1)).unwrap(), "first");
+    assert_eq!(store.first_prompt(&tid(2)), Err(AppError::NotFound));
+    store.add_reply(&tid(1), "x", "t", 10).unwrap();
+    store.delete_replies(&tid(1)).unwrap();
+    assert!(store.replies(&tid(1)).unwrap().is_empty());
+    assert_eq!(store.list().unwrap().len(), 1);
 }

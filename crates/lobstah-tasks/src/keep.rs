@@ -1,0 +1,182 @@
+//! `keep`: make the task folder and its `task.md`, and keep the header of `task.md` current.
+//!
+//! Every disk effect goes through [`FolderDisk`]. Nothing here deletes, renames a folder or overwrites a file.
+
+use crate::errors::AppError;
+use crate::ports::TaskRecord;
+use crate::tasks::Tasks;
+use lobstah_core::{folder, taskmd};
+
+/// What is on disk at a path, without following a symlink.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Probe {
+    Missing,
+    Dir,
+    /// A file, a symlink or anything else.
+    Other,
+}
+
+/// The disk port of the folder features. The daemon passes the `std::fs` adapter.
+pub trait FolderDisk: Send + Sync {
+    /// True when `root` is absolute, exists as a directory (a symlink is followed) and is neither `/` nor the home directory.
+    fn root_usable(&self, root: &str) -> bool;
+
+    /// Looks at the path with `symlink_metadata`.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`AppError::Runtime`] when the answer is not "found" or "not found".
+    fn probe(&self, path: &str) -> Result<Probe, AppError>;
+
+    /// The text of `<folder>/task.md`, only when it is a regular file and not a symlink. Else `None`.
+    fn read_task_md(&self, folder: &str) -> Option<String>;
+
+    /// Creates exactly one directory, not recursive. It fails when the path exists.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`AppError::Runtime`].
+    fn make_dir(&self, path: &str) -> Result<(), AppError>;
+
+    /// Creates the file with `create_new` and writes the text. It fails when the file exists.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`AppError::Runtime`].
+    fn write_new(&self, file: &str, text: &str) -> Result<(), AppError>;
+
+    /// Replaces the text of an existing regular file through a temp file in the same folder and a rename.
+    /// The file mode stays. A symlink or a missing file changes nothing.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`AppError::Runtime`].
+    fn replace(&self, file: &str, text: &str) -> Result<(), AppError>;
+}
+
+/// What `keep_task` did.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Kept {
+    pub task: TaskRecord,
+    pub path: String,
+    /// True only when this call made the folder.
+    pub created: bool,
+}
+
+const OFF: AppError = AppError::InvalidInput("task folders are off: fix the config check shown by `lobstah doctor`");
+const ROOT: AppError =
+    AppError::InvalidInput("the tasks root must be an existing directory, and not the home directory or /");
+
+/// The folder name when `path` is exactly `<root>/<name>` and the name passes the name check.
+fn direct_child<'a>(root: &str, path: &'a str) -> Option<&'a str> {
+    let name = path.strip_prefix(root)?.strip_prefix('/')?;
+    (!name.contains('/') && folder::check_name(name).is_ok()).then_some(name)
+}
+
+enum Spot {
+    Make,
+    Mine,
+    Foreign,
+}
+
+impl Tasks {
+    /// Makes the folder and `task.md` of a task, or reports the ones it already has.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`AppError::InvalidInput`] when folders are off, the root is not usable or the name is taken,
+    /// with [`AppError::Runtime`] on a disk error, or with the lookup or store error.
+    pub fn keep_task(&self, selector: &str) -> Result<Kept, AppError> {
+        let _changing = self.guard()?;
+        let task = self.get_task(selector)?;
+        let (path, created) = self.ensure_folder(&task)?;
+        Ok(Kept { task, path, created })
+    }
+
+    /// With `create_folder: always`, makes the folder at the first prompt. A failure is dropped.
+    pub(crate) fn make_folder_if_always(&self, task: &TaskRecord) {
+        if self.folders.as_ref().is_some_and(|p| p.always) {
+            let _ = self.ensure_folder(task);
+        }
+    }
+
+    /// The caller holds the lock. Returns the folder path and whether this call made it.
+    fn ensure_folder(&self, task: &TaskRecord) -> Result<(String, bool), AppError> {
+        let plan = self.folders.as_ref().ok_or(OFF)?;
+        let disk = plan.disk.as_ref().ok_or(OFF)?;
+        let root = plan.root();
+        if !disk.root_usable(root) {
+            return Err(ROOT);
+        }
+        let claimed = self.store.task_paths()?;
+        let stored = claimed.iter().find(|(id, _)| *id == task.id).map(|(_, p)| p.clone());
+        // A stored path outside the current root, or with a bad name, is planned again under the current root.
+        let (first, name) = match stored.as_deref().and_then(|p| direct_child(root, p).map(|n| (p, n))) {
+            Some((p, n)) => (p.to_owned(), n.to_owned()),
+            None => {
+                let p = plan
+                    .path(task, &task.slug, &claimed)
+                    .ok_or(AppError::InvalidInput("no folder name can be planned"))?;
+                let n =
+                    direct_child(root, &p).ok_or(AppError::InvalidInput("no folder name can be planned"))?.to_owned();
+                (p, n)
+            }
+        };
+        let short = task.short_id.as_str();
+        let spot = |p: &str| -> Result<Spot, AppError> {
+            Ok(match disk.probe(p)? {
+                Probe::Missing => Spot::Make,
+                Probe::Dir if disk.read_task_md(p).is_some_and(|t| taskmd::is_task(&t, short)) => Spot::Mine,
+                _ => Spot::Foreign,
+            })
+        };
+        let (path, found) = match spot(&first)? {
+            Spot::Foreign => {
+                let alt =
+                    folder::with_short_id(&name, short).ok_or(AppError::InvalidInput("the folder name is taken"))?;
+                let alt_path = format!("{root}/{alt}");
+                match spot(&alt_path)? {
+                    Spot::Foreign => {
+                        return Err(AppError::InvalidInput(
+                            "the folder name and the name with the task id are both taken",
+                        ));
+                    }
+                    other => (alt_path, other),
+                }
+            }
+            other => (first, other),
+        };
+        if stored.as_deref() != Some(path.as_str()) {
+            self.store.set_task_path(&task.id, &path)?;
+        }
+        if matches!(found, Spot::Mine) {
+            return Ok((path, false));
+        }
+        disk.make_dir(&path)?;
+        let prompt = self.store.first_prompt(&task.id).unwrap_or_default();
+        let origin = if task.origin.eq_ignore_ascii_case("telegram") { "Telegram" } else { "Desktop" };
+        let text = taskmd::render(&task.title, &task.created_at, origin, short, &prompt);
+        // The directory stays when this write fails: nothing is deleted.
+        disk.write_new(&format!("{path}/task.md"), &text)?;
+        Ok((path, true))
+    }
+
+    /// Sets `Status:` in the task's own `task.md` header, and `Completed:` for done. Every failure is dropped.
+    pub(crate) fn mark_file(&self, task: &TaskRecord, done: bool, now: &str) {
+        let _ = self.try_mark(task, done, now);
+    }
+
+    fn try_mark(&self, task: &TaskRecord, done: bool, now: &str) -> Option<()> {
+        let plan = self.folders.as_ref()?;
+        let disk = plan.disk.as_ref()?;
+        let path = self.store.task_paths().ok()?.into_iter().find(|(id, _)| *id == task.id)?.1;
+        direct_child(plan.root(), &path)?;
+        if !disk.root_usable(plan.root()) || disk.probe(&path).ok()? != Probe::Dir {
+            return None;
+        }
+        let text = disk.read_task_md(&path)?;
+        let next = taskmd::set_status(&text, done, &taskmd::stamp(now))
+            .filter(|_| taskmd::is_task(&text, task.short_id.as_str()))?;
+        disk.replace(&format!("{path}/task.md"), &next).ok()
+    }
+}

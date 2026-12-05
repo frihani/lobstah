@@ -235,6 +235,10 @@ fn dispatch(state: &State, request: &Request) -> Response {
             let (task, commands) = tasks.task_commands(&p.selector, p.limit)?;
             Ok(commands_json(&task, &commands))
         }),
+        "task.keep" => with(id, params, |p: GetParams| {
+            let k = tasks.keep_task(&p.selector)?;
+            Ok(json!({"task_id": k.task.id.as_str(), "task_path": k.path, "created": k.created}))
+        }),
         "task.rename" => {
             with(id, params, |p: RenameParams| one_view(tasks, &tasks.rename_task(&p.selector, &p.title)?))
         }

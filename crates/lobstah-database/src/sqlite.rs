@@ -57,6 +57,8 @@ const MIGRATIONS: &[&str] = &[
         body TEXT NOT NULL
     ) STRICT;
     CREATE INDEX task_replies_task ON task_replies (task_id, seq);",
+    // The first prompt of a task, at most 4096 bytes, for `task.md`. It is read only by `keep`. Empty text means none.
+    "ALTER TABLE tasks ADD COLUMN first_prompt TEXT NOT NULL DEFAULT '';",
 ];
 
 /// The ownership mark in `PRAGMA application_id`: the ASCII bytes of `LBSR`.
@@ -373,6 +375,29 @@ impl TaskStore for SqliteStore {
             // no-mut: query_map needs &mut Statement
             .and_then(|mut stmt| stmt.query_map(params![id.as_str()], |r| r.get::<_, String>(0))?.collect());
         rows.map_err(|_| AppError::Storage)
+    }
+
+    fn delete_replies(&self, id: &TaskId) -> Result<(), AppError> {
+        let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
+        conn.execute("DELETE FROM task_replies WHERE task_id = ?1", params![id.as_str()])
+            .map(|_| ())
+            .map_err(|_| AppError::Storage)
+    }
+
+    fn set_first_prompt(&self, id: &TaskId, prompt: &str) -> Result<(), AppError> {
+        let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
+        let sql = "UPDATE tasks SET first_prompt = ?1 WHERE id = ?2 AND first_prompt = ''";
+        conn.execute(sql, params![prompt, id.as_str()]).map(|_| ()).map_err(|_| AppError::Storage)
+    }
+
+    fn first_prompt(&self, id: &TaskId) -> Result<String, AppError> {
+        let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
+        let found = conn.query_row("SELECT first_prompt FROM tasks WHERE id = ?1", params![id.as_str()], |r| r.get(0));
+        match found {
+            Ok(text) => Ok(text),
+            Err(rusqlite::Error::QueryReturnedNoRows) => Err(AppError::NotFound),
+            Err(_) => Err(AppError::Storage),
+        }
     }
 
     fn delete(&self, id: &TaskId) -> Result<(), AppError> {

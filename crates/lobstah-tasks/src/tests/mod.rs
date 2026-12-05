@@ -22,6 +22,7 @@ struct Mem {
     provisional: Arc<Mutex<Vec<TaskId>>>,
     paths: Arc<Mutex<Vec<(TaskId, String)>>>,
     replies: Arc<Mutex<Vec<(TaskId, String)>>>,
+    prompts: Arc<Mutex<Vec<(TaskId, String)>>>,
     fail_add_reply: bool,
     fail_insert: bool,
     fail_task_paths: bool,
@@ -146,6 +147,21 @@ impl TaskStore for Mem {
     fn replies(&self, id: &TaskId) -> Result<Vec<String>, AppError> {
         let all = self.replies.lock().map_err(|_| AppError::Storage)?;
         Ok(all.iter().rev().filter(|(t, _)| t == id).map(|(_, b)| b.clone()).collect())
+    }
+
+    fn delete_replies(&self, id: &TaskId) -> Result<(), AppError> {
+        self.replies.lock().map_err(|_| AppError::Storage)?.retain(|(t, _)| t != id);
+        Ok(())
+    }
+
+    fn set_first_prompt(&self, id: &TaskId, prompt: &str) -> Result<(), AppError> {
+        self.prompts.lock().map_err(|_| AppError::Storage)?.push((id.clone(), prompt.to_owned()));
+        Ok(())
+    }
+
+    fn first_prompt(&self, id: &TaskId) -> Result<String, AppError> {
+        let all = self.prompts.lock().map_err(|_| AppError::Storage)?;
+        Ok(all.iter().find(|(t, _)| t == id).map(|(_, p)| p.clone()).unwrap_or_default())
     }
 
     fn delete(&self, id: &TaskId) -> Result<(), AppError> {

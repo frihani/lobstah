@@ -14,6 +14,7 @@ pub struct MemoryStore {
     provisional: Mutex<Vec<TaskId>>,
     paths: Mutex<Vec<(TaskId, String)>>,
     replies: Mutex<Vec<(TaskId, String)>>,
+    prompts: Mutex<Vec<(TaskId, String)>>,
 }
 
 impl TaskStore for MemoryStore {
@@ -134,6 +135,24 @@ impl TaskStore for MemoryStore {
     fn replies(&self, id: &TaskId) -> Result<Vec<String>, AppError> {
         let all = self.replies.lock().map_err(|_| AppError::Storage)?;
         Ok(all.iter().rev().filter(|(t, _)| t == id).map(|(_, b)| b.clone()).collect())
+    }
+
+    fn delete_replies(&self, id: &TaskId) -> Result<(), AppError> {
+        self.replies.lock().map_err(|_| AppError::Storage)?.retain(|(t, _)| t != id);
+        Ok(())
+    }
+
+    fn set_first_prompt(&self, id: &TaskId, prompt: &str) -> Result<(), AppError> {
+        let mut all = self.prompts.lock().map_err(|_| AppError::Storage)?; // no-mut: edited in place
+        if !all.iter().any(|(t, _)| t == id) {
+            all.push((id.clone(), prompt.to_owned()));
+        }
+        Ok(())
+    }
+
+    fn first_prompt(&self, id: &TaskId) -> Result<String, AppError> {
+        let all = self.prompts.lock().map_err(|_| AppError::Storage)?;
+        Ok(all.iter().find(|(t, _)| t == id).map(|(_, p)| p.clone()).unwrap_or_default())
     }
 
     fn delete(&self, id: &TaskId) -> Result<(), AppError> {

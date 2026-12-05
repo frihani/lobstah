@@ -227,11 +227,14 @@ fn n08_non_ascii_text_is_not_cut_inside_a_character() {
 }
 
 #[test]
-fn n09_text_past_the_title_is_not_kept_anywhere() {
+fn n09_text_past_the_title_is_in_no_output_and_text_past_the_bound_is_not_stored() {
     with_sandbox!(sb, _d, {
         let t = started(&sb, "proj");
         let marker = "ZQXMARKERPAST72";
-        prompt(&sb, &t, &format!("{} {marker}", "a".repeat(80)));
+        // The owner decided that the daemon stores the first prompt, cut to 4096 bytes, for `task.md`.
+        // So `marker` may be in the database. `far` is past the cut and must be in no file.
+        let far = "ZQXMARKERPAST4096";
+        prompt(&sb, &t, &format!("{} {marker} {} {far}", "a".repeat(80), "b".repeat(4096)));
         let mut seen = String::new(); // no-mut: output is appended
         for args in [vec!["list"], vec!["list", "--json"], vec!["list", "--all"]] {
             let o = sb.cli(&args).unwrap();
@@ -246,16 +249,20 @@ fn n09_text_past_the_title_is_not_kept_anywhere() {
         let doctor = sb.doctor(&["doctor"], &opts).unwrap();
         seen.push_str(&doctor.stdout);
         seen.push_str(&doctor.stderr);
-        assert!(!seen.contains(marker), "a CLI output has the marker");
+        assert!(!seen.contains(marker) && !seen.contains(far), "a CLI output has a marker");
         assert_eq!(field(&sb, &t.id, "title").chars().count(), 72);
         let mut all = Vec::new(); // no-mut: files fills it
         files(sb.root(), &mut all);
+        let mut stored = false; // no-mut: set when a database file holds the first marker
         for (path, bytes) in all {
             let text = String::from_utf8_lossy(&bytes);
             let name = path.file_name().unwrap().to_string_lossy().into_owned();
-            let ours = name.contains(".db") || name.contains("log");
-            assert!(!ours || !text.contains(marker), "{} has the marker", path.display());
+            let (db, log) = (name.contains(".db"), name.contains("log"));
+            assert!(!log || !text.contains(marker), "{} has the marker", path.display());
+            assert!(!(db || log) || !text.contains(far), "{} has text past the cut", path.display());
+            stored |= db && text.contains(marker);
         }
+        assert!(stored, "the first prompt is not in the database");
     });
 }
 

@@ -78,6 +78,14 @@ pub fn load(config_dir: &Path, home: Option<&str>) -> Loaded {
     load_file(&config_dir.join(FILE_NAME), home)
 }
 
+/// True when `tasks.create_folder` is `always`. Any read or parse problem means `on_demand`.
+pub fn create_always(config_dir: &Path) -> bool {
+    read_bounded(&config_dir.join(FILE_NAME))
+        .ok()
+        .and_then(|text| config::parse(&text).ok())
+        .is_some_and(|c| c.create_folder == Some(config::CreateFolder::Always))
+}
+
 fn load_file(path: &Path, home: Option<&str>) -> Loaded {
     match read_bounded(path) {
         Err(e) if e.kind() == ErrorKind::NotFound => Loaded::Absent,

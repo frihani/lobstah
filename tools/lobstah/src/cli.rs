@@ -16,6 +16,7 @@ use crate::current::{self, Lifecycle};
 use crate::daemon::{self, DaemonError, Settings};
 use crate::doctor;
 use crate::importer;
+use crate::keep_cmd::{self, KeepArgs};
 use crate::new_task::{self, Attach, Request, Terminal};
 use crate::output;
 use crate::paths::Dirs;
@@ -138,6 +139,8 @@ enum Command {
     },
     /// List the `! command` lines in a task's recent replies. Running a command is not built yet
     Run(RunArgs),
+    /// Make the task folder and its task.md, and print the folder path
+    Keep(KeepArgs),
     /// Rename a task
     Rename {
         /// Task id, short id, slug or part of the title
@@ -270,6 +273,7 @@ fn execute(
             return Ok(doctor::run(out, hook_env.exe.as_deref(), doctor::Format::from_flag(*json))?);
         }
         Command::Run(args) => run_cmd::run(args, hook_env, out)?,
+        Command::Keep(args) => keep_cmd::run(args, hook_env, out)?,
         Command::Rename { task, title } => {
             let done = call("task.rename", &json!({"selector": task, "title": title.join(" ")}))?;
             output::line(out, &format!("Renamed: {}", done["title"].as_str().unwrap_or("")))?;

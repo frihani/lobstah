@@ -50,11 +50,18 @@ impl Tasks {
         let now = self.clock.now();
         if !finishing {
             self.store.set_lifecycle(&task.id, to, &now)?;
+            self.mark_file(&task, false, &now);
             return Ok(Moved { task: TaskRecord { lifecycle: to, updated_at: now, ..task }, changed: true });
         }
         // One write: a finished task has no runtime and no turn in flight. Save first, then stop the session.
         let turn = end_turn(task.turn);
         self.store.set_ended(&task.id, to, Runtime::None, turn, &now)?;
+        // Both are optional: the state is saved, and a failure here never fails the action.
+        if action == Action::Archive {
+            self.store.delete_replies(&task.id).ok();
+        } else {
+            self.mark_file(&task, true, &now);
+        }
         // Best effort: the state is saved, and the session may already be gone.
         let _ = self.tmux.kill_session(&task.tmux_session);
         Ok(Moved {

@@ -199,6 +199,27 @@ pub trait TaskStore: Send + Sync {
     /// Fails with [`AppError::Storage`].
     fn replies(&self, id: &TaskId) -> Result<Vec<String>, AppError>;
 
+    /// Drops every stored reply of the task. The task stays.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`AppError::Storage`].
+    fn delete_replies(&self, id: &TaskId) -> Result<(), AppError>;
+
+    /// Stores the first prompt of the task, once. A second call changes nothing. The text is private.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`AppError::Storage`].
+    fn set_first_prompt(&self, id: &TaskId, prompt: &str) -> Result<(), AppError>;
+
+    /// The stored first prompt, or empty text when the task has none. Only `keep` reads it.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`AppError::NotFound`] or [`AppError::Storage`].
+    fn first_prompt(&self, id: &TaskId) -> Result<String, AppError>;
+
     /// Removes the task with exactly this id, with its stored replies.
     ///
     /// # Errors

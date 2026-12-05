@@ -15,18 +15,30 @@ pub struct FolderPlan {
     root: String,
     template: String,
     exists: Exists,
+    pub(crate) disk: Option<Box<dyn crate::keep::FolderDisk>>,
+    pub(crate) always: bool,
 }
 
 impl FolderPlan {
     /// `root` is an absolute path without a trailing slash. `template` has passed [`folder::check_template`].
     pub fn new(root: String, template: String, exists: Exists) -> Self {
-        Self { root, template, exists }
+        Self { root, template, exists, disk: None, always: false }
+    }
+
+    /// Adds the disk port that `keep` writes through. `always` makes the folder at the first prompt.
+    #[must_use]
+    pub fn with_disk(self, disk: Box<dyn crate::keep::FolderDisk>, always: bool) -> Self {
+        Self { disk: Some(disk), always, ..self }
+    }
+
+    pub(crate) fn root(&self) -> &str {
+        &self.root
     }
 
     /// The path for a task, or `None` when the name does not render or the disk cannot be checked.
     ///
     /// A name another task or the disk already holds gets the short id added.
-    fn path(&self, task: &TaskRecord, slug: &str, claimed: &[(TaskId, String)]) -> Option<String> {
+    pub(crate) fn path(&self, task: &TaskRecord, slug: &str, claimed: &[(TaskId, String)]) -> Option<String> {
         let name = folder::render(&self.template, &task.created_at, slug).ok()?;
         let taken = |path: &str| -> Option<bool> {
             if claimed.iter().any(|(id, p)| *id != task.id && p == path) {

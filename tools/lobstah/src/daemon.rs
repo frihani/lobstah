@@ -10,6 +10,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+use crate::folder_disk::StdDisk;
 use crate::folders;
 use crate::ids::UuidSource;
 use lobstah_core::ids::{ClaudeSessionId, RuntimeId, TaskId};
@@ -222,7 +223,10 @@ fn build_tasks(dirs: &Dirs, socket: &Path, exe: &Path) -> io::Result<Tasks> {
                 Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
                 Err(_) => Err(AppError::Runtime),
             });
-            tasks.with_folders(FolderPlan::new(r.root, r.template, exists))
+            let home = std::env::var("HOME").ok();
+            let always = folders::create_always(&dirs.config);
+            let plan = FolderPlan::new(r.root, r.template, exists).with_disk(Box::new(StdDisk::new(home)), always);
+            tasks.with_folders(plan)
         }
         folders::Loaded::Absent | folders::Loaded::Off(_) => tasks,
     })
