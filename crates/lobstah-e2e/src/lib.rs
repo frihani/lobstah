@@ -9,6 +9,7 @@ mod doctor;
 mod error;
 mod fake;
 mod rpc;
+mod run_cmd;
 mod sandbox;
 mod service;
 mod tmux;

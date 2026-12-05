@@ -13,6 +13,7 @@ pub struct MemoryStore {
     tasks: Mutex<Vec<TaskRecord>>,
     provisional: Mutex<Vec<TaskId>>,
     paths: Mutex<Vec<(TaskId, String)>>,
+    replies: Mutex<Vec<(TaskId, String)>>,
 }
 
 impl TaskStore for MemoryStore {
@@ -117,7 +118,26 @@ impl TaskStore for MemoryStore {
         Ok(())
     }
 
+    fn add_reply(&self, id: &TaskId, body: &str, _created_at: &str, keep: usize) -> Result<(), AppError> {
+        let mut all = self.replies.lock().map_err(|_| AppError::Storage)?; // no-mut: edited in place
+        all.push((id.clone(), body.to_owned()));
+        let mine = all.iter().filter(|(t, _)| t == id).count();
+        let mut extra = mine.saturating_sub(keep); // no-mut: counts down while the oldest go
+        all.retain(|(t, _)| {
+            let old = t == id && extra > 0;
+            extra -= usize::from(old);
+            !old
+        });
+        Ok(())
+    }
+
+    fn replies(&self, id: &TaskId) -> Result<Vec<String>, AppError> {
+        let all = self.replies.lock().map_err(|_| AppError::Storage)?;
+        Ok(all.iter().rev().filter(|(t, _)| t == id).map(|(_, b)| b.clone()).collect())
+    }
+
     fn delete(&self, id: &TaskId) -> Result<(), AppError> {
+        self.replies.lock().map_err(|_| AppError::Storage)?.retain(|(t, _)| t != id);
         let mut guard = self.tasks.lock().map_err(|_| AppError::Storage)?; // no-mut: the guard is edited in place
         let before = guard.len();
         guard.retain(|t| t.id != *id);

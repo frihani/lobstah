@@ -278,12 +278,14 @@ fn n10_the_session_name_stays_and_done_still_ends_the_session() {
 }
 
 #[test]
-fn n11_a_slash_command_prompt_becomes_the_title_text() {
+fn n11_a_slash_command_prompt_names_nothing_and_the_next_prompt_does() {
     with_sandbox!(sb, _d, {
         let t = started(&sb, "proj");
         prompt(&sb, &t, "/retitle foo");
-        assert_eq!(field(&sb, &t.id, "title"), "/retitle foo");
-        assert_eq!(field(&sb, &t.id, "slug"), "retitle-foo");
+        assert_eq!(field(&sb, &t.id, "title"), "proj");
+        assert!(field(&sb, &t.id, "slug").starts_with("proj"));
+        prompt(&sb, &t, "Now a real prompt for the task.");
+        assert_eq!(field(&sb, &t.id, "title"), "Now a real prompt for the task.");
     });
 }
 

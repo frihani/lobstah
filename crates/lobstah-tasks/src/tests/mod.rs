@@ -4,6 +4,7 @@ mod exits;
 mod folders;
 mod lifecycle;
 mod recover;
+mod replies;
 use crate::*;
 use exits::*;
 use lifecycle::*;
@@ -20,6 +21,8 @@ struct Mem {
     rows: Arc<Mutex<Vec<TaskRecord>>>,
     provisional: Arc<Mutex<Vec<TaskId>>>,
     paths: Arc<Mutex<Vec<(TaskId, String)>>>,
+    replies: Arc<Mutex<Vec<(TaskId, String)>>>,
+    fail_add_reply: bool,
     fail_insert: bool,
     fail_task_paths: bool,
     fail_set_task_path: bool,
@@ -121,6 +124,28 @@ impl TaskStore for Mem {
         (row.runtime, row.recovery, row.claude_started) = (info.runtime, info.recovery, info.claude_started);
         at.clone_into(&mut row.updated_at);
         Ok(())
+    }
+
+    fn add_reply(&self, id: &TaskId, body: &str, _at: &str, keep: usize) -> Result<(), AppError> {
+        if self.fail_add_reply {
+            return Err(AppError::Storage);
+        }
+        let mut all = self.replies.lock().map_err(|_| AppError::Storage)?; // no-mut: edited in place
+        all.push((id.clone(), body.to_owned()));
+        let mine: Vec<usize> = all.iter().enumerate().filter(|(_, (t, _))| t == id).map(|(i, _)| i).collect();
+        let cut = mine.len().saturating_sub(keep);
+        let gone: Vec<usize> = mine.into_iter().take(cut).collect();
+        let mut index = 0; // no-mut: counts rows while retain walks them
+        all.retain(|_| {
+            index += 1;
+            !gone.contains(&(index - 1))
+        });
+        Ok(())
+    }
+
+    fn replies(&self, id: &TaskId) -> Result<Vec<String>, AppError> {
+        let all = self.replies.lock().map_err(|_| AppError::Storage)?;
+        Ok(all.iter().rev().filter(|(t, _)| t == id).map(|(_, b)| b.clone()).collect())
     }
 
     fn delete(&self, id: &TaskId) -> Result<(), AppError> {

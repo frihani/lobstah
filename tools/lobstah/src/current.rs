@@ -41,7 +41,7 @@ fn current_id(env: &HookEnv) -> Result<&str, Failure> {
 }
 
 /// Calls the daemon on the socket the terminal names, else on the default socket.
-fn call(env: &HookEnv, method: &str, params: &Value) -> Result<Value, Failure> {
+pub(crate) fn call(env: &HookEnv, method: &str, params: &Value) -> Result<Value, Failure> {
     match &env.socket {
         Some(socket) => Ok(rpc::call(socket, method, params)?),
         None => default_call(method, params),

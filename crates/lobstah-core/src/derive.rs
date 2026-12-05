@@ -13,6 +13,9 @@ pub const PROMPT_MAX_BYTES: usize = 4096;
 
 /// Turns a first prompt into a title. `None` when nothing is left, such as an empty prompt or only marks.
 pub fn derive_title(prompt: &str) -> Option<String> {
+    if is_slash_command(prompt) {
+        return None;
+    }
     let paragraph = first_paragraph(prompt);
     let sentence = first_sentence(&paragraph);
     let use_sentence = strip_markdown(sentence).trim().chars().count() >= SENTENCE_MIN;
@@ -21,6 +24,17 @@ pub fn derive_title(prompt: &str) -> Option<String> {
     let is_mark = |c: char| matches!(c, '*' | '_' | '#' | '>' | '-' | '+' | '`' | ' ');
     let only_marks = title.chars().all(is_mark);
     (!only_marks).then_some(title) // an empty title is only marks too
+}
+
+/// True when the first token is a Claude Code slash command such as `/clear` or `/retitle foo`.
+///
+/// The first non-space character is `/`, a letter follows, and the first token has no second `/`.
+/// A path such as `/home/dev/x is broken` has a second `/`. `/ foo` has no letter. Both name the task.
+/// A one-segment path such as `/tmp is full` reads as a command.
+#[must_use]
+pub fn is_slash_command(prompt: &str) -> bool {
+    let token = prompt.split_whitespace().next().unwrap_or_default();
+    token.strip_prefix('/').is_some_and(|name| name.starts_with(|c: char| c.is_alphabetic()) && !name.contains('/'))
 }
 
 /// The longest prefix of `text` that is at most `max` bytes and ends on a character boundary.
@@ -239,8 +253,20 @@ mod tests {
     }
 
     #[test]
-    fn a_slash_command_is_kept_as_text() {
-        assert_eq!(t("/retitle foo"), "/retitle foo");
+    fn a_slash_command_names_nothing() {
+        assert_eq!(derive_title("/retitle foo"), None);
+        for p in ["/clear", "  /model opus", "\n/retitle foo\nbar", "/plugin:cmd x", "/é"] {
+            assert_eq!(derive_title(p), None, "{p}");
+        }
+    }
+
+    #[test]
+    fn a_path_or_lone_slash_still_names_the_task() {
+        assert_eq!(t("/home/dev/x is broken"), "/home/dev/x is broken");
+        assert_eq!(t("/ foo bar baz"), "/ foo bar baz");
+        assert_eq!(t("/1 item"), "/1 item");
+        assert_eq!(t("x /clear"), "x /clear");
+        assert!(!is_slash_command(""));
     }
 
     #[test]

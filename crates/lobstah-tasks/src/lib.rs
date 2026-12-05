@@ -1,6 +1,7 @@
 //! Use cases and the port traits that adapters implement.
 
 mod attach;
+mod commands;
 mod create;
 mod errors;
 mod folder;
@@ -13,6 +14,7 @@ mod tasks;
 #[cfg(test)]
 mod tests;
 
+pub use commands::{DEFAULT_OFFER, MAX_OFFER, REPLIES_KEPT};
 pub use errors::AppError;
 pub use folder::FolderPlan;
 pub use launch::{flag_name, owned_advice, owned_flag};

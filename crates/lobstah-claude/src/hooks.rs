@@ -100,15 +100,24 @@ fn bounded(text: &str, max: usize) -> &str {
     text.get(..end).unwrap_or_default()
 }
 
-/// The fields the daemon uses. Only `UserPromptSubmit` keeps text, cut to [`PROMPT_MAX`] bytes.
+/// Most bytes of a reply sent to the daemon.
+pub const REPLY_MAX: usize = 65536;
+
+/// The fields the daemon uses. Only two carry text: the prompt of `UserPromptSubmit`, cut to [`PROMPT_MAX`] bytes,
+/// and `last_assistant_message` of `Stop`, cut to [`REPLY_MAX`] bytes.
 fn slim(event: &Value) -> Value {
     let name = event.get("hook_event_name").cloned().unwrap_or(Value::Null);
     let session = event.get("session_id").cloned().unwrap_or(Value::Null);
-    let prompt = event.get("prompt").and_then(Value::as_str);
-    match (name.as_str(), prompt) {
-        (Some("UserPromptSubmit"), Some(text)) => {
+    let text = |key: &str| event.get(key).and_then(Value::as_str);
+    match (name.as_str(), text("prompt"), text("last_assistant_message")) {
+        (Some("UserPromptSubmit"), Some(text), _) => {
             json!({"hook_event_name": name, "session_id": session, "prompt": bounded(text, PROMPT_MAX)})
         }
+        (Some("Stop"), _, Some(text)) => json!({
+            "hook_event_name": name,
+            "session_id": session,
+            "last_assistant_message": bounded(text, REPLY_MAX)
+        }),
         _ => json!({"hook_event_name": name, "session_id": session}),
     }
 }
@@ -241,9 +250,23 @@ mod tests {
         assert_eq!(sent.as_object().map(serde_json::Map::len), Some(3));
         let text = sent["prompt"].as_str().unwrap();
         assert!(text.len() <= PROMPT_MAX && text.chars().all(|c| c == 'é') && text.len() > PROMPT_MAX - 2);
-        let stop =
-            json!({"hook_event_name": "Stop", "session_id": "s1", "prompt": "secret", "last_assistant_message": "m"});
+        let stop = json!({"hook_event_name": "Stop", "session_id": "s1", "prompt": "secret", "other": "x"});
         assert_eq!(slim(&stop), json!({"hook_event_name": "Stop", "session_id": "s1"}));
+        let start = json!({"hook_event_name": "SessionStart", "session_id": "s1", "last_assistant_message": "m"});
+        assert_eq!(slim(&start), json!({"hook_event_name": "SessionStart", "session_id": "s1"}));
+    }
+
+    #[test]
+    fn a_stop_carries_its_reply_cut_on_a_character_boundary() {
+        let long = format!("a{}", "é".repeat(REPLY_MAX));
+        let stop = json!({"hook_event_name": "Stop", "session_id": "s1", "last_assistant_message": long, "x": 1});
+        let sent = slim(&stop);
+        assert_eq!(sent.as_object().map(serde_json::Map::len), Some(3));
+        let text = sent["last_assistant_message"].as_str().unwrap();
+        assert_eq!(text.len(), REPLY_MAX - 1);
+        assert!(text.starts_with('a') && text.chars().skip(1).all(|c| c == 'é'));
+        let short = json!({"hook_event_name": "Stop", "session_id": "s1", "last_assistant_message": "! ls"});
+        assert_eq!(slim(&short)["last_assistant_message"], "! ls");
     }
 
     #[test]

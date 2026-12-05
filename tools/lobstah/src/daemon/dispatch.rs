@@ -153,7 +153,8 @@ fn force_of(force: bool) -> Force {
     if force { Force::Yes } else { Force::No }
 }
 
-/// Reads the event fields the app uses. The prompt is read for `UserPromptSubmit` only. Other fields stay unread.
+/// Reads the event fields the app uses. The prompt is read for `UserPromptSubmit` and the reply for `Stop`.
+/// Other fields stay unread.
 fn hook_event_of(event: &Value) -> Result<HookEvent, AppError> {
     let name = event.get("hook_event_name").and_then(Value::as_str);
     let session = event.get("session_id").and_then(Value::as_str).unwrap_or_default();
@@ -162,10 +163,26 @@ fn hook_event_of(event: &Value) -> Result<HookEvent, AppError> {
             let prompt = event.get("prompt").and_then(Value::as_str).filter(|_| name == "UserPromptSubmit");
             let prompt =
                 prompt.map(|p| lobstah_core::derive::bounded(p, lobstah_core::derive::PROMPT_MAX_BYTES).to_owned());
-            Ok(HookEvent { name: name.to_owned(), session_id: ClaudeSessionId::parse(session).ok(), prompt })
+            let reply = event.get("last_assistant_message").and_then(Value::as_str).filter(|_| name == "Stop");
+            let reply = reply.map(|r| lobstah_core::bang::bounded_reply(r).to_owned());
+            Ok(HookEvent { name: name.to_owned(), session_id: ClaudeSessionId::parse(session).ok(), prompt, reply })
         }
         _ => Err(AppError::InvalidInput("the event has no hook_event_name")),
     }
+}
+
+#[derive(Deserialize)]
+struct CommandsParams {
+    selector: String,
+    #[serde(default)]
+    limit: Option<usize>,
+}
+
+/// The offered commands. The id is the 1-based position: the workspace has no hash, and a new dependency is not allowed.
+fn commands_json(task: &TaskRecord, commands: &[String]) -> Value {
+    let list: Vec<Value> =
+        commands.iter().enumerate().map(|(i, c)| json!({"id": (i + 1).to_string(), "command": c})).collect();
+    json!({"task_id": task.id.as_str(), "commands": list})
 }
 
 #[derive(Deserialize, Default)]
@@ -214,6 +231,10 @@ fn dispatch(state: &State, request: &Request) -> Response {
         "task.get" => {
             with(id, params, |p: GetParams| Ok(json!({"task": one_view(tasks, &tasks.get_task(&p.selector)?)?})))
         }
+        "task.commands" => with(id, params, |p: CommandsParams| {
+            let (task, commands) = tasks.task_commands(&p.selector, p.limit)?;
+            Ok(commands_json(&task, &commands))
+        }),
         "task.rename" => {
             with(id, params, |p: RenameParams| one_view(tasks, &tasks.rename_task(&p.selector, &p.title)?))
         }

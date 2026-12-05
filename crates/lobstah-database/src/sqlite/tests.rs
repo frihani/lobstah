@@ -438,3 +438,50 @@ fn migration_seven_gives_old_rows_no_path_and_the_path_round_trips() {
     assert_eq!(store.set_task_path(&tid(9), "/x"), Err(AppError::NotFound));
     assert_eq!(store.list().unwrap().len(), 2);
 }
+
+fn reply_store() -> (Scratch, SqliteStore) {
+    let dir = scratch();
+    let store = SqliteStore::open(&dir.db()).unwrap();
+    store.insert(&task(1, "a")).unwrap();
+    store.insert(&task(2, "b")).unwrap();
+    (dir, store)
+}
+
+#[test]
+fn replies_come_back_newest_first_and_only_the_newest_ten_stay_per_task() {
+    let (_dir, store) = reply_store();
+    for n in 0..12 {
+        store.add_reply(&tid(1), &format!("r{n}"), "2030-01-01T00:00:00Z", 10).unwrap();
+    }
+    store.add_reply(&tid(2), "other", "2030-01-01T00:00:00Z", 10).unwrap();
+    let mine = store.replies(&tid(1)).unwrap();
+    assert_eq!(mine.len(), 10);
+    assert_eq!((mine[0].as_str(), mine[9].as_str()), ("r11", "r2"));
+    assert_eq!(store.replies(&tid(2)).unwrap(), ["other"]);
+}
+
+#[test]
+fn deleting_a_task_deletes_its_replies_and_a_missing_task_stores_none() {
+    let (_dir, store) = reply_store();
+    store.add_reply(&tid(1), "x", "t", 10).unwrap();
+    store.add_reply(&tid(2), "y", "t", 10).unwrap();
+    store.delete(&tid(1)).unwrap();
+    assert!(store.replies(&tid(1)).unwrap().is_empty());
+    assert_eq!(store.replies(&tid(2)).unwrap(), ["y"]);
+    assert_eq!(store.add_reply(&tid(9), "z", "t", 10), Err(AppError::Storage));
+}
+
+#[test]
+fn migration_eight_adds_the_reply_table_to_a_version_seven_database() {
+    let dir = scratch();
+    let old = MIGRATIONS.iter().take(7).copied().collect::<Vec<_>>().join("\n");
+    let conn = Connection::open(dir.db()).unwrap();
+    conn.execute_batch(&format!("{old}\nPRAGMA application_id = {APPLICATION_ID}; PRAGMA user_version = 7;")).unwrap();
+    drop(conn);
+    let store = SqliteStore::open(&dir.db()).unwrap();
+    assert_eq!(store.schema_version().unwrap(), MIGRATIONS.len());
+    assert_eq!(MIGRATIONS.len(), 8);
+    store.insert(&task(1, "a")).unwrap();
+    store.add_reply(&tid(1), "x", "t", 10).unwrap();
+    assert_eq!(store.replies(&tid(1)).unwrap(), ["x"]);
+}

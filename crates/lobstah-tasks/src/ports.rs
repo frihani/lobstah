@@ -185,7 +185,21 @@ pub trait TaskStore: Send + Sync {
     /// Fails with [`AppError::NotFound`] or [`AppError::Storage`].
     fn set_runtime(&self, id: &TaskId, info: &RuntimeInfo, updated_at: &str) -> Result<(), AppError>;
 
-    /// Removes the task with exactly this id.
+    /// Stores one reply of the task and, in the same write, drops all but the newest `keep` of its replies.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`AppError::Storage`]. On failure nothing changes.
+    fn add_reply(&self, id: &TaskId, body: &str, created_at: &str, keep: usize) -> Result<(), AppError>;
+
+    /// The stored replies of the task, newest first.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`AppError::Storage`].
+    fn replies(&self, id: &TaskId) -> Result<Vec<String>, AppError>;
+
+    /// Removes the task with exactly this id, with its stored replies.
     ///
     /// # Errors
     ///
@@ -246,7 +260,7 @@ pub enum Force {
 }
 
 /// The parts of a Claude hook event that the use case reads.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq)]
 pub struct HookEvent {
     /// The `hook_event_name` field.
     pub name: String,
@@ -254,6 +268,21 @@ pub struct HookEvent {
     pub session_id: Option<ClaudeSessionId>,
     /// The prompt text of a `UserPromptSubmit`, already bounded. Never stored or logged.
     pub prompt: Option<String>,
+    /// The last reply of a `Stop`, already bounded. Stored for the run offer. Never logged or listed.
+    pub reply: Option<String>,
+}
+
+/// The text fields show only their size, so a log or an error message never holds a prompt or a reply.
+impl std::fmt::Debug for HookEvent {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let size = |t: &Option<String>| t.as_ref().map(String::len);
+        f.debug_struct("HookEvent")
+            .field("name", &self.name)
+            .field("session_id", &self.session_id)
+            .field("prompt_bytes", &size(&self.prompt))
+            .field("reply_bytes", &size(&self.reply))
+            .finish()
+    }
 }
 
 /// What `delete_task` did.

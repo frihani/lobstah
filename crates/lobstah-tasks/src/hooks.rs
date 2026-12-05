@@ -1,5 +1,6 @@
 //! Runtime reports and Claude hook events.
 
+use crate::commands::REPLIES_KEPT;
 use crate::errors::AppError;
 use crate::ports::{HookEvent, RuntimeInfo, TaskRecord};
 use crate::tasks::Tasks;
@@ -93,6 +94,11 @@ impl Tasks {
         let prompt = event.prompt.as_deref().filter(|_| matches && event.name == "UserPromptSubmit");
         if let Some(prompt) = prompt {
             self.promote_from_prompt(task, &all, prompt, &self.clock.now())?;
+        }
+        // The reply is optional: a failed write never stops the turn change below.
+        let reply = event.reply.as_deref().filter(|r| matches && event.name == "Stop" && !r.trim().is_empty());
+        if let Some(reply) = reply {
+            self.store.add_reply(&task.id, reply, &self.clock.now(), REPLIES_KEPT).ok();
         }
         let now_states = States { runtime: task.runtime, turn: task.turn };
         match apply_hook(HookKind::from_name(&event.name), now_states, matches) {

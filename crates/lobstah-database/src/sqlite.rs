@@ -49,6 +49,14 @@ const MIGRATIONS: &[&str] = &[
     "ALTER TABLE tasks ADD COLUMN provisional INTEGER NOT NULL DEFAULT 0;",
     // The planned folder path. Empty text means none. The daemon creates nothing there.
     "ALTER TABLE tasks ADD COLUMN task_path TEXT NOT NULL DEFAULT '';",
+    // The newest replies of each task, for the run offer. The daemon keeps 10 per task. A deleted task takes them along.
+    "CREATE TABLE task_replies (
+        seq INTEGER PRIMARY KEY AUTOINCREMENT,
+        task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+        created_at TEXT NOT NULL,
+        body TEXT NOT NULL
+    ) STRICT;
+    CREATE INDEX task_replies_task ON task_replies (task_id, seq);",
 ];
 
 /// The ownership mark in `PRAGMA application_id`: the ASCII bytes of `LBSR`.
@@ -338,6 +346,33 @@ impl TaskStore for SqliteStore {
             )
             .map_err(|_| AppError::Storage)?;
         if changed == 0 { Err(AppError::NotFound) } else { Ok(()) }
+    }
+
+    fn add_reply(&self, id: &TaskId, body: &str, created_at: &str, keep: usize) -> Result<(), AppError> {
+        let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
+        let tx = conn.unchecked_transaction().map_err(|_| AppError::Storage)?;
+        let keep = i64::try_from(keep).unwrap_or(i64::MAX);
+        tx.execute(
+            "INSERT INTO task_replies (task_id, created_at, body) VALUES (?1, ?2, ?3)",
+            params![id.as_str(), created_at, body],
+        )
+        .map_err(|_| AppError::Storage)?;
+        tx.execute(
+            "DELETE FROM task_replies WHERE task_id = ?1 AND seq NOT IN \
+             (SELECT seq FROM task_replies WHERE task_id = ?1 ORDER BY seq DESC LIMIT ?2)",
+            params![id.as_str(), keep],
+        )
+        .map_err(|_| AppError::Storage)?;
+        tx.commit().map_err(|_| AppError::Storage)
+    }
+
+    fn replies(&self, id: &TaskId) -> Result<Vec<String>, AppError> {
+        let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
+        let rows = conn
+            .prepare("SELECT body FROM task_replies WHERE task_id = ?1 ORDER BY seq DESC")
+            // no-mut: query_map needs &mut Statement
+            .and_then(|mut stmt| stmt.query_map(params![id.as_str()], |r| r.get::<_, String>(0))?.collect());
+        rows.map_err(|_| AppError::Storage)
     }
 
     fn delete(&self, id: &TaskId) -> Result<(), AppError> {

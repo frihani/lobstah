@@ -16,6 +16,7 @@ pub mod new_task;
 pub mod output;
 pub mod paths;
 pub mod recover;
+pub mod run_cmd;
 pub mod secret;
 pub mod service;
 pub mod setup;

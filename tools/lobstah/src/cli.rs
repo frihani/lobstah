@@ -20,6 +20,7 @@ use crate::new_task::{self, Attach, Request, Terminal};
 use crate::output;
 use crate::paths::Dirs;
 use crate::recover::{self, Outcome};
+use crate::run_cmd::{self, RunArgs, Usage};
 use crate::setup_run;
 use lobstah_claude::hooks::{self, HookEnv};
 use lobstah_claude::runtime::{self, Launch};
@@ -135,6 +136,8 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// List the `! command` lines in a task's recent replies. Running a command is not built yet
+    Run(RunArgs),
     /// Rename a task
     Rename {
         /// Task id, short id, slug or part of the title
@@ -186,7 +189,7 @@ pub fn run_in(
         Ok(code) => code,
         Err(e) => {
             let _ = output::line(err, &format!("lobstah: {e}"));
-            ExitCode::FAILURE
+            if e.is::<Usage>() { ExitCode::from(2) } else { ExitCode::FAILURE }
         }
     }
 }
@@ -266,6 +269,7 @@ fn execute(
         Command::Doctor { json } => {
             return Ok(doctor::run(out, hook_env.exe.as_deref(), doctor::Format::from_flag(*json))?);
         }
+        Command::Run(args) => run_cmd::run(args, hook_env, out)?,
         Command::Rename { task, title } => {
             let done = call("task.rename", &json!({"selector": task, "title": title.join(" ")}))?;
             output::line(out, &format!("Renamed: {}", done["title"].as_str().unwrap_or("")))?;
