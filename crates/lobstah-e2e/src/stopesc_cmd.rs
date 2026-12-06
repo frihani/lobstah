@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-/// `esc` waits up to 5 seconds for the turn, and the fallback restarts the session.
+/// `esc` returns at once. The limit is generous for `esc --restart`.
 const LIMIT: Duration = Duration::from_secs(25);
 
 /// The first argument must be `stop` or `esc`, and no forbidden subcommand may appear.

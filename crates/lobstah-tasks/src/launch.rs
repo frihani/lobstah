@@ -89,6 +89,138 @@ pub fn flag_name(arg: &str) -> &str {
     arg.split(['=', ' ']).next().unwrap_or_default()
 }
 
+/// Claude Code version whose `claude --help` the three flag lists below come from.
+pub const HELP_VERSION: &str = "2.1.337";
+
+/// Flags that take one value (`<x>`, or an optional `[x]`) in that help, long and short forms.
+const VALUE_FLAGS: &[&str] = &[
+    "--agent",
+    "--agents",
+    "--append-system-prompt",
+    "--autocompact",
+    "--cloud",
+    "-d",
+    "--debug",
+    "--debug-file",
+    "--effort",
+    "--environment",
+    "--fallback-model",
+    "--from-pr",
+    "--input-format",
+    "--json-schema",
+    "--max-budget-usd",
+    "--model",
+    "-n",
+    "--name",
+    "--output-format",
+    "--permission-mode",
+    "--permission-prompts",
+    "--plugin-dir",
+    "--plugin-url",
+    "--prompt-suggestions",
+    "--remote-control",
+    "--remote-control-session-name-prefix",
+    "-r",
+    "--resume",
+    "--session-id",
+    "--setting-sources",
+    "--settings",
+    "--system-prompt",
+    "--system-prompt-snapshot",
+    "--teleport",
+    "-w",
+    "--worktree",
+];
+
+/// Flags that take many values (`<x...>`). Claude reads every following non-dash argument as a value, so a prompt must follow `--`.
+const VARIADIC_FLAGS: &[&str] = &[
+    "--add-dir",
+    "--allowedTools",
+    "--allowed-tools",
+    "--betas",
+    "--disallowedTools",
+    "--disallowed-tools",
+    "--file",
+    "--mcp-config",
+    "--tools",
+];
+
+/// Flags with no value in that help.
+const BOOLEAN_FLAGS: &[&str] = &[
+    "--allow-dangerously-skip-permissions",
+    "--ax-screen-reader",
+    "--bg",
+    "--background",
+    "--bare",
+    "--brief",
+    "--chrome",
+    "-c",
+    "--continue",
+    "--dangerously-skip-permissions",
+    "--desktop",
+    "--disable-slash-commands",
+    "--exclude-dynamic-system-prompt-sections",
+    "--fork-session",
+    "--forward-subagent-text",
+    "-h",
+    "--help",
+    "--ide",
+    "--include-hook-events",
+    "--include-partial-messages",
+    "--no-chrome",
+    "--no-session-persistence",
+    "-p",
+    "--print",
+    "--replay-user-messages",
+    "--restricted",
+    "--safe-mode",
+    "--strict-mcp-config",
+    "--tmux",
+    "--verbose",
+    "-v",
+    "--version",
+];
+
+/// Splits the Claude arguments given at creation into `(options, positional)`. Claude's form is `claude [options] [prompt]`.
+///
+/// Options are reused on resume. Positional arguments (the prompt) are used by the first launch only.
+/// - An argument that starts with `-` is an option. `--flag=value` is one option.
+/// - The argument after a value flag is its value. A variadic flag takes every following non-dash argument.
+/// - `--` ends the options. Everything after it is positional, and the `--` itself is dropped.
+/// - A flag in no list that is followed by a non-dash argument takes it as its value, because dropping a real
+///   value would break the resume. A prompt in that shape is sent again. This is a known limit.
+#[must_use]
+pub fn split_prompt(args: &[String]) -> (Vec<String>, Vec<String>) {
+    let (mut options, mut positional) = (Vec::new(), Vec::new()); // no-mut: both grow
+    let (mut value_next, mut variadic) = (false, false); // no-mut: the state follows each argument
+    for (at, arg) in args.iter().enumerate() {
+        if arg == "--" {
+            positional.extend(args.iter().skip(at + 1).cloned());
+            break;
+        }
+        if arg.starts_with('-') && arg != "-" {
+            let name = arg.as_str();
+            variadic = VARIADIC_FLAGS.contains(&name);
+            value_next = !variadic
+                && !arg.contains('=')
+                && !BOOLEAN_FLAGS.contains(&name)
+                && (VALUE_FLAGS.contains(&name) || !is_known_short_cluster(name));
+            options.push(arg.clone());
+        } else if variadic || value_next {
+            value_next = false;
+            options.push(arg.clone());
+        } else {
+            positional.push(arg.clone());
+        }
+    }
+    (options, positional)
+}
+
+/// True for a short flag with an attached value or a cluster (`-nfoo`, `-pc`), which has no separate value.
+fn is_known_short_cluster(name: &str) -> bool {
+    name.len() > 2 && !name.starts_with("--")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -154,5 +286,52 @@ mod tests {
         assert_eq!(flag_name("--resume=abc"), "--resume");
         assert_eq!(flag_name("-r abc"), "-r");
         assert_eq!(flag_name("--print"), "--print");
+    }
+
+    fn split(args: &[&str]) -> (Vec<String>, Vec<String>) {
+        let owned: Vec<String> = args.iter().map(|a| (*a).to_owned()).collect();
+        split_prompt(&owned)
+    }
+
+    fn strs(v: &[&str]) -> Vec<String> {
+        v.iter().map(|a| (*a).to_owned()).collect()
+    }
+
+    #[test]
+    fn the_split_keeps_options_and_drops_only_the_prompt() {
+        let none: &[&str] = &[];
+        let cases: &[(&[&str], &[&str], &[&str])] = &[
+            (&[], none, none),
+            (&["do X"], none, &["do X"]),
+            (&["--model", "opus", "do X"], &["--model", "opus"], &["do X"]),
+            (&["--model=opus", "do X"], &["--model=opus"], &["do X"]),
+            (&["--verbose", "do X"], &["--verbose"], &["do X"]),
+            (&["--verbose", "--chrome"], &["--verbose", "--chrome"], none),
+            (&["-n", "nm", "do X"], &["-n", "nm"], &["do X"]),
+            (&["-nnm", "do X"], &["-nnm"], &["do X"]),
+            (&["--add-dir", "/a", "/b", "do X"], &["--add-dir", "/a", "/b", "do X"], none),
+            (&["--add-dir", "/a", "--", "do X"], &["--add-dir", "/a"], &["do X"]),
+            (&["--", "--weird prompt"], none, &["--weird prompt"]),
+            (&["--model", "opus", "--", "-x", "y"], &["--model", "opus"], &["-x", "y"]),
+            (&["42"], none, &["42"]),
+            (&["/tmp/some/path"], none, &["/tmp/some/path"]),
+            (&["--effort", "42", "/p"], &["--effort", "42"], &["/p"]),
+            (&["--unknown", "val"], &["--unknown", "val"], none),
+            (&["--unknown=1", "do X"], &["--unknown=1"], &["do X"]),
+            (&["a", "b"], none, &["a", "b"]),
+        ];
+        for (input, options, positional) in cases {
+            assert_eq!(split(input), (strs(options), strs(positional)), "{input:?}");
+        }
+    }
+
+    #[test]
+    fn every_listed_value_flag_takes_the_next_argument() {
+        for flag in VALUE_FLAGS {
+            assert_eq!(split(&[flag, "v", "do X"]), (strs(&[flag, "v"]), strs(&["do X"])), "{flag}");
+        }
+        for flag in BOOLEAN_FLAGS {
+            assert_eq!(split(&[flag, "do X"]), (strs(&[flag]), strs(&["do X"])), "{flag}");
+        }
     }
 }

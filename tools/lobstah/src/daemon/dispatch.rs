@@ -67,6 +67,13 @@ struct GetParams {
 }
 
 #[derive(Deserialize)]
+struct EscParams {
+    selector: String,
+    #[serde(default)]
+    restart: bool,
+}
+
+#[derive(Deserialize)]
 struct ForceParams {
     selector: String,
     #[serde(default)]
@@ -302,8 +309,8 @@ fn dispatch(state: &State, request: &Request) -> Response {
             }
             Ok(out)
         }),
-        "task.esc" => with(id, params, |p: GetParams| {
-            let (t, flag) = match tasks.esc_task(&p.selector, ESC_WAIT)? {
+        "task.esc" => with(id, params, |p: EscParams| {
+            let (t, flag) = match tasks.esc_task(&p.selector, p.restart)? {
                 EscOutcome::Idle(t) => (t, Some("already_idle")),
                 EscOutcome::Interrupted(t) => (t, None),
                 EscOutcome::Restarted(t) => (t, Some("restarted")),

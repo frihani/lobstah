@@ -189,3 +189,22 @@ fn the_boot_check_changes_nothing_when_tmux_cannot_run() {
     make(&mem, &tmux).reconcile_boot();
     assert_eq!((row(&mem, 0).runtime, row(&mem, 0).recovery), (Runtime::Live, Recovery::None));
 }
+
+#[test]
+fn a_resume_reuses_the_options_and_never_the_first_prompt() {
+    for (given, resumed) in [
+        (vec!["--model", "opus", "do X"], vec!["--model", "opus"]),
+        (vec!["do X"], vec![]),
+        (vec!["--verbose"], vec!["--verbose"]),
+    ] {
+        let mem = Mem::default();
+        seed(&mem, Runtime::Paused, Turn::Waiting);
+        mem.rows.lock().unwrap()[0].launch_args = given.iter().map(|a| (*a).to_owned()).collect();
+        let (app, tmux) = with_sessions(&mem, &[]);
+        app.attach_task("000001", false).unwrap();
+        let spec = tmux.created.lock().unwrap()[0].clone();
+        let tail: Vec<String> = spec.command.iter().skip_while(|a| *a != "--settings").skip(2).cloned().collect();
+        assert_eq!(tail, resumed, "{given:?}");
+        assert_eq!(mem.rows.lock().unwrap()[0].launch_args.len(), given.len());
+    }
+}

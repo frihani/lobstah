@@ -188,7 +188,7 @@ The guard tests in `tests/guards.rs` check these rules and need no binary.
 - `tests/acceptance.rs`: stage 1 cases.
 - `tests/tasks.rs`: stage 2 cases.
 - `tests/settings.rs`: stage 3 cases (s01 to s09).
-- `tests/resume.rs`: stage 4 cases (r01 to r09).
+- `tests/resume.rs`: stage 4 cases (r01 to r11). Cases r10 and r11 skip for the Go original, which resends the first prompt on resume.
 - `tests/recover.rs`: stage 5 cases (v01 to v20).
 - `tests/import.rs`: stage 6 cases (m01 to m12).
 - `tests/setup.rs`: stage 7 cases (u01 to u35).
@@ -220,10 +220,10 @@ The adopted flag is read with the `sqlite3` tool in read-only mode, so the tool 
 
 ## Stage 17: stop and esc
 
-`tests/stopesc.rs` has 16 cases, e01 to e16. They run `lobstah stop` and `lobstah esc` through `Sandbox::cli_stopesc`.
+`tests/stopesc.rs` has 19 cases, e01 to e19. They run `lobstah stop` and `lobstah esc` through `Sandbox::cli_stopesc`.
 That call refuses the Go original, a binary whose `version` output is not the Rust build's, and any other subcommand.
 The fake claude from `install_raw_recording_claude` sets the pane to raw mode, so Ctrl-C arrives as the byte 0x03 in the pane log.
 The command sends Ctrl-C only. A lone ESC byte is never sent. A case compares all pane bytes with the single byte 0x03.
-The Stop hook is posted by the test while `esc` waits, as Claude Code would. Case e15 waits the full 5 seconds.
+Claude Code runs no hook for an interrupt, so `esc` sets WAITING itself and returns at once (e12, e17). `esc --restart` restarts (e15, e18). A working task with no session fails with exit 1 (e19).
 Every case returns early when `LOBSTAH_ACC_ORIGINAL=1`: the original has other rules for both commands.
 Run it with `make acceptance-stage17`.

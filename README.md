@@ -66,7 +66,8 @@ When Claude exits with status 0, the task is marked done. Any other exit leaves 
 After a daemon restart, a task whose session is gone is paused. If Claude was working, `attach` refuses it. `recover` resumes it after you choose.
 A daemon start or stop never kills a tmux session.
 `lobstah stop [task]` ends the session and keeps the task open. `attach` resumes it. It never asks.
-`lobstah esc [task]` presses Ctrl-C in the pane of a working task and waits up to 5 seconds for the turn to close. If Claude does not yield, it restarts the session.
+`lobstah esc [task]` presses Ctrl-C in the pane of a working task and marks the turn as waiting at once. `lobstah esc --restart [task]` also stops and resumes the session, for a session that hangs.
+A resume passes the Claude options given at creation, such as `--model opus`. It does not send the first prompt again.
 The daemon writes `claude-settings.json` in the config directory at start. It holds only the hooks.
 
 ## Configuration

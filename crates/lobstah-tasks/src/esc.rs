@@ -1,35 +1,26 @@
-//! `esc_task`: interrupts a working turn (SPEC sections 31.3 and 77).
+//! `esc_task`: interrupts a working turn (SPEC sections 31.3 and 77, as changed by DECISIONS item 24).
 
-use std::time::{Duration, Instant};
-
-use lobstah_core::ids::TaskId;
-use lobstah_core::state::{Recovery, Runtime, Turn};
+use lobstah_core::state::{Recovery, Runtime, Turn, end_turn};
 use lobstah_core::task::Lifecycle;
 
 use crate::errors::AppError;
 use crate::ports::{Key, TaskRecord};
 use crate::tasks::Tasks;
 
-/// How long and how often `esc_task` waits for the turn to close.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct EscWait {
-    pub poll: Duration,
-    pub grace: Duration,
-}
-
-/// The wait of section 77.1: a poll every 250 ms for up to 5 seconds.
-pub const ESC_WAIT: EscWait = EscWait { poll: Duration::from_millis(250), grace: Duration::from_secs(5) };
-
 /// What `esc_task` did. The task is the state after the call.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EscOutcome {
-    /// The turn was not `WORKING`. Nothing happened.
+    /// Nothing to do. Nothing happened.
     Idle(TaskRecord),
-    /// Claude yielded. The session stays alive.
+    /// Ctrl-C reached the pane and the turn is now `WAITING`. The session stays alive.
     Interrupted(TaskRecord),
-    /// Claude did not yield. The session was stopped and started again.
+    /// The session was stopped and started again with `--restart`.
     Restarted(TaskRecord),
 }
+
+/// The error text of a working turn whose pane cannot be reached.
+const UNREACHABLE: &str =
+    "the session is not reachable. Run `lobstah esc --restart` to restart it, or `lobstah attach` to open it";
 
 /// True when an interrupt may go to the pane: an open task whose runtime is `STARTING` or `LIVE`.
 fn may_interrupt(lifecycle: Lifecycle, runtime: Runtime) -> bool {
@@ -37,35 +28,36 @@ fn may_interrupt(lifecycle: Lifecycle, runtime: Runtime) -> bool {
 }
 
 impl Tasks {
-    /// Presses Ctrl-C in the pane of a working task, then waits for the turn to close.
+    /// Presses Ctrl-C in the pane of a working task and ends its turn at once. Claude Code runs no hook
+    /// for an interrupt, so the daemon sets the turn itself. `restart` is the hard path for a hung session.
     ///
-    /// The lock is held to read the task and press the key, and not during the wait: the Stop hook needs it.
-    /// If the turn does not close in time, or no key was sent, one fallback holds the lock for the re-read,
-    /// the second interrupt, the stop step and the attach step (SPEC 77.2 rule 3). It never sets `Recovery`.
-    /// Queued input does not exist yet, so none is delivered.
+    /// Everything runs under one lock. Without `restart`: a turn that is not `WORKING` is a no-op, and when the
+    /// key was sent the turn becomes `WAITING` by the rule of a stop. With `restart`: Ctrl-C if a session is
+    /// live, then the stop step and the attach step. It never sets `Recovery`.
     ///
     /// # Errors
     ///
     /// Fails with the lookup or store error, or [`AppError::RecoveryRequired`] for a task that crashed
-    /// mid-turn (SPEC is silent, so nothing changes). A failed stop or attach step of the fallback is
-    /// [`AppError::Runtime`], which is `INTERNAL` (SPEC 77.2 errors line).
-    pub fn esc_task(&self, selector: &str, wait: EscWait) -> Result<EscOutcome, AppError> {
-        let (task, sent) = {
-            let _changing = self.guard()?;
-            let task = self.get_task(selector)?;
-            if task.turn != Turn::Working {
-                return Ok(EscOutcome::Idle(task));
-            }
-            if task.recovery == Recovery::InterruptedWork {
-                return Err(AppError::RecoveryRequired);
-            }
-            let sent = self.interrupt(&task);
-            (task, sent)
-        };
-        if sent && let Some(closed) = self.wait_for_close(&task.id, wait) {
-            return Ok(EscOutcome::Interrupted(closed));
+    /// mid-turn. Without `restart`, a working turn whose key was not sent is [`AppError::InvalidInput`] and
+    /// changes nothing. A failed stop or attach step is [`AppError::Runtime`].
+    pub fn esc_task(&self, selector: &str, restart: bool) -> Result<EscOutcome, AppError> {
+        let _changing = self.guard()?;
+        let task = self.get_task(selector)?;
+        if restart {
+            return self.esc_restart(task);
         }
-        self.esc_fallback(&task)
+        if task.turn != Turn::Working {
+            return Ok(EscOutcome::Idle(task));
+        }
+        if task.recovery == Recovery::InterruptedWork {
+            return Err(AppError::RecoveryRequired);
+        }
+        if !self.interrupt(&task) {
+            return Err(AppError::InvalidInput(UNREACHABLE));
+        }
+        let (turn, now) = (end_turn(task.turn), self.clock.now());
+        self.store.set_states(&task.id, task.runtime, turn, &now)?;
+        Ok(EscOutcome::Interrupted(TaskRecord { turn, updated_at: now, ..task }))
     }
 
     /// Presses Ctrl-C when the task has an open, live session. True when the key was sent.
@@ -75,37 +67,19 @@ impl Tasks {
             && self.tmux.send_key(&task.tmux_session, Key::CtrlC).is_ok()
     }
 
-    /// The fallback of SPEC 77.1 rules 5 to 8, all under one lock.
-    ///
-    /// It reads the task again and ends nothing when the world changed during the wait. The second interrupt
-    /// is not followed by a wait, because the 5 second window is spent (rule 8).
-    fn esc_fallback(&self, first: &TaskRecord) -> Result<EscOutcome, AppError> {
-        let _changing = self.guard()?;
-        let now = self.get_task(first.id.as_str())?;
-        let unchanged = now.lifecycle == Lifecycle::Open
-            && now.runtime_id == first.runtime_id
-            && now.tmux_session == first.tmux_session
-            && now.recovery == Recovery::None;
-        // A closed turn, or a task that moved on, gets the plain state and no flag.
-        if now.turn != Turn::Working || !unchanged {
-            return Ok(EscOutcome::Interrupted(now));
+    /// The hard path. The flag is the user's word that the session hangs, so any turn of an open task with a
+    /// runtime counts, and so does a working turn with none. The caller holds the lock.
+    fn esc_restart(&self, task: TaskRecord) -> Result<EscOutcome, AppError> {
+        if task.recovery == Recovery::InterruptedWork {
+            return Err(AppError::RecoveryRequired);
         }
-        self.interrupt(&now);
-        self.stop_locked(now.clone()).map_err(|_| AppError::Runtime)?;
-        self.attach_locked(now.id.as_str(), false).map_err(|_| AppError::Runtime)?;
-        Ok(EscOutcome::Restarted(self.get_task(now.id.as_str())?))
-    }
-
-    /// Polls without the lock. Returns the task once its turn is not `WORKING`, and `None` on a timeout or a read failure.
-    fn wait_for_close(&self, id: &TaskId, wait: EscWait) -> Option<TaskRecord> {
-        let start = Instant::now(); // no-mut: the start is fixed
-        while start.elapsed() < wait.grace {
-            std::thread::sleep(wait.poll);
-            let current = self.get_task(id.as_str()).ok()?;
-            if current.turn != Turn::Working {
-                return Some(current);
-            }
+        let running = matches!(task.runtime, Runtime::Starting | Runtime::Live);
+        if task.lifecycle != Lifecycle::Open || !(running || task.turn == Turn::Working) {
+            return Ok(EscOutcome::Idle(task));
         }
-        None
+        self.interrupt(&task);
+        self.stop_locked(task.clone()).map_err(|_| AppError::Runtime)?;
+        self.attach_locked(task.id.as_str(), false).map_err(|_| AppError::Runtime)?;
+        Ok(EscOutcome::Restarted(self.get_task(task.id.as_str())?))
     }
 }

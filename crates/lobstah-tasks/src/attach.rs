@@ -1,6 +1,7 @@
 //! Attach, resume and the boot check.
 
 use crate::errors::AppError;
+use crate::launch::split_prompt;
 use crate::ports::{Attached, RuntimeInfo, SessionSpec, TaskRecord};
 use crate::tasks::{Tasks, check_cwd, check_launch};
 use lobstah_core::ids::RuntimeId;
@@ -65,7 +66,7 @@ impl Tasks {
     }
 
     /// Starts a new runtime for the task in a session of the same name. The caller holds the lock.
-    /// It appends the stored launch arguments after re-checking them, and saves `recovery`.
+    /// It appends the option part of the stored launch arguments after re-checking all of them, and saves `recovery`.
     pub(crate) fn resume(
         &self,
         task: &TaskRecord,
@@ -82,11 +83,13 @@ impl Tasks {
             ClaudeArg::Resume => "--resume",
             ClaudeArg::SessionId => "--session-id",
         };
+        // The first prompt was sent by the first launch. A resume reuses the options only.
+        let (options, _first_prompt) = split_prompt(&task.launch_args);
         let spec = SessionSpec {
             name: task.tmux_session.clone(),
             cwd: task.cwd.clone(),
             env: self.session_env(&task.id, &runtime_id),
-            command: self.wrapper_command(&task.id, &runtime_id, (flag, &task.claude_session_id), &task.launch_args),
+            command: self.wrapper_command(&task.id, &runtime_id, (flag, &task.claude_session_id), &options),
         };
         if stale_session {
             // `plan_attach` sets this only when the exact session exists and the runtime is not STARTING or LIVE.

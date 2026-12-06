@@ -1,4 +1,4 @@
-//! Stage 17: `lobstah stop` ends the session and keeps the task open, `lobstah esc` presses Ctrl-C (SPEC sections 31, 31.3, 77).
+//! Stage 17: `lobstah stop` ends the session and keeps the task open, `lobstah esc` presses Ctrl-C and sets WAITING (SPEC 31, 31.3, 77; DECISIONS 24).
 //! The fake claude puts its pane in raw mode and records the bytes it receives, so Ctrl-C shows as the byte 0x03.
 //! A lone ESC byte is never sent: the spec names Ctrl-C. A byte count cannot tell a second 0x03 from none, so a case compares all bytes.
 //! The Go original has both commands with other rules (a confirmation-free stop that interrupts first, an esc that waits and restarts too),
@@ -274,16 +274,7 @@ fn e12_esc_on_a_working_task_sends_exactly_one_ctrl_c_and_keeps_the_session() {
     with_task!(sb, t, {
         working(&sb, &t);
         let title = field(&sb, &t.id, "title");
-        let (status, stdout, stderr) = std::thread::scope(|s| {
-            let h = s.spawn(|| cli(&sb, &["esc", &t.id], None));
-            poll("the Ctrl-C", || (!sb.pane_input(&t.name).is_empty()).then_some(()));
-            hook(
-                &sb,
-                &t,
-                &json!({"hook_event_name": "Stop", "session_id": t.sid, "last_assistant_message": "stopped"}),
-            );
-            h.join().unwrap()
-        });
+        let (status, stdout, stderr) = cli(&sb, &["esc", &t.id], None);
         assert_eq!(status, Some(0), "{stdout} {stderr}");
         assert_eq!(stdout, format!("Interrupted: {title}\n  Ready for your next instruction.\n"));
         settle();
@@ -291,6 +282,10 @@ fn e12_esc_on_a_working_task_sends_exactly_one_ctrl_c_and_keeps_the_session() {
         assert!(alive(&sb, &t));
         assert_eq!((field(&sb, &t.id, "runtime").as_str(), field(&sb, &t.id, "recovery").as_str()), ("LIVE", "NONE"));
         assert_eq!(field(&sb, &t.id, "turn"), "WAITING");
+        // A late Stop hook changes nothing. A new prompt starts a new turn.
+        hook(&sb, &t, &json!({"hook_event_name": "Stop", "session_id": t.sid, "last_assistant_message": "x"}));
+        assert_eq!(field(&sb, &t.id, "turn"), "WAITING");
+        working(&sb, &t);
     });
 }
 
@@ -314,12 +309,7 @@ fn e14_esc_to_one_task_does_not_reach_the_pane_of_another() {
     with_task!(sb, a, {
         let b = started(&sb, "other");
         working(&sb, &a);
-        std::thread::scope(|s| {
-            let h = s.spawn(|| cli(&sb, &["esc", &a.id], None));
-            poll("the Ctrl-C", || (!sb.pane_input(&a.name).is_empty()).then_some(()));
-            hook(&sb, &a, &json!({"hook_event_name": "Stop", "session_id": a.sid, "last_assistant_message": "x"}));
-            assert_eq!(h.join().unwrap().0, Some(0));
-        });
+        assert_eq!(cli(&sb, &["esc", &a.id], None).0, Some(0));
         settle();
         assert_eq!(sb.pane_input(&a.name), vec![0x03]);
         assert!(sb.pane_input(&b.name).is_empty());
@@ -328,16 +318,13 @@ fn e14_esc_to_one_task_does_not_reach_the_pane_of_another() {
 }
 
 #[test]
-fn e15_esc_when_claude_does_not_yield_restarts_the_session_with_the_same_id() {
+fn e15_esc_restart_on_a_working_task_restarts_the_session_with_the_same_id() {
     with_task!(sb, t, {
         working(&sb, &t);
         let title = field(&sb, &t.id, "title");
-        let (status, stdout, stderr) = cli(&sb, &["esc", &t.id], None);
+        let (status, stdout, stderr) = cli(&sb, &["esc", "--restart", &t.id], None);
         assert_eq!(status, Some(0), "{stdout} {stderr}");
-        assert_eq!(
-            stdout,
-            format!("Claude did not respond in time for: {title}\n  Restarted. Send an instruction when it is up.\n")
-        );
+        assert_eq!(stdout, format!("Restarted: {title}\n  Send an instruction when it is up.\n"));
         poll("the new session", || (alive(&sb, &t) && argv(&sb).matches(&t.sid).count() >= 2).then_some(()));
         assert_eq!(field(&sb, &t.id, "recovery"), "NONE");
         assert_eq!(field(&sb, &t.id, "lifecycle"), "OPEN");
@@ -354,15 +341,58 @@ fn e16_esc_json_marks_idle_and_neither_command_leaves_a_buffer_or_a_title_in_the
         let v: Value = serde_json::from_str(stdout.trim()).unwrap();
         assert_eq!((v["already_idle"].clone(), v["title"].clone()), (json!(true), json!("Zebrafish Quartz plan")));
         working(&sb, &t);
-        let _ = std::thread::scope(|s| {
-            let h = s.spawn(|| cli(&sb, &["esc", &t.id], None));
-            poll("the Ctrl-C", || (!sb.pane_input(&t.name).is_empty()).then_some(()));
-            hook(&sb, &t, &json!({"hook_event_name": "Stop", "session_id": t.sid, "last_assistant_message": "x"}));
-            h.join().unwrap()
-        });
+        assert_eq!(cli(&sb, &["esc", &t.id], None).0, Some(0));
         assert_eq!(cli(&sb, &["stop", &t.id], None).0, Some(0));
         assert_eq!(buffers(&sb).trim(), "");
         let logs = daemon_logs(&sb);
         assert!(!logs.contains("Zebrafish"), "{logs}");
+    });
+}
+
+#[test]
+fn e17_esc_on_a_working_task_returns_at_once_and_keeps_the_same_session() {
+    with_task!(sb, t, {
+        working(&sb, &t);
+        let start = Instant::now();
+        let (status, stdout, stderr) = cli(&sb, &["esc", &t.id], None);
+        let took = start.elapsed();
+        assert_eq!(status, Some(0), "{stdout} {stderr}");
+        assert!(took < Duration::from_secs(3), "{took:?}");
+        assert_eq!(field(&sb, &t.id, "turn"), "WAITING");
+        settle();
+        assert_eq!(sb.pane_input(&t.name), vec![0x03]);
+        assert!(alive(&sb, &t));
+        assert_eq!(field(&sb, &t.id, "runtime"), "LIVE");
+        let text = argv(&sb);
+        assert_eq!(text.matches(&t.sid).count(), 1, "{text}");
+        assert!(!text.contains("--resume"), "{text}");
+    });
+}
+
+#[test]
+fn e18_esc_restart_on_a_live_idle_task_restarts_it_with_resume() {
+    with_task!(sb, t, {
+        let (status, stdout, stderr) = cli(&sb, &["esc", "--restart", &t.id], None);
+        assert_eq!(status, Some(0), "{stdout} {stderr}");
+        assert!(stdout.starts_with("Restarted: "), "{stdout}");
+        poll("the new session", || (alive(&sb, &t) && argv(&sb).matches(&t.sid).count() >= 2).then_some(()));
+        assert!(argv(&sb).contains(&format!("--resume\n{}\n", t.sid)), "{}", argv(&sb));
+    });
+}
+
+#[test]
+fn e19_esc_on_a_working_task_whose_session_is_gone_fails_and_changes_nothing() {
+    with_task!(sb, t, {
+        working(&sb, &t);
+        assert_eq!(sb.tmux(&["kill-session", "-t", &t.session]).unwrap().status, Some(0));
+        poll("the session to end", || (!alive(&sb, &t)).then_some(()));
+        settle();
+        assert_eq!(field(&sb, &t.id, "turn"), "WORKING");
+        let before = (field(&sb, &t.id, "runtime"), field(&sb, &t.id, "turn"), field(&sb, &t.id, "updated_at"));
+        let (status, stdout, stderr) = cli(&sb, &["esc", &t.id], None);
+        assert_eq!(status, Some(1), "{stdout} {stderr}");
+        assert!(stdout.is_empty() && stderr.contains("--restart"), "{stdout} {stderr}");
+        assert_eq!(before, (field(&sb, &t.id, "runtime"), field(&sb, &t.id, "turn"), field(&sb, &t.id, "updated_at")));
+        assert_eq!(argv(&sb).matches(&t.sid).count(), 1);
     });
 }

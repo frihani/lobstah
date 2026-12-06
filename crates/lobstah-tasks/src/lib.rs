@@ -22,11 +22,11 @@ mod tests;
 
 pub use commands::{DEFAULT_OFFER, MAX_OFFER, REPLIES_KEPT};
 pub use errors::AppError;
-pub use esc::{ESC_WAIT, EscOutcome, EscWait};
+pub use esc::EscOutcome;
 pub use folder::FolderPlan;
 pub use folder::{Log, MoveCfg};
 pub use keep::{FolderDisk, Kept, Probe};
-pub use launch::{flag_name, owned_advice, owned_flag};
+pub use launch::{HELP_VERSION, flag_name, owned_advice, owned_flag};
 pub use moves::{MoveFail, MoveReq, Parents};
 pub use ports::{
     Attached, Clock, Created, Deleted, Force, HookEvent, IdSource, Key, LaunchConfig, Moved, NewTask, RuntimeInfo,

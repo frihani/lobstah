@@ -325,3 +325,48 @@ fn r09_resume_after_a_full_turn_keeps_the_turn() {
     assert_eq!(v["turn"], "WAITING", "{v}");
     assert_eq!(v["lifecycle"], "OPEN", "{v}");
 }
+
+/// Creates a task with Claude arguments, goes live, stops it and attaches. Returns every launch and the session id.
+fn first_prompt_flow(sb: &Sandbox, log: PathBuf, claude_args: &[&str]) -> (Vec<Vec<String>>, String) {
+    let cwd = sb.root().join("w").join("proj");
+    std::fs::create_dir_all(&cwd).unwrap();
+    let r = sb
+        .rpc("task.create", &json!({"origin": "desktop", "cwd": cwd.to_string_lossy(), "launch_args": claude_args}))
+        .unwrap();
+    let s = |k: &str| r[k].as_str().ok_or(format!("missing {k}: {r}")).unwrap().to_owned();
+    let t = Task { id: s("task_id"), runtime_id: s("runtime_id"), tmux: s("tmux_session"), argv_log: log };
+    let sid = go_live(sb, &t);
+    sb.rpc("task.stop", &json!({"selector": t.id})).unwrap();
+    wait_field(sb, &t.id, "runtime", "PAUSED");
+    wait_gone(sb, &t.tmux);
+    assert_eq!(attach(sb, &t.id)["resumed"], true);
+    (wait_launches(&t.argv_log, 2), sid)
+}
+
+#[test]
+fn r10_a_resume_keeps_the_options_and_does_not_send_the_first_prompt_again() {
+    if lobstah_e2e::original() {
+        return; // The Go original appends every stored argument on resume, so it sends the prompt again.
+    }
+    let Some((sb, log)) = setup() else { return };
+    let _d = common::started(&sb);
+    let (all, sid) = first_prompt_flow(&sb, log, &["--model", "opus", "first prompt text"]);
+    assert_eq!(arg_after(&all[0], "--session-id"), Some(sid.as_str()));
+    assert!(all[0].iter().any(|w| w == "first prompt text"), "{:?}", all[0]);
+    assert_resumes(&all, 1, &sid);
+    assert_eq!(arg_after(&all[1], "--model"), Some("opus"), "{:?}", all[1]);
+    assert!(!all[1].iter().any(|w| w == "first prompt text"), "{:?}", all[1]);
+}
+
+#[test]
+fn r11_a_task_made_with_only_a_prompt_resumes_without_it() {
+    if lobstah_e2e::original() {
+        return; // The Go original appends every stored argument on resume, so it sends the prompt again.
+    }
+    let Some((sb, log)) = setup() else { return };
+    let _d = common::started(&sb);
+    let (all, sid) = first_prompt_flow(&sb, log, &["only a prompt"]);
+    assert!(all[0].iter().any(|w| w == "only a prompt"), "{:?}", all[0]);
+    assert_resumes(&all, 1, &sid);
+    assert!(!all[1].iter().any(|w| w == "only a prompt"), "{:?}", all[1]);
+}
