@@ -16,6 +16,7 @@ mod moves;
 mod ports;
 mod recover;
 mod send;
+mod sync;
 mod tasks;
 #[cfg(test)]
 mod tests;
@@ -29,9 +30,10 @@ pub use keep::{FolderDisk, Kept, Probe};
 pub use launch::{HELP_VERSION, flag_name, owned_advice, owned_flag};
 pub use moves::{MoveFail, MoveReq, Parents};
 pub use ports::{
-    Attached, Clock, Created, Deleted, Force, HookEvent, IdSource, Key, LaunchConfig, Moved, NewTask, RuntimeInfo,
-    SessionSpec, TaskRecord, TaskStore, Tmux,
+    Attached, Clock, Created, Deleted, Force, HookEvent, IdSource, Key, LaunchConfig, LiveSession, Moved, NewTask,
+    RuntimeInfo, SessionSpec, TaskRecord, TaskStore, Tmux,
 };
 pub use recover::{RecoverAction, Recovered};
 pub use send::RunSource;
+pub use sync::SyncReport;
 pub use tasks::Tasks;

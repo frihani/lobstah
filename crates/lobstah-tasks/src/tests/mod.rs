@@ -8,6 +8,7 @@ mod moves;
 mod recover;
 mod replies;
 mod send;
+mod sync;
 use crate::*;
 use exits::*;
 use lifecycle::*;
@@ -35,6 +36,8 @@ struct Mem {
     fail_insert: bool,
     fail_task_paths: bool,
     fail_set_task_path: bool,
+    fail_set_runtime_for: Option<TaskId>,
+    fail_set_states: bool,
     /// Sleep before `set_states` writes, to open a window between a read and a write.
     states_delay: std::time::Duration,
     /// After this many more `list` calls, the first row is changed once, as another actor would between two reads.
@@ -140,6 +143,9 @@ impl TaskStore for Mem {
     }
 
     fn set_states(&self, id: &TaskId, runtime: Runtime, turn: Turn, at: &str) -> Result<(), AppError> {
+        if self.fail_set_states {
+            return Err(AppError::Storage);
+        }
         std::thread::sleep(self.states_delay);
         self.writes.fetch_add(1, Ordering::SeqCst);
         let mut rows = self.rows.lock().map_err(|_| AppError::Storage)?; // no-mut: edited in place
@@ -158,6 +164,9 @@ impl TaskStore for Mem {
     }
 
     fn set_runtime(&self, id: &TaskId, info: &RuntimeInfo, at: &str) -> Result<(), AppError> {
+        if self.fail_set_runtime_for.as_ref() == Some(id) {
+            return Err(AppError::Storage);
+        }
         let mut rows = self.rows.lock().map_err(|_| AppError::Storage)?; // no-mut: edited in place
         let row = rows.iter_mut().find(|t| t.id == *id).ok_or(AppError::NotFound)?;
         row.runtime_id.clone_from(&info.runtime_id);
@@ -225,6 +234,9 @@ struct FakeTmux {
     max_in_flight: Arc<AtomicUsize>,
     /// Every call fails the name check, as the real adapter does for a bad name. Nothing is logged.
     reject_names: bool,
+    /// What `list_sessions` returns.
+    listed: Vec<LiveSession>,
+    list_fails: bool,
 }
 
 impl FakeTmux {
@@ -268,6 +280,11 @@ impl Tmux for FakeTmux {
         self.in_flight.fetch_sub(1, Ordering::SeqCst);
         self.killed.lock().map_err(|_| AppError::Runtime)?.push(name.to_string());
         if self.kill_fails { Err(AppError::Runtime) } else { Ok(()) }
+    }
+
+    fn list_sessions(&self) -> Result<Vec<LiveSession>, AppError> {
+        self.log("list".to_owned());
+        if self.list_fails { Err(AppError::Runtime) } else { Ok(self.listed.clone()) }
     }
 
     fn send_line(&self, name: &SessionName, text: &str) -> Result<(), AppError> {

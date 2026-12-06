@@ -25,6 +25,7 @@ use crate::recover::{self, Outcome};
 use crate::run_cmd::{self, RunArgs, Usage};
 use crate::setup_run;
 use crate::stop_cmd::{self, StopArgs};
+use crate::sync_cmd::{self, SyncArgs};
 use lobstah_claude::hooks::{self, HookEnv};
 use lobstah_claude::runtime::{self, Launch};
 use lobstah_rpc as rpc;
@@ -147,6 +148,8 @@ enum Command {
     Stop(StopArgs),
     /// Interrupt the current turn of a task with Ctrl-C. The session keeps running
     Esc(EscArgs),
+    /// Match recorded task state to the live tmux sessions. `--dry-run` only reports
+    Sync(SyncArgs),
     /// Rename a task
     Rename {
         /// Task id, short id, slug or part of the title
@@ -287,6 +290,7 @@ fn execute(
         Command::Keep(args) => keep_cmd::run(args, hook_env, out)?,
         Command::Stop(args) => stop_cmd::run(args, hook_env, out)?,
         Command::Esc(args) => esc_cmd::run(args, hook_env, out)?,
+        Command::Sync(args) => sync_cmd::run(args, hook_env, out)?,
         Command::Rename { task, title } => {
             let done = call("task.rename", &json!({"selector": task, "title": title.join(" ")}))?;
             output::line(out, &format!("Renamed: {}", done["title"].as_str().unwrap_or("")))?;

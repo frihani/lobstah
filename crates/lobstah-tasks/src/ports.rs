@@ -253,6 +253,14 @@ pub trait TaskStore: Send + Sync {
     fn delete(&self, id: &TaskId) -> Result<(), AppError>;
 }
 
+/// One session as `list_sessions` reads it. The tags are empty for a session made before tags existed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LiveSession {
+    pub name: String,
+    pub runtime_id: Option<String>,
+    pub task_id: Option<String>,
+}
+
 /// The port for terminal sessions.
 pub trait Tmux: Send + Sync {
     /// Starts a detached session.
@@ -275,6 +283,13 @@ pub trait Tmux: Send + Sync {
     ///
     /// Fails with [`AppError::Runtime`].
     fn kill_session(&self, name: &SessionName) -> Result<(), AppError>;
+
+    /// Lists every session on the daemon's own server. No server means an empty list.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`AppError::Runtime`] when tmux cannot run, runs past the time limit or fails for another reason.
+    fn list_sessions(&self) -> Result<Vec<LiveSession>, AppError>;
 
     /// Types one line of text into the pane of the session with exactly this name and presses Enter.
     ///

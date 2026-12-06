@@ -15,6 +15,9 @@ pub const TMUX_SUBCOMMANDS: [&str; 8] = [
     "list-buffers",
 ];
 
+/// The one `list-sessions` format besides none: the daemon's own tagged list.
+pub const TAGGED_FORMAT: &str = "#{session_name}|#{@lobstah_runtime_id}|#{@lobstah_task_id}";
+
 /// Why `tmux_check` refused a call.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TmuxRefusal {
@@ -97,6 +100,8 @@ fn target(t: &str) -> Result<(), TmuxRefusal> {
 fn args_allowed(args: &[&str]) -> Result<(), TmuxRefusal> {
     match args {
         ["list-sessions"] | ["kill-server"] | ["list-buffers", "-F", "#{buffer_name}"] => Ok(()),
+        // Read-only: the name and the two tags the daemon sets at session creation.
+        ["list-sessions", "-F", TAGGED_FORMAT] => Ok(()),
         // Read-only: global session options, global server options, and the prefix key table.
         ["show-options", "-g" | "-s"] | ["list-keys", "-T", "prefix"] => Ok(()),
         ["has-session", "-t", t]

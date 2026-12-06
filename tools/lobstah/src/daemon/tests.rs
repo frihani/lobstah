@@ -39,6 +39,10 @@ impl lobstah_tasks::Tmux for NoTmux {
         Ok(())
     }
 
+    fn list_sessions(&self) -> Result<Vec<lobstah_tasks::LiveSession>, AppError> {
+        Ok(Vec::new())
+    }
+
     fn send_line(&self, _: &lobstah_core::ids::SessionName, _: &str) -> Result<(), AppError> {
         Ok(())
     }

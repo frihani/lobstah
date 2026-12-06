@@ -43,7 +43,7 @@ impl TmuxClient {
 
 /// What `has-session` prints when the session is gone, as tmux 3.6 words it (`strings` on the binary).
 /// Each entry is a list of substrings that must all appear. Any other failure is a fault, not "gone".
-const GONE: &[&[&str]] =
+pub(crate) const GONE: &[&[&str]] =
     &[&["can't find session"], &["no server running"], &["error connecting to", "(No such file or directory)"]];
 
 /// Reads one `has-session` result. `Ok(false)` only when tmux says the session or server is missing.
@@ -196,7 +196,15 @@ impl TmuxClient {
 impl Tmux for TmuxClient {
     fn create_session(&self, spec: &SessionSpec) -> Result<(), AppError> {
         let args = new_session_args_with(&self.socket, self.config.as_deref(), spec)?;
-        if self.run(&args)? { Ok(()) } else { Err(AppError::Runtime) }
+        if !self.run(&args)? {
+            return Err(AppError::Runtime);
+        }
+        crate::list::tag_session(&self.socket, spec, |call| self.run(call));
+        Ok(())
+    }
+
+    fn list_sessions(&self) -> Result<Vec<lobstah_tasks::LiveSession>, AppError> {
+        crate::list::list_sessions(&self.binary, &self.socket)
     }
 
     fn has_session(&self, name: &SessionName) -> Result<bool, AppError> {

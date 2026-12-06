@@ -2,6 +2,9 @@
 
 use super::*;
 
+mod sync;
+use sync::sync_response;
+
 /// Maps an app error to a wire code. The one place this mapping lives.
 pub fn code_for(error: &AppError) -> ErrorCode {
     match error {
@@ -327,6 +330,7 @@ fn dispatch(state: &State, request: &Request) -> Response {
                 json!({"task_id": a.task_id.as_str(), "tmux_session": a.tmux_session.as_str(), "runtime_id": a.runtime_id.as_str(), "resumed": a.resumed}),
             )
         }),
+        "task.sync" => sync_response(tasks, id, params),
         "task.recover" => with(id, params, |p: RecoverParams| {
             let action = action_of(&p.action)?;
             recovered_json(tasks, &tasks.recover_task(&p.selector, action)?)

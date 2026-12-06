@@ -249,6 +249,10 @@ impl Tmux for Managed {
         self.inner.kill_session(name)
     }
 
+    fn list_sessions(&self) -> Result<Vec<lobstah_tasks::LiveSession>, AppError> {
+        self.inner.list_sessions()
+    }
+
     fn send_line(&self, name: &SessionName, text: &str) -> Result<(), AppError> {
         self.inner.send_line(name, text)
     }

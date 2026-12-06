@@ -29,6 +29,7 @@ pub mod setup_file;
 pub mod setup_io;
 pub mod setup_run;
 pub mod stop_cmd;
+pub mod sync_cmd;
 #[cfg(test)]
 pub(crate) mod testdir;
 pub mod timefmt;

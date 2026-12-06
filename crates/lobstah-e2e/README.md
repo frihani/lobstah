@@ -227,3 +227,12 @@ The command sends Ctrl-C only. A lone ESC byte is never sent. A case compares al
 Claude Code runs no hook for an interrupt, so `esc` sets WAITING itself and returns at once (e12, e17). `esc --restart` restarts (e15, e18). A working task with no session fails with exit 1 (e19).
 Every case returns early when `LOBSTAH_ACC_ORIGINAL=1`: the original has other rules for both commands.
 Run it with `make acceptance-stage17`.
+
+## Stage 18: sync
+
+`tests/sync.rs` has 16 cases, y01 to y16. They run `lobstah sync` through `Sandbox::cli` and end a session with `kill-session` on the sandbox socket.
+They cover an idle and a working task whose session ended, the resume after it, `--dry-run`, a healthy task, a second pass, `--json`, no tmux server, and the session tags.
+The harness allows one more read-only call: `list-sessions -F` with the exact tagged format. `guards.rs` still refuses any other format.
+Tier 1, tier 3 and the DONE task with a live session (rule 11) have no case: the first two are not built, and the daemon kills the session on done. A unit test covers rule 11.
+Every case returns early when `LOBSTAH_ACC_ORIGINAL=1`: the original has other texts and fields.
+Run it with `make acceptance-stage18`.
