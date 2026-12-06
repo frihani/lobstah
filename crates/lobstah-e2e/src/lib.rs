@@ -12,6 +12,7 @@ mod rpc;
 mod run_cmd;
 mod sandbox;
 mod service;
+mod stopesc_cmd;
 mod tmux;
 
 pub use daemon::Daemon;

@@ -20,6 +20,11 @@ impl Tasks {
     /// [`AppError::Runtime`] when tmux cannot be used.
     pub fn attach_task(&self, selector: &str, reopen: bool) -> Result<Attached, AppError> {
         let _changing = self.guard()?;
+        self.attach_locked(selector, reopen)
+    }
+
+    /// The attach step. The caller holds the lock.
+    pub(crate) fn attach_locked(&self, selector: &str, reopen: bool) -> Result<Attached, AppError> {
         let found = self.get_task(selector)?;
         let reopening = reopen && found.lifecycle != Lifecycle::Open;
         let task = if reopening {

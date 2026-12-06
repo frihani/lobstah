@@ -295,10 +295,24 @@ fn dispatch(state: &State, request: &Request) -> Response {
             })
         }),
         "task.stop" => with(id, params, |p: GetParams| {
-            let t = tasks.stop_task(&p.selector)?;
-            Ok(
-                json!({"task_id": t.id.as_str(), "title": t.title, "lifecycle": t.lifecycle.as_str(), "turn": t.turn.as_str()}),
-            )
+            let (t, was_running) = tasks.stop_report(&p.selector)?;
+            let mut out = json!({"task_id": t.id.as_str(), "title": t.title, "lifecycle": t.lifecycle.as_str(), "turn": t.turn.as_str()}); // no-mut: the flag is added below
+            if !was_running {
+                out["already_stopped"] = json!(true);
+            }
+            Ok(out)
+        }),
+        "task.esc" => with(id, params, |p: GetParams| {
+            let (t, flag) = match tasks.esc_task(&p.selector, ESC_WAIT)? {
+                EscOutcome::Idle(t) => (t, Some("already_idle")),
+                EscOutcome::Interrupted(t) => (t, None),
+                EscOutcome::Restarted(t) => (t, Some("restarted")),
+            };
+            let mut out = json!({"task_id": t.id.as_str(), "title": t.title, "lifecycle": t.lifecycle.as_str(), "turn": t.turn.as_str()}); // no-mut: the flag is added below
+            if let Some(name) = flag {
+                out[name] = json!(true);
+            }
+            Ok(out)
         }),
         "task.attach" => with(id, params, |p: AttachParams| {
             let a = tasks.attach_task(&p.selector, p.reopen)?;

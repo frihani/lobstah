@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use lobstah_core::ids::SessionName;
-use lobstah_tasks::AppError;
+use lobstah_tasks::{AppError, Key};
 
 use crate::base;
 
@@ -44,6 +44,23 @@ pub fn paste_buffer_args(socket: &str, buffer: &str, name: &SessionName) -> Vec<
 /// The arguments of `send-keys` for the Enter key.
 pub fn enter_args(socket: &str, name: &SessionName) -> Vec<String> {
     base(socket, &["send-keys", "-t", &target(name), "Enter"])
+}
+
+/// The arguments of `send-keys` for one named key. The key name is fixed by the enum.
+pub fn key_args(socket: &str, name: &SessionName, key: Key) -> Vec<String> {
+    let key_name = match key {
+        Key::CtrlC => "C-c",
+    };
+    base(socket, &["send-keys", "-t", &target(name), key_name])
+}
+
+/// Presses one named key in the pane of the session `name`, within the call time limit.
+///
+/// # Errors
+///
+/// Fails with [`AppError::Runtime`] when tmux fails or runs past the time limit.
+pub fn send_key(binary: &str, socket: &str, name: &SessionName, key: Key) -> Result<(), AppError> {
+    if run(binary, &key_args(socket, name, key), None) { Ok(()) } else { Err(AppError::Runtime) }
 }
 
 /// The arguments of `delete-buffer`.
@@ -180,6 +197,16 @@ mod tests {
         assert!(
             matches!(got, Err(AppError::InvalidInput(why)) if why.contains("pasted") && why.contains("Enter key") && why.contains("input box"))
         );
+    }
+
+    #[test]
+    fn the_key_list_is_exact_and_holds_the_fixed_name() {
+        assert_eq!(key_args("s", &name("n"), Key::CtrlC), ["-L", "s", "send-keys", "-t", "=n:", "C-c"]);
+    }
+
+    #[test]
+    fn a_missing_tmux_fails_the_key_with_a_runtime_error() {
+        assert_eq!(send_key("/nonexistent/tmux", "s", &name("n"), Key::CtrlC), Err(AppError::Runtime));
     }
 
     #[test]

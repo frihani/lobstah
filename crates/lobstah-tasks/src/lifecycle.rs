@@ -116,13 +116,33 @@ impl Tasks {
     ///
     /// Fails with the lookup or store error.
     pub fn stop_task(&self, selector: &str) -> Result<TaskRecord, AppError> {
+        self.stop_report(selector).map(|(task, _)| task)
+    }
+
+    /// Like [`Tasks::stop_task`], and tells whether a runtime was running (`STARTING` or `LIVE`) before the stop.
+    ///
+    /// # Errors
+    ///
+    /// Fails with the lookup or store error.
+    pub fn stop_report(&self, selector: &str) -> Result<(TaskRecord, bool), AppError> {
         let _changing = self.guard()?;
         let task = self.get_task(selector)?;
+        self.stop_locked(task)
+    }
+
+    /// The stop step on a task already read. The caller holds the lock.
+    ///
+    /// A stop that changes no state writes nothing and keeps `updated_at`.
+    pub(crate) fn stop_locked(&self, task: TaskRecord) -> Result<(TaskRecord, bool), AppError> {
         let next = stop_states(States { runtime: task.runtime, turn: task.turn });
-        let now = self.clock.now();
-        self.store.set_states(&task.id, next.runtime, next.turn, &now)?;
+        let changed = (next.runtime, next.turn) != (task.runtime, task.turn);
+        let now = if changed { self.clock.now() } else { task.updated_at.clone() };
+        if changed {
+            self.store.set_states(&task.id, next.runtime, next.turn, &now)?;
+        }
         // Best effort: the state is saved, and the session may already be gone.
         let _ = self.tmux.kill_session(&task.tmux_session);
-        Ok(TaskRecord { runtime: next.runtime, turn: next.turn, updated_at: now, ..task })
+        let was_running = matches!(task.runtime, Runtime::Starting | Runtime::Live);
+        Ok((TaskRecord { runtime: next.runtime, turn: next.turn, updated_at: now, ..task }, was_running))
     }
 }

@@ -64,6 +64,21 @@ impl Sandbox {
         Ok(log)
     }
 
+    /// Like `install_recording_claude`, with the pane in raw mode first, as Claude Code does.
+    ///
+    /// Raw mode turns off signals, so Ctrl-C arrives as the byte 0x03 and is logged instead of ending the fake.
+    pub fn install_raw_recording_claude(&self) -> Result<PathBuf, HarnessError> {
+        let log = self.install_recording_claude()?;
+        let path = self.root.join("c").join("claude");
+        let body = fs::read_to_string(&path)?.replacen(
+            "printf '\\033[?2004h'\n",
+            "/bin/stty raw -echo\nprintf '\\033[?2004h'\n",
+            1,
+        );
+        fs::write(&path, body)?;
+        Ok(log)
+    }
+
     /// The bytes the pane of the task in folder `w/<folder>` received, or empty. Written by `install_recording_claude`.
     pub fn pane_input(&self, folder: &str) -> Vec<u8> {
         if !folder.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {

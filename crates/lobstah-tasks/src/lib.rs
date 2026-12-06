@@ -5,6 +5,7 @@ mod attach;
 mod commands;
 mod create;
 mod errors;
+mod esc;
 mod folder;
 mod hooks;
 mod keep;
@@ -21,13 +22,14 @@ mod tests;
 
 pub use commands::{DEFAULT_OFFER, MAX_OFFER, REPLIES_KEPT};
 pub use errors::AppError;
+pub use esc::{ESC_WAIT, EscOutcome, EscWait};
 pub use folder::FolderPlan;
 pub use folder::{Log, MoveCfg};
 pub use keep::{FolderDisk, Kept, Probe};
 pub use launch::{flag_name, owned_advice, owned_flag};
 pub use moves::{MoveFail, MoveReq, Parents};
 pub use ports::{
-    Attached, Clock, Created, Deleted, Force, HookEvent, IdSource, LaunchConfig, Moved, NewTask, RuntimeInfo,
+    Attached, Clock, Created, Deleted, Force, HookEvent, IdSource, Key, LaunchConfig, Moved, NewTask, RuntimeInfo,
     SessionSpec, TaskRecord, TaskStore, Tmux,
 };
 pub use recover::{RecoverAction, Recovered};

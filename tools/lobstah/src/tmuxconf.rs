@@ -252,6 +252,10 @@ impl Tmux for Managed {
     fn send_line(&self, name: &SessionName, text: &str) -> Result<(), AppError> {
         self.inner.send_line(name, text)
     }
+
+    fn send_key(&self, name: &SessionName, key: lobstah_tasks::Key) -> Result<(), AppError> {
+        self.inner.send_key(name, key)
+    }
 }
 
 #[cfg(test)]

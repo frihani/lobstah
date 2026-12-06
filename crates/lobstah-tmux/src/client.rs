@@ -217,6 +217,10 @@ impl Tmux for TmuxClient {
     fn send_line(&self, name: &SessionName, text: &str) -> Result<(), AppError> {
         crate::paste::send_line(&self.binary, &self.socket, name, text)
     }
+
+    fn send_key(&self, name: &SessionName, key: lobstah_tasks::Key) -> Result<(), AppError> {
+        crate::paste::send_key(&self.binary, &self.socket, name, key)
+    }
 }
 
 #[cfg(test)]

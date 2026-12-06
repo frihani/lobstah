@@ -217,3 +217,13 @@ Cases w19 to w22 build an adopted import with `build_adopted` (`src/adopted.rs`)
 The original writes no `Task:` line, so the helper adds `Task: <short id>` after `Origin:`. Then only the adopted flag can stop a move.
 Each case first asserts that every other guard passes. Case w22 archives a Rust task in the same root: it moves, and the adopted one stays.
 The adopted flag is read with the `sqlite3` tool in read-only mode, so the tool must be on the PATH. Run it with `make acceptance-stage16`.
+
+## Stage 17: stop and esc
+
+`tests/stopesc.rs` has 16 cases, e01 to e16. They run `lobstah stop` and `lobstah esc` through `Sandbox::cli_stopesc`.
+That call refuses the Go original, a binary whose `version` output is not the Rust build's, and any other subcommand.
+The fake claude from `install_raw_recording_claude` sets the pane to raw mode, so Ctrl-C arrives as the byte 0x03 in the pane log.
+The command sends Ctrl-C only. A lone ESC byte is never sent. A case compares all pane bytes with the single byte 0x03.
+The Stop hook is posted by the test while `esc` waits, as Claude Code would. Case e15 waits the full 5 seconds.
+Every case returns early when `LOBSTAH_ACC_ORIGINAL=1`: the original has other rules for both commands.
+Run it with `make acceptance-stage17`.

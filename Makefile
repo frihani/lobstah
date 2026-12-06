@@ -1,4 +1,4 @@
-.PHONY: acceptance acceptance-stage1 acceptance-stage2 acceptance-stage3 acceptance-stage4 acceptance-stage5 acceptance-stage6 acceptance-stage7 acceptance-stage8 acceptance-stage9 acceptance-stage10 acceptance-stage11 acceptance-stage12 acceptance-stage13 acceptance-stage14 acceptance-stage15 acceptance-stage16 fmt fmt-check lint test layers no-mut check vuln ci build install
+.PHONY: acceptance acceptance-stage1 acceptance-stage2 acceptance-stage3 acceptance-stage4 acceptance-stage5 acceptance-stage6 acceptance-stage7 acceptance-stage8 acceptance-stage9 acceptance-stage10 acceptance-stage11 acceptance-stage12 acceptance-stage13 acceptance-stage14 acceptance-stage15 acceptance-stage16 acceptance-stage17 fmt fmt-check lint test layers no-mut check vuln ci build install
 
 fmt:
 	cargo fmt --all
@@ -121,3 +121,9 @@ acceptance-stage16:
 	@test -n "$(LOBSTAH_BIN)" || { echo "acceptance-stage16: set LOBSTAH_BIN to the binary under test"; exit 1; }
 	@test -n "$(LOBSTAH_ACC_GO_BIN)" || { echo "acceptance-stage16: set LOBSTAH_ACC_GO_BIN to the original binary"; exit 1; }
 	cargo test --locked -p lobstah-e2e --test guards --test acceptance --test tasks --test settings --test resume --test recover --test setup --test create --test tmuxconf --test doctor --test title --test folders --test run --test keep --test runsend --test moves -- --test-threads=1
+
+# Stage 17 runs the stage 16 suites too. The stop and esc cases skip when LOBSTAH_ACC_ORIGINAL=1, because the original has other rules for both.
+acceptance-stage17:
+	@test -n "$(LOBSTAH_BIN)" || { echo "acceptance-stage17: set LOBSTAH_BIN to the binary under test"; exit 1; }
+	@test -n "$(LOBSTAH_ACC_GO_BIN)" || { echo "acceptance-stage17: set LOBSTAH_ACC_GO_BIN to the original binary"; exit 1; }
+	cargo test --locked -p lobstah-e2e --test guards --test acceptance --test tasks --test settings --test resume --test recover --test setup --test create --test tmuxconf --test doctor --test title --test folders --test run --test keep --test runsend --test moves --test stopesc -- --test-threads=1

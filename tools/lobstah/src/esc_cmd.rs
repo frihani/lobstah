@@ -1,0 +1,69 @@
+//! `lobstah esc`: interrupt the current turn of a task (SPEC sections 31.3 and 77).
+
+use std::error::Error;
+use std::io::Write;
+
+use clap::Args;
+use serde_json::{Value, json};
+
+use lobstah_claude::hooks::HookEnv;
+
+use crate::current;
+use crate::output;
+use crate::stop_cmd::pick_selector;
+
+type Failure = Box<dyn Error>;
+
+/// The arguments of `esc`.
+#[derive(Args, Debug)]
+pub struct EscArgs {
+    /// Print the daemon result as JSON
+    #[arg(long)]
+    json: bool,
+    /// Task id, short id, slug or part of the title. The default is the task of this terminal
+    #[arg(num_args = 0..)]
+    task: Vec<String>,
+}
+
+/// The text of section 77.3 for a daemon result.
+fn text(got: &Value) -> String {
+    let title = got["title"].as_str().unwrap_or("");
+    if got["already_idle"].as_bool() == Some(true) {
+        format!("{title} has no working turn to interrupt.")
+    } else if got["restarted"].as_bool() == Some(true) {
+        format!("Claude did not respond in time for: {title}\n  Restarted. Send an instruction when it is up.")
+    } else {
+        format!("Interrupted: {title}\n  Ready for your next instruction.")
+    }
+}
+
+/// Runs `lobstah esc`. It waits up to about 5 seconds for the turn to close.
+///
+/// # Errors
+///
+/// Fails with a usage error without a task, and with the daemon error otherwise.
+pub fn run(args: &EscArgs, env: &HookEnv, out: &mut impl Write) -> Result<(), Failure> {
+    let selector = pick_selector(&args.task, env)?;
+    let got = current::call(env, "task.esc", &json!({"selector": selector}))?;
+    let shown = if args.json { got.to_string() } else { text(&got) };
+    Ok(output::line(out, &shown)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_text_follows_the_result() {
+        assert_eq!(text(&json!({"title": "T", "already_idle": true})), "T has no working turn to interrupt.");
+        assert_eq!(
+            text(&json!({"title": "T", "restarted": true})),
+            "Claude did not respond in time for: T\n  Restarted. Send an instruction when it is up."
+        );
+        assert_eq!(text(&json!({"title": "T"})), "Interrupted: T\n  Ready for your next instruction.");
+        assert_eq!(
+            text(&json!({"title": "T", "already_idle": false, "restarted": false})),
+            "Interrupted: T\n  Ready for your next instruction."
+        );
+    }
+}

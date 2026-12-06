@@ -42,6 +42,10 @@ impl lobstah_tasks::Tmux for NoTmux {
     fn send_line(&self, _: &lobstah_core::ids::SessionName, _: &str) -> Result<(), AppError> {
         Ok(())
     }
+
+    fn send_key(&self, _: &lobstah_core::ids::SessionName, _: lobstah_tasks::Key) -> Result<(), AppError> {
+        Ok(())
+    }
 }
 
 fn ask(state: &State, method: &str, params: &Value) -> Response {

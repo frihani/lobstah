@@ -17,8 +17,8 @@ use lobstah_core::ids::{ClaudeSessionId, RuntimeId, TaskId};
 use lobstah_core::state::{ExitStatus, States, needs_force};
 use lobstah_database::SqliteStore;
 use lobstah_tasks::{
-    AppError, Clock, Deleted, FolderPlan, Force, HookEvent, LaunchConfig, NewTask, RecoverAction, Recovered, RunSource,
-    TaskRecord, Tasks,
+    AppError, Clock, Deleted, ESC_WAIT, EscOutcome, FolderPlan, Force, HookEvent, LaunchConfig, NewTask, RecoverAction,
+    Recovered, RunSource, TaskRecord, Tasks,
 };
 use rustix::fs::{FlockOperation, Mode, flock};
 use rustix::io::Errno;

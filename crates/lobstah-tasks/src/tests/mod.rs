@@ -1,5 +1,6 @@
 mod attach;
 mod create;
+mod esc;
 mod exits;
 mod folders;
 mod lifecycle;
@@ -18,6 +19,9 @@ use lobstah_core::task::*;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
+/// Reads left before the change, and the change.
+type Change = (usize, fn(&mut TaskRecord));
+
 #[derive(Clone, Default)]
 struct Mem {
     rows: Arc<Mutex<Vec<TaskRecord>>>,
@@ -33,6 +37,9 @@ struct Mem {
     fail_set_task_path: bool,
     /// Sleep before `set_states` writes, to open a window between a read and a write.
     states_delay: std::time::Duration,
+    /// After this many more `list` calls, the first row is changed once, as another actor would between two reads.
+    change_after: Arc<Mutex<Option<Change>>>,
+    writes: Arc<AtomicUsize>,
 }
 
 impl Mem {
@@ -57,7 +64,20 @@ impl TaskStore for Mem {
     }
 
     fn list(&self) -> Result<Vec<TaskRecord>, AppError> {
-        Ok(self.rows.lock().map_err(|_| AppError::Storage)?.clone())
+        let mut rows = self.rows.lock().map_err(|_| AppError::Storage)?; // no-mut: the seam edits it after the read
+        let seen = rows.clone();
+        let mut armed = self.change_after.lock().map_err(|_| AppError::Storage)?; // no-mut: the count goes down
+        if let Some((left, change)) = armed.as_mut() {
+            *left -= 1;
+            if *left == 0 {
+                let change = *change;
+                *armed = None;
+                if let Some(row) = rows.first_mut() {
+                    change(row);
+                }
+            }
+        }
+        Ok(seen)
     }
 
     fn set_title(&self, id: &TaskId, title: &str, at: &str) -> Result<(), AppError> {
@@ -121,6 +141,7 @@ impl TaskStore for Mem {
 
     fn set_states(&self, id: &TaskId, runtime: Runtime, turn: Turn, at: &str) -> Result<(), AppError> {
         std::thread::sleep(self.states_delay);
+        self.writes.fetch_add(1, Ordering::SeqCst);
         let mut rows = self.rows.lock().map_err(|_| AppError::Storage)?; // no-mut: edited in place
         let row = rows.iter_mut().find(|t| t.id == *id).ok_or(AppError::NotFound)?;
         (row.runtime, row.turn) = (runtime, turn);
@@ -251,6 +272,11 @@ impl Tmux for FakeTmux {
 
     fn send_line(&self, name: &SessionName, text: &str) -> Result<(), AppError> {
         self.log(format!("send:{name}:{text}"));
+        if self.fail { Err(AppError::Runtime) } else { Ok(()) }
+    }
+
+    fn send_key(&self, name: &SessionName, key: Key) -> Result<(), AppError> {
+        self.log(format!("key:{name}:{key:?}"));
         if self.fail { Err(AppError::Runtime) } else { Ok(()) }
     }
 }

@@ -26,7 +26,7 @@ fn decide(bin: &Path, go: Option<&Path>, version: &str) -> Result<(), HarnessErr
 }
 
 /// Refuse unless `bin` is the Rust build. Only `version` runs, never `run`. The result is cached per binary.
-fn guard(sb: &Sandbox) -> Result<(), HarnessError> {
+pub(crate) fn guard(sb: &Sandbox) -> Result<(), HarnessError> {
     let bin = fs::canonicalize(&sb.bin)?;
     if CHECKED.lock().is_ok_and(|c| c.contains(&bin)) {
         return Ok(());

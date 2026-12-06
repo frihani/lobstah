@@ -8,6 +8,7 @@ pub mod doctor_checks;
 pub mod doctor_config;
 pub mod doctor_facts;
 pub mod doctor_service;
+pub mod esc_cmd;
 pub mod folder_disk;
 mod folder_move;
 pub mod folders;
@@ -27,6 +28,7 @@ pub mod setup;
 pub mod setup_file;
 pub mod setup_io;
 pub mod setup_run;
+pub mod stop_cmd;
 #[cfg(test)]
 pub(crate) mod testdir;
 pub mod timefmt;

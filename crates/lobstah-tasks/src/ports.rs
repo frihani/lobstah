@@ -283,6 +283,20 @@ pub trait Tmux: Send + Sync {
     /// Fails with [`AppError::InvalidInput`] for text with a control character or a newline,
     /// and with [`AppError::Runtime`] when the session cannot be written.
     fn send_line(&self, name: &SessionName, text: &str) -> Result<(), AppError>;
+
+    /// Presses one named key in the pane of the session with exactly this name. No user text reaches tmux.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`AppError::Runtime`] when the session cannot be written.
+    fn send_key(&self, name: &SessionName, key: Key) -> Result<(), AppError>;
+}
+
+/// A key the daemon may press. The set is closed: tmux gets a fixed name, never text from a caller.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Key {
+    /// Control and C, the interrupt of section 31.3.
+    CtrlC,
 }
 
 /// The port for the current time.

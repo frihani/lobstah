@@ -15,6 +15,7 @@ use lobstah_core::ids::SessionName;
 use crate::current::{self, Lifecycle};
 use crate::daemon::{self, DaemonError, Settings};
 use crate::doctor;
+use crate::esc_cmd::{self, EscArgs};
 use crate::importer;
 use crate::keep_cmd::{self, KeepArgs};
 use crate::new_task::{self, Attach, Request, Terminal};
@@ -23,6 +24,7 @@ use crate::paths::Dirs;
 use crate::recover::{self, Outcome};
 use crate::run_cmd::{self, RunArgs, Usage};
 use crate::setup_run;
+use crate::stop_cmd::{self, StopArgs};
 use lobstah_claude::hooks::{self, HookEnv};
 use lobstah_claude::runtime::{self, Launch};
 use lobstah_rpc as rpc;
@@ -141,6 +143,10 @@ enum Command {
     Run(RunArgs),
     /// Make the task folder and its task.md, and print the folder path
     Keep(KeepArgs),
+    /// Stop the Claude session of a task and keep the task open. `attach` resumes it
+    Stop(StopArgs),
+    /// Interrupt the current turn of a task with Ctrl-C. The session keeps running
+    Esc(EscArgs),
     /// Rename a task
     Rename {
         /// Task id, short id, slug or part of the title
@@ -279,6 +285,8 @@ fn execute(
         }
         Command::Run(args) => run_cmd::run(args, hook_env, stdin, out, &mut std::io::stderr())?,
         Command::Keep(args) => keep_cmd::run(args, hook_env, out)?,
+        Command::Stop(args) => stop_cmd::run(args, hook_env, out)?,
+        Command::Esc(args) => esc_cmd::run(args, hook_env, out)?,
         Command::Rename { task, title } => {
             let done = call("task.rename", &json!({"selector": task, "title": title.join(" ")}))?;
             output::line(out, &format!("Renamed: {}", done["title"].as_str().unwrap_or("")))?;
