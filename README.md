@@ -95,3 +95,11 @@ crate map and conventions.
 
 Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or
 [MIT license](LICENSE-MIT) at your option.
+
+## Reminders (part 1, no firing yet)
+
+- `lobstah remind <task> [--at <time>] [--every <rule>] [--keep-open] "<prompt>"` records a reminder.
+- `lobstah reminders [--all] [--json]` lists reminders.
+- `lobstah unremind <id>` cancels a pending reminder.
+
+Times are UTC. Nothing delivers a reminder yet.

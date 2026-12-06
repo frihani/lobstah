@@ -1,0 +1,110 @@
+//! The `reminder.create`, `reminder.list` and `reminder.cancel` methods (SPEC 68.11, 68.12). Nothing fires.
+//! No prompt text and no id text is logged.
+
+use super::*;
+use lobstah_core::reminder;
+use lobstah_tasks::{NewReminder, ReminderError, ReminderItem};
+
+#[derive(Deserialize)]
+struct CreateParams {
+    #[serde(default)]
+    selector: String,
+    #[serde(default)]
+    prompt: String,
+    #[serde(default)]
+    due_at: String,
+    #[serde(default)]
+    recur: String,
+    #[serde(default)]
+    keep_open: bool,
+}
+
+#[derive(Deserialize, Default)]
+struct ListParams {
+    #[serde(default)]
+    all: bool,
+}
+
+#[derive(Deserialize)]
+struct CancelParams {
+    #[serde(default)]
+    id: String,
+}
+
+/// The wire code of a reminder error. `NOT_FOUND` is not in the code list of this build, so a missing reminder uses `TASK_NOT_FOUND`.
+fn code_of(e: &ReminderError) -> ErrorCode {
+    match e {
+        ReminderError::Invalid(_) => ErrorCode::InvalidRequest,
+        ReminderError::NotFound(_) => ErrorCode::TaskNotFound,
+        ReminderError::Resolved(_) => ErrorCode::AlreadyResolved,
+        ReminderError::Task(inner) => code_for(inner),
+    }
+}
+
+/// The reminder view (SPEC 68.12). A field that is empty is left out.
+fn view_json(item: &ReminderItem) -> Value {
+    let r = &item.row;
+    let mut out = json!({ // no-mut: optional fields follow
+        "id": r.id,
+        "short_id": reminder::short_id(&r.id),
+        "task_id": r.task_id.as_str(),
+        "prompt": reminder::strip(&r.prompt),
+        "created_at": r.created_at,
+        "due_at": r.due_at,
+    });
+    let optional = [
+        ("task_title", item.task_title.as_str()),
+        ("task_short_id", item.task_short_id.as_str()),
+        ("fired_at", r.fired_at.as_str()),
+        ("fired_via", r.fired_via.as_str()),
+        ("recur", r.recur.as_str()),
+    ];
+    for (key, text) in optional.into_iter().filter(|(_, t)| !t.is_empty()) {
+        out[key] = json!(text);
+    }
+    if !r.cancelled_at.is_empty() {
+        out["cancelled"] = json!(true);
+    }
+    out
+}
+
+/// Parses params, then runs `f`. A missing params value counts as an empty object.
+fn with_params<T: DeserializeOwned>(
+    id: &str,
+    params: &Value,
+    f: impl FnOnce(T) -> Result<Value, ReminderError>,
+) -> Response {
+    let raw = if params.is_null() { json!({}) } else { params.clone() };
+    match serde_json::from_value::<T>(raw) {
+        Err(e) => Response::fail(id, ErrorCode::InvalidRequest, &format!("invalid params: {e}")),
+        Ok(p) => f(p).map_or_else(|e| Response::fail(id, code_of(&e), &e.to_string()), |v| Response::ok(id, v)),
+    }
+}
+
+pub(super) fn create_response(tasks: &Tasks, id: &str, params: &Value) -> Response {
+    with_params(id, params, |p: CreateParams| {
+        let new = NewReminder {
+            selector: &p.selector,
+            prompt: &p.prompt,
+            due_at: &p.due_at,
+            recur: &p.recur,
+            keep_open: p.keep_open,
+        };
+        Ok(view_json(&tasks.create_reminder(&new)?))
+    })
+}
+
+pub(super) fn list_response(tasks: &Tasks, id: &str, params: &Value) -> Response {
+    with_params(id, params, |p: ListParams| {
+        let list = tasks.list_reminders(p.all)?;
+        Ok(if list.is_empty() {
+            json!({})
+        } else {
+            json!({"reminders": list.iter().map(view_json).collect::<Vec<_>>()})
+        })
+    })
+}
+
+pub(super) fn cancel_response(tasks: &Tasks, id: &str, params: &Value) -> Response {
+    with_params(id, params, |p: CancelParams| tasks.cancel_reminder(&p.id).map(|()| json!({})))
+}

@@ -4,10 +4,12 @@ use super::*;
 
 mod delete;
 mod purge;
+mod reminders;
 mod search;
 mod sync;
 use delete::{DeleteParams, delete_response};
 use purge::{PurgeParams, purge_response};
+use reminders::{cancel_response, create_response, list_response};
 use search::{query_response, reindex_response, tasks_response};
 use sync::sync_response;
 
@@ -315,6 +317,9 @@ fn dispatch(state: &State, request: &Request) -> Response {
                 json!({"task_id": a.task_id.as_str(), "tmux_session": a.tmux_session.as_str(), "runtime_id": a.runtime_id.as_str(), "resumed": a.resumed}),
             )
         }),
+        "reminder.create" => create_response(tasks, id, params),
+        "reminder.list" => list_response(tasks, id, params),
+        "reminder.cancel" => cancel_response(tasks, id, params),
         "search.reindex" => reindex_response(state, id),
         "search.query" => query_response(state, id, params),
         "search.tasks" => tasks_response(state, id, params),

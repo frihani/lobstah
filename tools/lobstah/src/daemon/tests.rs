@@ -336,3 +336,30 @@ fn the_delete_report_has_the_folder_the_session_and_the_turn() {
     assert_eq!(removed["task_id"], id);
     assert_eq!(code(&ask(&s, "task.delete", &json!({"selector": id}))), Some(ErrorCode::TaskNotFound));
 }
+
+#[test]
+fn the_reminder_view_omits_empty_fields_and_strips_the_wrapper() {
+    let s = state_with(&["rem"]);
+    let due = "2099-01-02T03:04:00Z";
+    let made = ask(&s, "reminder.create", &json!({"selector": "rem", "prompt": "  check it  ", "due_at": due}));
+    let view = made.result.unwrap();
+    assert_eq!((&view["prompt"], &view["due_at"]), (&json!("check it"), &json!(due)), "{view}");
+    for key in ["id", "short_id", "task_id", "created_at", "task_short_id"] {
+        assert!(view[key].as_str().is_some_and(|t| !t.is_empty()), "{key} in {view}");
+    }
+    for key in ["fired_at", "fired_via", "cancelled", "recur"] {
+        assert!(view.get(key).is_none(), "{key} in {view}");
+    }
+    assert!(!view.to_string().contains("scheduled reminder"), "{view}");
+    let recurring =
+        json!({"selector": "rem", "prompt": "again", "due_at": "2099-01-03T00:00:00Z", "recur": "daily:09:30"});
+    assert_eq!(ask(&s, "reminder.create", &recurring).result.unwrap()["recur"], "daily:09:30");
+    let listed = ask(&s, "reminder.list", &json!({})).result.unwrap();
+    let prompts: Vec<&Value> = listed["reminders"].as_array().unwrap().iter().map(|v| &v["prompt"]).collect();
+    assert_eq!(prompts, [&json!("check it"), &json!("again")]);
+    let id = view["id"].as_str().unwrap();
+    assert!(ask(&s, "reminder.cancel", &json!({"id": id})).error.is_none());
+    let rest = ask(&s, "reminder.list", &json!({"all": true})).result.unwrap();
+    assert_eq!(rest["reminders"].as_array().unwrap().len(), 1, "{rest}");
+    assert_eq!(code(&ask(&s, "reminder.cancel", &json!({"id": id}))), Some(ErrorCode::AlreadyResolved));
+}

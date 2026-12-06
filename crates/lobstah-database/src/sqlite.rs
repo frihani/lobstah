@@ -336,6 +336,7 @@ mod adopt;
 mod import;
 mod migrations;
 mod owner;
+mod reminders;
 mod remove;
 mod rows;
 mod search;
@@ -349,6 +350,8 @@ pub use search_db::SearchDb;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_reminders;
 #[cfg(test)]
 mod tests_search;
 #[cfg(test)]

@@ -5,7 +5,9 @@ use std::sync::Mutex;
 use lobstah_core::ids::TaskId;
 use lobstah_core::state::{Runtime, Turn};
 use lobstah_core::task::Lifecycle;
-use lobstah_tasks::{AppError, MemoryTurns, RuntimeInfo, TaskRecord, TaskStore, TurnRow};
+use lobstah_tasks::{
+    AppError, MemoryReminders, MemoryTurns, ReminderRow, ReminderStore, RuntimeInfo, TaskRecord, TaskStore, TurnRow,
+};
 
 /// Keeps tasks in memory. State is lost when the process ends.
 #[derive(Default)]
@@ -17,6 +19,7 @@ pub struct MemoryStore {
     prompts: Mutex<Vec<(TaskId, String)>>,
     adopted: Mutex<Vec<TaskId>>,
     turns: MemoryTurns,
+    reminders: MemoryReminders,
 }
 
 impl MemoryStore {
@@ -28,6 +31,27 @@ impl MemoryStore {
     pub fn set_adopted(&self, id: &TaskId) -> Result<(), AppError> {
         self.adopted.lock().map_err(|_| AppError::Storage)?.push(id.clone());
         Ok(())
+    }
+}
+
+impl ReminderStore for MemoryStore {
+    fn insert_reminder(&self, row: &ReminderRow) -> Result<(), AppError> {
+        if !self.tasks.lock().map_err(|_| AppError::Storage)?.iter().any(|t| t.id == row.task_id) {
+            return Err(AppError::Storage);
+        }
+        self.reminders.insert_reminder(row)
+    }
+
+    fn list_reminders(&self, all: bool) -> Result<Vec<ReminderRow>, AppError> {
+        self.reminders.list_reminders(all)
+    }
+
+    fn find_reminders(&self, id: &str) -> Result<Vec<ReminderRow>, AppError> {
+        self.reminders.find_reminders(id)
+    }
+
+    fn cancel_reminder(&self, id: &str, now: &str) -> Result<bool, AppError> {
+        self.reminders.cancel_reminder(id, now)
     }
 }
 
@@ -198,6 +222,7 @@ impl TaskStore for MemoryStore {
 
     fn delete(&self, id: &TaskId) -> Result<(), AppError> {
         self.turns.remove(id)?;
+        self.reminders.remove_task(id)?;
         self.replies.lock().map_err(|_| AppError::Storage)?.retain(|(t, _)| t != id);
         let mut guard = self.tasks.lock().map_err(|_| AppError::Storage)?; // no-mut: the guard is edited in place
         let before = guard.len();

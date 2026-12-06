@@ -25,6 +25,7 @@ use crate::output;
 use crate::paths::Dirs;
 use crate::purge_cmd::{self, PurgeArgs};
 use crate::recover::{self, Outcome};
+use crate::remind_cmd::{self, RemindArgs, RemindersArgs, UnremindArgs};
 use crate::run_cmd::{self, RunArgs, Usage};
 use crate::setup_run;
 use crate::stop_cmd::{self, StopArgs};
@@ -159,6 +160,12 @@ enum Command {
     Sync(SyncArgs),
     /// Search finished turns and task documents. `--limit N`, `--reindex`, `--json`
     Find(FindArgs),
+    /// Record a reminder for a task: `--at <time>`, `--every <rule>`, `--keep-open`, then the prompt
+    Remind(RemindArgs),
+    /// List reminders. `--all` adds fired ones, `--json` prints JSON
+    Reminders(RemindersArgs),
+    /// Cancel a pending reminder by its short id or full id
+    Unremind(UnremindArgs),
     /// Rename a task
     Rename {
         /// Task id, short id, slug or part of the title
@@ -307,6 +314,9 @@ fn execute(
         Command::Esc(args) => esc_cmd::run(args, hook_env, out)?,
         Command::Sync(args) => sync_cmd::run(args, hook_env, out)?,
         Command::Find(args) => find_cmd::run(args, hook_env, out, &mut std::io::stderr())?,
+        Command::Remind(args) => remind_cmd::run_remind(args, hook_env, out)?,
+        Command::Reminders(args) => remind_cmd::run_list(args, hook_env, out)?,
+        Command::Unremind(args) => remind_cmd::run_unremind(args, hook_env, out)?,
         Command::Rename { task, title } => {
             let done = call("task.rename", &json!({"selector": task, "title": title.join(" ")}))?;
             output::line(out, &format!("Renamed: {}", done["title"].as_str().unwrap_or("")))?;

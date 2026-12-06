@@ -23,6 +23,7 @@ pub mod output;
 pub mod paths;
 pub mod purge_cmd;
 pub mod recover;
+pub mod remind_cmd;
 pub mod run_cmd;
 mod run_send;
 mod search_docs;

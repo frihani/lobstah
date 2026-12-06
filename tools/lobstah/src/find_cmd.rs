@@ -185,7 +185,7 @@ fn reindex_line(done: &Value) -> String {
 }
 
 /// The same error with control characters removed from its text. The variant stays.
-fn safe_error(e: Failure) -> Failure {
+pub(crate) fn safe_error(e: Failure) -> Failure {
     let off = |text: &str| clean(text, Highlight::Off);
     let io_of = |e: &io::Error| io::Error::new(e.kind(), off(&e.to_string()));
     match e.downcast::<rpc::CallError>() {

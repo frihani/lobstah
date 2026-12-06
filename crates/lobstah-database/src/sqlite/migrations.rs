@@ -58,4 +58,23 @@ pub(super) const MIGRATIONS: &[&str] = &[
         ended_at TEXT NOT NULL DEFAULT ''
     ) STRICT;
     CREATE INDEX turns_task ON turns (task_id, id);",
+    // One row per reminder (SPEC 68.2). Empty text means unset. A deleted task takes its reminders along.
+    // Part 1 stores the rows only. Nothing fires them. `stop_when_idle` on the task is not stored yet.
+    "CREATE TABLE reminders (
+        id TEXT PRIMARY KEY,
+        task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+        prompt TEXT NOT NULL CHECK (prompt <> ''),
+        created_at TEXT NOT NULL,
+        due_at TEXT NOT NULL CHECK (due_at <> ''),
+        fired_at TEXT NOT NULL DEFAULT '',
+        fired_via TEXT NOT NULL DEFAULT '' CHECK (fired_via IN ('', 'inject', 'queue', 'resume_then_inject')),
+        cancelled_at TEXT NOT NULL DEFAULT '',
+        recur TEXT NOT NULL DEFAULT '',
+        keep_open INTEGER NOT NULL DEFAULT 0 CHECK (keep_open IN (0, 1)),
+        stuck_notified_at TEXT NOT NULL DEFAULT '',
+        CHECK ((fired_at = '') = (fired_via = '')),
+        CHECK (fired_at = '' OR cancelled_at = '')
+    ) STRICT;
+    CREATE INDEX reminders_task ON reminders (task_id);
+    CREATE INDEX reminders_due ON reminders (due_at);",
 ];

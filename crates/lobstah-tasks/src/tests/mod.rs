@@ -7,6 +7,7 @@ mod lifecycle;
 mod moves;
 mod purge;
 mod recover;
+mod reminders;
 mod replies;
 mod send;
 mod sync;
@@ -37,6 +38,7 @@ struct Mem {
     replies: Arc<Mutex<Vec<(TaskId, String)>>>,
     prompts: Arc<Mutex<Vec<(TaskId, String)>>>,
     turns: Arc<MemoryTurns>,
+    reminders: Arc<MemoryReminders>,
     fail_turns: bool,
     fail_add_reply: bool,
     fail_insert: bool,
@@ -55,6 +57,24 @@ impl Mem {
     /// Marks the folder of the task as adopted from the Go original.
     fn set_adopted(&self, id: &TaskId) {
         self.adopted.lock().unwrap().push(id.clone());
+    }
+}
+
+impl ReminderStore for Mem {
+    fn insert_reminder(&self, row: &ReminderRow) -> Result<(), AppError> {
+        self.reminders.insert_reminder(row)
+    }
+
+    fn list_reminders(&self, all: bool) -> Result<Vec<ReminderRow>, AppError> {
+        self.reminders.list_reminders(all)
+    }
+
+    fn find_reminders(&self, id: &str) -> Result<Vec<ReminderRow>, AppError> {
+        self.reminders.find_reminders(id)
+    }
+
+    fn cancel_reminder(&self, id: &str, now: &str) -> Result<bool, AppError> {
+        self.reminders.cancel_reminder(id, now)
     }
 }
 
@@ -251,6 +271,7 @@ impl TaskStore for Mem {
         let mut rows = self.rows.lock().map_err(|_| AppError::Storage)?; // no-mut: retain edits in place
         let before = rows.len();
         rows.retain(|t| t.id != *id);
+        self.reminders.remove_task(id)?;
         if rows.len() == before { Err(AppError::NotFound) } else { Ok(()) }
     }
 }

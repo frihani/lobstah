@@ -16,6 +16,7 @@ mod moves;
 mod ports;
 mod purge;
 mod recover;
+mod reminders;
 mod search;
 mod send;
 mod sync;
@@ -38,6 +39,7 @@ pub use ports::{
 };
 pub use purge::{Prompted, Purged, eligible};
 pub use recover::{RecoverAction, Recovered};
+pub use reminders::{MemoryReminders, NewReminder, ReminderError, ReminderItem, ReminderRow, ReminderStore};
 pub use search::{
     Delta, DocMeta, DocRows, DocSource, Found, IndexState, Queried, Reindexed, Search, SearchError, SearchStore,
     StoreFail, TURN_BATCH, TurnData, TurnSource,

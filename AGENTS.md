@@ -156,3 +156,7 @@ Add a row when you add a pattern that others should copy.
 ## Search RPC
 
 The daemon serves `search.reindex`, `search.query` and `search.tasks` (SPEC 72.7). The index is derived data in its own file, `search.db`, next to `state.db`. It has no migration in `state.db` and needs no backup. See DESIGN.md, section "Search index".
+
+## Reminders
+
+Part 1 only stores, lists and cancels reminders. Rules live in `lobstah-core` `recur` and `reminder`. Times are UTC. See DESIGN.md "Reminders".

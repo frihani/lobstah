@@ -291,3 +291,25 @@ Run it with `make acceptance-stage22`.
 `tests/find.rs` has 11 cases, g01 to g11. They run `lobstah find` through `Sandbox::cli` and `Sandbox::cli_free`, with turns from hook events.
 They cover a hit on a pipe with no marker and no ESC byte, `--json`, no hit, an invalid query, an invalid query with an ESC byte, limit forms and bad limits, `--reindex`, a stored ESC sequence, usage errors, an empty index and no daemon.
 The stage 22 target runs them. They skip when `LOBSTAH_ACC_ORIGINAL=1`. A terminal path (highlight) has no e2e case: the child never has a terminal. Unit tests cover it.
+
+## Stage 23: reminders
+
+`tests/reminders.rs` has r01 to r09. `tests/reminders2.rs` has r10 to r13. They run `lobstah remind`, `reminders` and `unremind` as child processes against the sandbox daemon. All times are UTC (see DESIGN.md).
+
+1. r01: each due form (`T`, space, date only) is created and listed, with the spec output.
+2. r02: the wrapper text never shows in `remind`, `reminders`, `--json` or `reminder.list`.
+3. r03: a repeating reminder shows its rule, with and without `--at`.
+4. r04: invalid rules and a bad `--at` give the error text and store nothing.
+5. r05: `unremind` by short id, then a second cancel, an unknown id, usage and an extra argument.
+6. r06: a missing task gives an error and `TASK_NOT_FOUND`; a blank prompt gives usage.
+7. r07: the `--json` view omits empty fields, and a cancelled reminder is not listed.
+8. r08: an empty list prints the hint, `[]` for `--json`, and an unknown argument errors.
+9. r09: `--help` and `-h` of each command exit 0.
+10. r10: `delete --yes` drops the reminders of the task.
+11. r11: ESC, BEL and CR bytes are absent from the human output and from errors that echo user text.
+12. r12: the daemon log files exist and hold no reminder text.
+13. r13: the reminders are the same after a daemon restart.
+
+An ambiguous short id has no e2e case: two ids rarely share 6 digits. A unit test covers it.
+Every case returns early when `LOBSTAH_ACC_ORIGINAL=1`. The Rust build differs from the Go original by design in this stage. All times are UTC. A missing reminder returns `TASK_NOT_FOUND`. The cases assert the Rust texts.
+Run it with `make acceptance-stage23`.

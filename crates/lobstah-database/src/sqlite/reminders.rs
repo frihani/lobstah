@@ -1,0 +1,85 @@
+//! The `reminders` table (SPEC 68.2). Part 1 inserts, lists, finds and cancels. Nothing fires a row.
+
+use super::SqliteStore;
+use lobstah_core::ids::TaskId;
+use lobstah_tasks::{AppError, ReminderRow, ReminderStore};
+use rusqlite::{Connection, Row, params};
+
+const COLUMNS: &str = "id, task_id, prompt, created_at, due_at, fired_at, fired_via, cancelled_at, recur, keep_open, \
+     stuck_notified_at";
+
+fn read(r: &Row<'_>) -> rusqlite::Result<ReminderRow> {
+    let task: String = r.get(1)?;
+    Ok(ReminderRow {
+        id: r.get(0)?,
+        task_id: TaskId::parse(&task).map_err(|_| rusqlite::Error::InvalidQuery)?,
+        prompt: r.get(2)?,
+        created_at: r.get(3)?,
+        due_at: r.get(4)?,
+        fired_at: r.get(5)?,
+        fired_via: r.get(6)?,
+        cancelled_at: r.get(7)?,
+        recur: r.get(8)?,
+        keep_open: r.get::<_, i64>(9)? != 0,
+        stuck_notified_at: r.get(10)?,
+    })
+}
+
+fn query(conn: &Connection, sql: &str, args: &[&str]) -> Result<Vec<ReminderRow>, AppError> {
+    conn.prepare(sql)
+        // no-mut: query_map needs &mut Statement
+        .and_then(|mut stmt| stmt.query_map(rusqlite::params_from_iter(args), read)?.collect::<Result<Vec<_>, _>>())
+        .map_err(|_| AppError::Storage)
+}
+
+impl ReminderStore for SqliteStore {
+    fn insert_reminder(&self, row: &ReminderRow) -> Result<(), AppError> {
+        let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
+        conn.execute(
+            &format!("INSERT INTO reminders ({COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)"),
+            params![
+                row.id,
+                row.task_id.as_str(),
+                row.prompt,
+                row.created_at,
+                row.due_at,
+                row.fired_at,
+                row.fired_via,
+                row.cancelled_at,
+                row.recur,
+                i64::from(row.keep_open),
+                row.stuck_notified_at
+            ],
+        )
+        .map(|_| ())
+        .map_err(|_| AppError::Storage)
+    }
+
+    fn list_reminders(&self, all: bool) -> Result<Vec<ReminderRow>, AppError> {
+        let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
+        let keep = if all { "" } else { " AND fired_at = ''" };
+        let sql = format!(
+            "SELECT {COLUMNS} FROM reminders WHERE cancelled_at = ''{keep} ORDER BY (fired_at <> ''), due_at, created_at, id"
+        );
+        query(&conn, &sql, &[])
+    }
+
+    fn find_reminders(&self, id: &str) -> Result<Vec<ReminderRow>, AppError> {
+        let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
+        let sql = format!(
+            "SELECT {COLUMNS} FROM reminders WHERE id = ?1 OR substr(replace(id, '-', ''), 1, 6) = ?1 ORDER BY id"
+        );
+        query(&conn, &sql, &[id])
+    }
+
+    fn cancel_reminder(&self, id: &str, now: &str) -> Result<bool, AppError> {
+        let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
+        let changed = conn
+            .execute(
+                "UPDATE reminders SET cancelled_at = ?2 WHERE id = ?1 AND fired_at = '' AND cancelled_at = ''",
+                params![id, now],
+            )
+            .map_err(|_| AppError::Storage)?;
+        Ok(changed > 0)
+    }
+}
