@@ -248,6 +248,10 @@ impl Tmux for Managed {
     fn kill_session(&self, name: &SessionName) -> Result<(), AppError> {
         self.inner.kill_session(name)
     }
+
+    fn send_line(&self, name: &SessionName, text: &str) -> Result<(), AppError> {
+        self.inner.send_line(name, text)
+    }
 }
 
 #[cfg(test)]

@@ -42,7 +42,8 @@ fn a_missing_or_bad_continuation_drops_the_command() {
     none("! a \\\n  ");
     assert_eq!(cmds("! a \\\n! b"), v(&["b"]));
     assert_eq!(cmds("! a \\\n- ! b"), v(&["b"]));
-    assert_eq!(cmds("! a \\\n```\n! b\n```"), v(&["b"]));
+    none("! a \\\n```\n! b\n```");
+    assert_eq!(cmds("! a \\\n```sh\n! b\n```"), v(&["b"]));
     none("```\n! a \\\n```");
     none("! a \\ \nb");
 }
@@ -81,7 +82,11 @@ fn list_items_count_and_block_quotes_do_not() {
 fn a_fence_line_needs_a_shell_fence_and_column_zero() {
     assert_eq!(cmds("```sh\n! ls -la\n! pwd\n```\n"), v(&["ls -la", "pwd"]));
     assert_eq!(cmds("```bash\n! grep -q x f\n```"), v(&["grep -q x f"]));
-    assert_eq!(cmds("~~~\n! a \\\n  --b\n~~~\n! c"), v(&["a --b", "c"]));
+    assert_eq!(cmds("~~~sh\n! a \\\n  --b\n~~~\n! c"), v(&["a --b", "c"]));
+    none("~~~\n! a \\\n  --b\n~~~");
+    assert_eq!(cmds("~~~\n! a\n~~~\n! c"), v(&["c"]));
+    none("```text\n! x\n```");
+    none("```\n! x\n```");
     for lang in SHELL_FENCES {
         assert_eq!(cmds(&format!("```{lang}\n! x\n```")), v(&["x"]), "{lang}");
     }

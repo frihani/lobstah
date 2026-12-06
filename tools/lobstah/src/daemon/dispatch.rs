@@ -185,6 +185,21 @@ fn commands_json(task: &TaskRecord, commands: &[String]) -> Value {
     json!({"task_id": task.id.as_str(), "commands": list})
 }
 
+#[derive(Deserialize)]
+struct RunParams {
+    selector: String,
+    command: String,
+    source: String,
+}
+
+fn run_source(name: &str) -> Result<RunSource, AppError> {
+    match name {
+        "offer" => Ok(RunSource::Offer),
+        "typed" => Ok(RunSource::Typed),
+        _ => Err(AppError::InvalidInput("the source must be offer or typed")),
+    }
+}
+
 #[derive(Deserialize, Default)]
 struct ListParams {
     #[serde(default)]
@@ -234,6 +249,10 @@ fn dispatch(state: &State, request: &Request) -> Response {
         "task.commands" => with(id, params, |p: CommandsParams| {
             let (task, commands) = tasks.task_commands(&p.selector, p.limit)?;
             Ok(commands_json(&task, &commands))
+        }),
+        "task.run" => with(id, params, |p: RunParams| {
+            let task = tasks.run_command(&p.selector, &p.command, run_source(&p.source)?)?;
+            Ok(json!({"task_id": task.id.as_str(), "command": p.command, "sent": true}))
         }),
         "task.keep" => with(id, params, |p: GetParams| {
             let k = tasks.keep_task(&p.selector)?;

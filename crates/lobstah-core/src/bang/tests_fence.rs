@@ -48,7 +48,8 @@ fn a_shell_fence_counts_only_its_column_zero_bang_lines() {
     assert_eq!(cmds("```bash\n! make\n```"), v(&["make"]));
     assert_eq!(cmds("~~~sh\n! make\n~~~"), v(&["make"]));
     assert_eq!(cmds("   ```sh\n! make\n   ```"), v(&["make"]));
-    assert_eq!(cmds("````\n```\n! x\n````"), v(&["x"]));
+    assert_eq!(cmds("````sh\n```\n! x\n````"), v(&["x"]));
+    none("````\n```\n! x\n````");
     assert_eq!(cmds("```bash\n! a\n~~~\n! b\n```"), v(&["a", "b"]));
 }
 
@@ -101,4 +102,22 @@ fn a_reply_of_fences_quotes_and_backslashes_is_read_in_linear_time() {
     none(&nested);
     let open_quote = format!("! {}", "'a \\\n".repeat(REPLY_MAX_BYTES / 5));
     none(&open_quote);
+}
+
+#[test]
+fn a_bare_closing_line_after_a_wrong_nesting_opens_no_shell_fence() {
+    // The first bare line closes the markdown fence. The second opens a fence with no info string.
+    none("```markdown\n```sh\n! x\n```\n```\n! b\n```");
+}
+
+#[test]
+fn a_typed_command_follows_the_offer_rules_and_the_quote_scan() {
+    for good in ["echo hi", "echo \"a b\" 'c'", "echo it\\'s", "ls | wc -l > $HOME/o; echo `x`"] {
+        assert!(typed_command_ok(good), "{good}");
+    }
+    for bad in ["", "a\tb", "a\nb", "a\u{1}b", "a\u{a0}b", "a\u{200b}b", "echo 'x", "echo \"x", "ab\\"] {
+        assert!(!typed_command_ok(bad), "{bad:?}");
+    }
+    assert!(typed_command_ok(&"a".repeat(MAX_COMMAND_BYTES)));
+    assert!(!typed_command_ok(&"a".repeat(MAX_COMMAND_BYTES + 1)));
 }

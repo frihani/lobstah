@@ -27,8 +27,8 @@ pub fn bounded_reply(reply: &str) -> &str {
 /// Longest command the parser returns, in bytes.
 pub const MAX_COMMAND_BYTES: usize = 1000;
 
-/// Fence info strings that may hold shell lines. An empty info string counts too.
-pub const SHELL_FENCES: [&str; 6] = ["sh", "bash", "zsh", "shell", "console", "text"];
+/// Fence info strings that may hold shell lines. An empty info string does not count, and neither does `text`.
+pub const SHELL_FENCES: [&str; 5] = ["sh", "bash", "zsh", "shell", "console"];
 
 /// A list marker at the start of `text`, and the text after it.
 fn list_marker(text: &str) -> Option<&str> {
@@ -208,11 +208,24 @@ fn allowed(command: &str) -> bool {
         && command.chars().all(|c| !c.is_control() && (c == ' ' || !c.is_whitespace()) && !invisible(c))
 }
 
+/// Whether `text` may be sent as a command: [`allowed`], and no dangling backslash at its end.
+fn plain_text(text: &str) -> bool {
+    allowed(text) && !odd_backslashes(text)
+}
+
+/// Whether a command typed by the owner passes the rules of an offered command, and its quotes are balanced.
+/// A trailing odd run of backslashes fails too: the parser never offers it.
+#[must_use]
+pub fn typed_command_ok(text: &str) -> bool {
+    plain_text(text) && scan(text, Quote::Outside) == Quote::Outside
+}
+
 /// The commands in `reply`, in order. A repeat stays. Work is linear in the reply size.
 ///
 /// Outside a fence, a line counts when, after indent and list markers, it starts with `! ` (a plain space) or is
 /// exactly one backtick span that does. A block quote line never counts. Inside a shell fence (see `fence`), a line
 /// counts only when it starts with `! ` at its first column. Inside any other fence nothing counts.
+/// A shell fence names a word of [`SHELL_FENCES`]: an empty info string is not one.
 /// A command with an open quote at its end is dropped. A command that is empty, longer than [`MAX_COMMAND_BYTES`],
 /// or holds a control character, a tab, a no-break or other special space, or an invisible character is dropped.
 #[must_use]

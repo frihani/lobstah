@@ -277,6 +277,14 @@ pub trait Tmux: Send + Sync {
     ///
     /// Fails with [`AppError::Runtime`].
     fn kill_session(&self, name: &SessionName) -> Result<(), AppError>;
+
+    /// Types one line of text into the pane of the session with exactly this name and presses Enter.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`AppError::InvalidInput`] for text with a control character or a newline,
+    /// and with [`AppError::Runtime`] when the session cannot be written.
+    fn send_line(&self, name: &SessionName, text: &str) -> Result<(), AppError>;
 }
 
 /// The port for the current time.

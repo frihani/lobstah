@@ -137,7 +137,7 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
-    /// List the `! command` lines in a task's recent replies. Running a command is not built yet
+    /// Type a command into a task's Claude pane as `! command`, or list the offered ones
     Run(RunArgs),
     /// Make the task folder and its task.md, and print the folder path
     Keep(KeepArgs),
@@ -272,7 +272,7 @@ fn execute(
         Command::Doctor { json } => {
             return Ok(doctor::run(out, hook_env.exe.as_deref(), doctor::Format::from_flag(*json))?);
         }
-        Command::Run(args) => run_cmd::run(args, hook_env, out)?,
+        Command::Run(args) => run_cmd::run(args, hook_env, stdin, out, &mut std::io::stderr())?,
         Command::Keep(args) => keep_cmd::run(args, hook_env, out)?,
         Command::Rename { task, title } => {
             let done = call("task.rename", &json!({"selector": task, "title": title.join(" ")}))?;

@@ -195,3 +195,12 @@ The guard tests in `tests/guards.rs` check these rules and need no binary.
 - `tests/run.rs`: stage 13 cases (r01 to r16). The reply a `Stop` hook carries, the stored replies, and `lobstah run --list`. They skip when `LOBSTAH_ACC_ORIGINAL=1`. Run with `make acceptance-stage13`. `Sandbox::cli_run` refuses the Go binary (`LOBSTAH_ACC_GO_BIN` path) and any binary whose `version` is not the Rust build's one line.
 - `tests/folders.rs`: stage 12 cases (f01 to f18). The config file and the planned task folder path. The daemon creates nothing on disk. They skip when `LOBSTAH_ACC_ORIGINAL=1`. Run with `make acceptance-stage12`.
 - `tests/keep.rs`: stage 14 cases (k01 to k22). `lobstah keep`, `task.md`, the first prompt, `done` and `reopen` on the file, `create_folder: always`, and replies deleted on archive. Each test gives the daemon a tasks root inside the sandbox, and `Sandbox::assert_inside` checks it. They skip when `LOBSTAH_ACC_ORIGINAL=1`. Run with `make acceptance-stage14`. `Sandbox::cli_keep` runs only `keep`, with `LOBSTAH_TASK_ID` when asked, and refuses the Go binary.
+
+## Stage 15: `run` sends a command into a pane
+
+The cases are in `tests/runsend.rs` (s01 to s18). They skip when `LOBSTAH_ACC_ORIGINAL=1`: the Go original has no `run --pick`, and its `run` executes a shell command.
+`Sandbox::install_recording_claude` writes a fake claude that turns bracketed paste on and records its pane input in `claude-input-<task id>.log`.
+`Sandbox::pane_input(task_id)` reads it, so a case asserts the exact bytes: `ESC[200~! command ESC[201~` and a newline.
+The harness tmux helper allows one more read-only call, `list-buffers -F #{buffer_name}`, so a case checks that no buffer is left.
+`cli_run` is the only way to start `run`. Its guard is unchanged: Rust binary only, checked by path and by `version`. stdin is closed, so no case reaches the terminal prompt.
+New rule: a case that sends must use the recording fake and the sandbox socket (its name starts with `acc-`). The terminal path is not covered here.

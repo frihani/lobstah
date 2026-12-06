@@ -40,6 +40,38 @@ impl Sandbox {
         Ok(log)
     }
 
+    /// Write a fake `claude` that records what its pane receives, one file per task folder name: `claude-input-<folder>.log`.
+    ///
+    /// It turns bracketed paste on first, as Claude Code does, so a paste arrives between `ESC[200~` and `ESC[201~`.
+    /// It logs its arguments like the first fake, after a short wait that lets tmux see the mode. Returns the argv log path.
+    pub fn install_recording_claude(&self) -> Result<PathBuf, HarnessError> {
+        let log = self.root.join("claude-argv.log");
+        let path = self.root.join("c").join("claude");
+        if self.root.to_string_lossy().contains('\'') {
+            return refuse("the sandbox path holds a single quote");
+        }
+        if self.root.to_string_lossy().contains(['"', '$', '`', '\\']) {
+            return refuse("the sandbox path holds a shell character");
+        }
+        let input = format!("{}/claude-input-$(/usr/bin/basename \"$PWD\").log", self.root.display());
+        let body = format!(
+            "#!/bin/sh\nprintf '\\033[?2004h'\n/bin/sleep 0.3\n{}exec /bin/cat >> \"{}\"\n",
+            log_argv(&log),
+            input
+        );
+        fs::write(&path, body)?;
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o700))?;
+        Ok(log)
+    }
+
+    /// The bytes the pane of the task in folder `w/<folder>` received, or empty. Written by `install_recording_claude`.
+    pub fn pane_input(&self, folder: &str) -> Vec<u8> {
+        if !folder.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+            return Vec::new();
+        }
+        fs::read(self.root.join(format!("claude-input-{folder}.log"))).unwrap_or_default()
+    }
+
     /// Write a second fake `claude`. It logs its arguments like the first, then logs its parent command line.
     /// It then polls for the marker file and exits with `code`. It writes only inside the sandbox.
     pub fn install_exiting_claude(&self, code: u8) -> Result<ExitingFake, HarnessError> {

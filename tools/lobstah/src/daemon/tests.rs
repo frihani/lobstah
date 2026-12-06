@@ -38,6 +38,10 @@ impl lobstah_tasks::Tmux for NoTmux {
     fn kill_session(&self, _: &lobstah_core::ids::SessionName) -> Result<(), AppError> {
         Ok(())
     }
+
+    fn send_line(&self, _: &lobstah_core::ids::SessionName, _: &str) -> Result<(), AppError> {
+        Ok(())
+    }
 }
 
 fn ask(state: &State, method: &str, params: &Value) -> Response {

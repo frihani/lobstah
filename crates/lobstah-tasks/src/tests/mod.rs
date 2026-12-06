@@ -5,6 +5,7 @@ mod folders;
 mod lifecycle;
 mod recover;
 mod replies;
+mod send;
 use crate::*;
 use exits::*;
 use lifecycle::*;
@@ -229,6 +230,11 @@ impl Tmux for FakeTmux {
         self.in_flight.fetch_sub(1, Ordering::SeqCst);
         self.killed.lock().map_err(|_| AppError::Runtime)?.push(name.to_string());
         if self.kill_fails { Err(AppError::Runtime) } else { Ok(()) }
+    }
+
+    fn send_line(&self, name: &SessionName, text: &str) -> Result<(), AppError> {
+        self.log(format!("send:{name}:{text}"));
+        if self.fail { Err(AppError::Runtime) } else { Ok(()) }
     }
 }
 

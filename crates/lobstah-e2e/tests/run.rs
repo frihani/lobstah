@@ -1,5 +1,5 @@
 //! Stage 13: the run offer. A `Stop` hook carries Claude's last reply. The daemon keeps the newest 10 per task.
-//! `lobstah run --list` prints the `! command` lines found in them. This slice runs no command and types nothing.
+//! `lobstah run --list` prints the `! command` lines found in them. `run` without `--list` is stage 15 (`tests/runsend.rs`).
 //! Each test skips when `LOBSTAH_BIN` is unset or `LOBSTAH_ACC_ORIGINAL=1`: the original has no `run --list`.
 
 #![expect(clippy::unwrap_used, reason = "tests may unwrap")]
@@ -260,15 +260,15 @@ fn r12_run_list_uses_the_task_of_the_terminal() {
 }
 
 #[test]
-fn r13_run_without_list_runs_nothing_and_exits_with_a_usage_code() {
+fn r13_run_without_a_terminal_and_without_yes_sends_nothing_and_exits_with_a_usage_code() {
     with_task!(sb, _d, t, {
         let marker = sb.root().join("ran-marker");
         let touch = format!("touch {}", marker.display());
         let (status, stdout, stderr) = out_of(&sb, &["run", "--", "sh", "-c", &touch]);
         assert_eq!(status, Some(2), "{stdout} {stderr}");
-        assert!(stderr.contains("not built yet"), "{stderr}");
+        assert!(stderr.contains("--yes"), "{stderr}");
         let (status, _, _) = out_of(&sb, &["run", &t.id, "--", "echo", "hi"]);
-        assert_ne!(status, Some(0));
+        assert_eq!(status, Some(2));
         assert!(!marker.exists());
         let (status, _, _) = out_of(&sb, &["run"]);
         assert_eq!(status, Some(2));

@@ -1,0 +1,189 @@
+//! Types one line into the pane of a session: `load-buffer`, `paste-buffer`, `send-keys Enter`.
+//!
+//! The text goes only through the standard input of `load-buffer -b <name> -`. It is never an argument,
+//! so tmux cannot read it as a command, a format or a target. Every call has a time limit.
+
+use std::io::Write;
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
+
+use lobstah_core::ids::SessionName;
+use lobstah_tasks::AppError;
+
+use crate::base;
+
+/// Time limit of one tmux call.
+const CALL_LIMIT: Duration = Duration::from_secs(5);
+
+/// Longest line this layer sends, in bytes.
+const MAX_LINE_BYTES: usize = 4096;
+
+static COUNTER: AtomicU64 = AtomicU64::new(0);
+
+/// A buffer name that no other call of this process, and no other process, uses.
+pub(crate) fn buffer_name() -> String {
+    format!("lobstah-{}-{}", std::process::id(), COUNTER.fetch_add(1, Ordering::Relaxed))
+}
+
+/// The pane target: the exact session name, then `:`. The colon makes tmux read the name as a session, never as a pane or window.
+fn target(name: &SessionName) -> String {
+    format!("={name}:")
+}
+
+/// The arguments of `load-buffer`. The text is read from standard input (`-`).
+pub fn load_buffer_args(socket: &str, buffer: &str) -> Vec<String> {
+    base(socket, &["load-buffer", "-b", buffer, "-"])
+}
+
+/// The arguments of `paste-buffer`: bracketed paste (`-p`), the buffer deleted after the paste (`-d`).
+pub fn paste_buffer_args(socket: &str, buffer: &str, name: &SessionName) -> Vec<String> {
+    base(socket, &["paste-buffer", "-p", "-d", "-b", buffer, "-t", &target(name)])
+}
+
+/// The arguments of `send-keys` for the Enter key.
+pub fn enter_args(socket: &str, name: &SessionName) -> Vec<String> {
+    base(socket, &["send-keys", "-t", &target(name), "Enter"])
+}
+
+/// The arguments of `delete-buffer`.
+pub fn delete_buffer_args(socket: &str, buffer: &str) -> Vec<String> {
+    base(socket, &["delete-buffer", "-b", buffer])
+}
+
+/// A line has no control character, no newline, no byte order mark and at most [`MAX_LINE_BYTES`] bytes.
+pub fn line_ok(text: &str) -> bool {
+    !text.is_empty() && text.len() <= MAX_LINE_BYTES && !text.chars().any(|c| c.is_control() || c == '\u{feff}')
+}
+
+// no-mut: try_wait and kill need &mut
+fn wait(mut child: Child) -> bool {
+    // no-mut: try_wait and kill need &mut
+    let start = Instant::now(); // no-mut: the deadline is fixed
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return status.success(),
+            Ok(None) if start.elapsed() < CALL_LIMIT => std::thread::sleep(Duration::from_millis(5)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return false;
+            }
+        }
+    }
+}
+
+fn run(binary: &str, args: &[String], input: Option<&str>) -> bool {
+    let stdin = if input.is_some() { Stdio::piped() } else { Stdio::null() };
+    let Ok(mut child) = // no-mut: stdin.take and kill need &mut
+        Command::new(binary).args(args).stdin(stdin).stdout(Stdio::null()).stderr(Stdio::null()).spawn()
+    else {
+        return false;
+    };
+    // no-mut: write_all needs &mut; the pipe closes after it
+    if let (Some(text), Some(mut pipe)) = (input, child.stdin.take()) {
+        // no-mut: write_all needs &mut; the pipe closes after it
+        if pipe.write_all(text.as_bytes()).is_err() {
+            let _ = child.kill();
+            let _ = child.wait();
+            return false;
+        }
+    }
+    wait(child)
+}
+
+/// Types `text` and Enter into the active pane of the session `name`. A failed step deletes the buffer.
+///
+/// # Errors
+///
+/// Fails with [`AppError::InvalidInput`] for a line with a control character or a newline,
+/// with [`AppError::Runtime`] when the load or paste step fails or runs past the time limit,
+/// and with [`AppError::InvalidInput`] naming the unsent text when only the Enter step fails.
+pub fn send_line(binary: &str, socket: &str, name: &SessionName, text: &str) -> Result<(), AppError> {
+    if !line_ok(text) {
+        return Err(AppError::InvalidInput("the line has a control character, a newline or is too long"));
+    }
+    let buffer = buffer_name();
+    let pasted = run(binary, &load_buffer_args(socket, &buffer), Some(text))
+        && run(binary, &paste_buffer_args(socket, &buffer, name), None);
+    if !pasted {
+        let _ = run(binary, &delete_buffer_args(socket, &buffer), None);
+        return Err(AppError::Runtime);
+    }
+    enter_result(run(binary, &enter_args(socket, name), None))
+}
+
+/// The Enter step after a good paste. A failure says the text sits unsent in the input box.
+fn enter_result(entered: bool) -> Result<(), AppError> {
+    if entered {
+        Ok(())
+    } else {
+        Err(AppError::InvalidInput("the text was pasted but the Enter key failed; the text is in the input box"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn name(text: &str) -> SessionName {
+        SessionName::parse(text).unwrap()
+    }
+
+    #[test]
+    fn the_four_lists_are_exact_and_the_text_is_in_none() {
+        assert_eq!(load_buffer_args("s", "b1"), ["-L", "s", "load-buffer", "-b", "b1", "-"]);
+        assert_eq!(
+            paste_buffer_args("s", "b1", &name("lb-1-x")),
+            ["-L", "s", "paste-buffer", "-p", "-d", "-b", "b1", "-t", "=lb-1-x:"]
+        );
+        assert_eq!(enter_args("s", &name("lb-1-x")), ["-L", "s", "send-keys", "-t", "=lb-1-x:", "Enter"]);
+        assert_eq!(delete_buffer_args("s", "b1"), ["-L", "s", "delete-buffer", "-b", "b1"]);
+    }
+
+    #[test]
+    fn every_list_starts_with_the_socket_and_none_kills_the_server() {
+        let n = name("n");
+        for list in [
+            load_buffer_args("sock", "b"),
+            paste_buffer_args("sock", "b", &n),
+            enter_args("sock", &n),
+            delete_buffer_args("sock", "b"),
+        ] {
+            assert_eq!(&list[..2], ["-L", "sock"]);
+            assert!(!list.iter().any(|a| a.contains("kill-server")), "{list:?}");
+        }
+    }
+
+    #[test]
+    fn buffer_names_are_unique_and_plain() {
+        let (a, b) = (buffer_name(), buffer_name());
+        assert_ne!(a, b);
+        assert!(a.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'), "{a}");
+    }
+
+    #[test]
+    fn a_line_with_a_control_character_or_a_newline_is_refused_before_tmux_runs() {
+        for bad in ["", "a\nb", "a\rb", "a\tb", "a\u{1b}b", "a\u{7f}b", "a\u{0}b", "\u{feff}a"] {
+            assert!(!line_ok(bad), "{bad:?}");
+            let got = send_line("/nonexistent/tmux", "s", &name("n"), bad);
+            assert!(matches!(got, Err(AppError::InvalidInput(_))), "{bad:?}");
+        }
+        assert!(line_ok("echo \"a b\" | wc -l > $HOME/o; `x` \\"));
+        assert!(!line_ok(&"a".repeat(MAX_LINE_BYTES + 1)));
+    }
+
+    #[test]
+    fn a_failed_enter_after_a_paste_has_its_own_message() {
+        assert_eq!(enter_result(true), Ok(()));
+        let got = enter_result(false);
+        assert!(
+            matches!(got, Err(AppError::InvalidInput(why)) if why.contains("pasted") && why.contains("Enter key") && why.contains("input box"))
+        );
+    }
+
+    #[test]
+    fn a_missing_tmux_fails_with_a_runtime_error() {
+        assert_eq!(send_line("/nonexistent/tmux", "s", &name("n"), "ls"), Err(AppError::Runtime));
+    }
+}

@@ -44,7 +44,7 @@ impl Sandbox {
     /// The Go original runs a plain `run` as a shell command, so this refuses unless the binary is the Rust build.
     /// It refuses when `LOBSTAH_ACC_ORIGINAL=1`, when the binary is `LOBSTAH_ACC_GO_BIN`, and when `version` is not Rust's.
     /// The first argument must be `run`, and no other forbidden subcommand may appear.
-    /// The Rust `run` only lists, or refuses with a usage error. It never runs a command.
+    /// The Rust `run` lists, or types a chosen command into the pane of one task of this sandbox. stdin is closed, so it never asks.
     pub fn cli_run(&self, args: &[&str], extra: &[(&str, String)]) -> Result<Output, HarnessError> {
         if crate::original() {
             return refuse("cli_run is for the Rust binary only");

@@ -12,6 +12,7 @@ mod launch;
 mod lifecycle;
 mod ports;
 mod recover;
+mod send;
 mod tasks;
 #[cfg(test)]
 mod tests;
@@ -26,4 +27,5 @@ pub use ports::{
     SessionSpec, TaskRecord, TaskStore, Tmux,
 };
 pub use recover::{RecoverAction, Recovered};
+pub use send::RunSource;
 pub use tasks::Tasks;

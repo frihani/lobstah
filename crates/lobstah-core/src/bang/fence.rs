@@ -46,7 +46,7 @@ impl Fence {
         let prefix = line.get(..line.len() - rest.len())?;
         let plain = prefix.len() <= 3 && prefix.bytes().all(|b| b == b' ');
         let lang = rest.get(len..)?.split_whitespace().next().unwrap_or("");
-        let known = lang.is_empty() || SHELL_FENCES.iter().any(|f| f.eq_ignore_ascii_case(lang));
+        let known = SHELL_FENCES.iter().any(|f| f.eq_ignore_ascii_case(lang));
         Some(Self { mark, len, base: width(prefix), shell: plain && known })
     }
 

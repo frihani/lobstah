@@ -19,6 +19,7 @@ pub mod output;
 pub mod paths;
 pub mod recover;
 pub mod run_cmd;
+mod run_send;
 pub mod secret;
 pub mod service;
 pub mod setup;

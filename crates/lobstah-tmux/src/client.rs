@@ -57,7 +57,7 @@ fn read_has_session(success: bool, stderr: &str) -> Result<bool, AppError> {
     }
 }
 
-fn base(socket: &str, rest: &[&str]) -> Vec<String> {
+pub(crate) fn base(socket: &str, rest: &[&str]) -> Vec<String> {
     ["-L", socket].iter().chain(rest.iter()).map(|s| (*s).to_owned()).collect()
 }
 
@@ -212,6 +212,10 @@ impl Tmux for TmuxClient {
 
     fn kill_session(&self, name: &SessionName) -> Result<(), AppError> {
         if self.run(&kill_session_args(&self.socket, name))? { Ok(()) } else { Err(AppError::Runtime) }
+    }
+
+    fn send_line(&self, name: &SessionName, text: &str) -> Result<(), AppError> {
+        crate::paste::send_line(&self.binary, &self.socket, name, text)
     }
 }
 
