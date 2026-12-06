@@ -15,7 +15,7 @@ fn digits(text: &str, n: usize) -> bool {
 }
 
 /// Whether the folder name `have` fits the archive template part `want`.
-fn fits(want: &str, have: &str) -> bool {
+pub(crate) fn fits(want: &str, have: &str) -> bool {
     match want {
         "{yyyy}" => digits(have, 4),
         "{mm}" => digits(have, 2),

@@ -168,14 +168,12 @@ pub trait TaskStore: Send + Sync {
         Err(AppError::Storage)
     }
 
-    /// True when the folder of the task was adopted from the Go original.
+    /// True when the folder of the task was adopted from the Go original. Every store must answer: there is no default.
     ///
     /// # Errors
     ///
     /// Fails with [`AppError::NotFound`] or [`AppError::Storage`].
-    fn is_adopted(&self, _id: &TaskId) -> Result<bool, AppError> {
-        Ok(false)
-    }
+    fn is_adopted(&self, id: &TaskId) -> Result<bool, AppError>;
 
     /// Sets the lifecycle of the task with exactly this id.
     ///

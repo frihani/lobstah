@@ -38,6 +38,11 @@ pub fn gather(dirs: &Result<Dirs, String>, home: Option<&str>) -> Fact {
 
 const NAME: &str = "config";
 
+/// True when `tasks.archive_dir` is set and does not start with `{tasks}/`.
+fn outside_archive(text: &str) -> bool {
+    lobstah_core::config::parse(text).ok().and_then(|c| c.archive_dir).is_some_and(|d| !d.starts_with("{tasks}/"))
+}
+
 pub fn check(f: &Fact) -> Check {
     let Some(path) = &f.path else { return Check::skip(NAME, "the config dir is unknown") };
     let fix = format!("fix {} or remove the key; folder features stay off until then", path.display());
@@ -47,6 +52,11 @@ pub fn check(f: &Fact) -> Check {
             Err(reason) => Check::warn(NAME, reason, fix),
             Ok(None) => Check::skip(NAME, "no workspace.tasks, folder features are off"),
             Ok(Some(r)) => match f.root {
+                Node::Dir { .. } if outside_archive(text) => Check::warn(
+                    NAME,
+                    "tasks.archive_dir is not inside the tasks root: archived folders stay where they are".to_owned(),
+                    "start tasks.archive_dir with {tasks}/".to_owned(),
+                ),
                 Node::Dir { .. } => {
                     Check::ok(NAME, format!("tasks root {}; the daemon reads the file at start", r.root))
                 }

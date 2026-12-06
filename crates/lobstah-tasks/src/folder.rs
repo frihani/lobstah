@@ -13,11 +13,23 @@ pub const DEFAULT_ARCHIVE: &str = "{tasks}/archive/{yyyy}";
 /// An error other than "not found" is an `Err`: the path is not known to be free.
 pub type Exists = Box<dyn Fn(&str) -> Result<bool, AppError> + Send + Sync>;
 
+/// The daemon log line sink. It gets fixed reasons only, never a title or a path.
+pub type Log = Box<dyn Fn(&str) + Send + Sync>;
+
+/// Which folder moves are on: `tasks.archive_folder` and `tasks.rename_folder`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MoveCfg {
+    pub archive: bool,
+    pub rename: bool,
+}
+
 /// The tasks root and the name template, both checked before the plan is built.
 pub struct FolderPlan {
     root: String,
-    template: String,
+    pub(crate) template: String,
     exists: Exists,
+    pub(crate) moves: MoveCfg,
+    pub(crate) log: Option<Log>,
     pub(crate) disk: Option<Box<dyn crate::keep::FolderDisk>>,
     pub(crate) always: bool,
     /// The `tasks.archive_dir` text, with the tokens `{tasks}`, `{yyyy}` and `{mm}`.
@@ -27,7 +39,16 @@ pub struct FolderPlan {
 impl FolderPlan {
     /// `root` is an absolute path without a trailing slash. `template` has passed [`folder::check_template`].
     pub fn new(root: String, template: String, exists: Exists) -> Self {
-        Self { root, template, exists, disk: None, always: false, archive: DEFAULT_ARCHIVE.to_owned() }
+        Self {
+            root,
+            template,
+            exists,
+            moves: MoveCfg::default(),
+            log: None,
+            disk: None,
+            always: false,
+            archive: DEFAULT_ARCHIVE.to_owned(),
+        }
     }
 
     /// Adds the disk port that `keep` writes through. `always` makes the folder at the first prompt.
@@ -40,6 +61,12 @@ impl FolderPlan {
     #[must_use]
     pub fn with_archive(self, archive: String) -> Self {
         Self { archive, ..self }
+    }
+
+    /// Turns the archive and rename moves on or off. Both are off until this is called.
+    #[must_use]
+    pub fn with_moves(self, moves: MoveCfg, log: Log) -> Self {
+        Self { moves, log: Some(log), ..self }
     }
 
     pub(crate) fn root(&self) -> &str {

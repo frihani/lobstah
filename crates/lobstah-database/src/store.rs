@@ -15,6 +15,19 @@ pub struct MemoryStore {
     paths: Mutex<Vec<(TaskId, String)>>,
     replies: Mutex<Vec<(TaskId, String)>>,
     prompts: Mutex<Vec<(TaskId, String)>>,
+    adopted: Mutex<Vec<TaskId>>,
+}
+
+impl MemoryStore {
+    /// Marks the folder of the task as adopted from the Go original, for tests.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`AppError::Storage`].
+    pub fn set_adopted(&self, id: &TaskId) -> Result<(), AppError> {
+        self.adopted.lock().map_err(|_| AppError::Storage)?.push(id.clone());
+        Ok(())
+    }
 }
 
 impl TaskStore for MemoryStore {
@@ -67,6 +80,13 @@ impl TaskStore for MemoryStore {
         paths.retain(|(p, _)| p != id);
         paths.push((id.clone(), path.to_owned()));
         Ok(())
+    }
+
+    fn is_adopted(&self, id: &TaskId) -> Result<bool, AppError> {
+        if !self.tasks.lock().map_err(|_| AppError::Storage)?.iter().any(|t| t.id == *id) {
+            return Err(AppError::NotFound);
+        }
+        Ok(self.adopted.lock().map_err(|_| AppError::Storage)?.contains(id))
     }
 
     fn task_paths(&self) -> Result<Vec<(TaskId, String)>, AppError> {

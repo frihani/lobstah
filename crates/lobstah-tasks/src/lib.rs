@@ -10,6 +10,8 @@ mod hooks;
 mod keep;
 mod launch;
 mod lifecycle;
+mod moveplan;
+mod moves;
 mod ports;
 mod recover;
 mod send;
@@ -20,8 +22,10 @@ mod tests;
 pub use commands::{DEFAULT_OFFER, MAX_OFFER, REPLIES_KEPT};
 pub use errors::AppError;
 pub use folder::FolderPlan;
+pub use folder::{Log, MoveCfg};
 pub use keep::{FolderDisk, Kept, Probe};
 pub use launch::{flag_name, owned_advice, owned_flag};
+pub use moves::{MoveFail, MoveReq, Parents};
 pub use ports::{
     Attached, Clock, Created, Deleted, Force, HookEvent, IdSource, LaunchConfig, Moved, NewTask, RuntimeInfo,
     SessionSpec, TaskRecord, TaskStore, Tmux,

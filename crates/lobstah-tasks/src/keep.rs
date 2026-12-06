@@ -3,6 +3,7 @@
 //! Every disk effect goes through [`FolderDisk`]. Nothing here deletes, renames a folder or overwrites a file. The adapter has one delete: a stale `task.md.lobstah-tmp` in `replace`.
 
 use crate::errors::AppError;
+use crate::moveplan::archived_spot;
 use crate::ports::TaskRecord;
 use crate::tasks::Tasks;
 use lobstah_core::{folder, taskmd};
@@ -55,6 +56,20 @@ pub trait FolderDisk: Send + Sync {
     ///
     /// Fails with [`AppError::Runtime`].
     fn replace(&self, file: &str, text: &str) -> Result<(), AppError>;
+
+    /// Moves one task folder with a single no-replace `rename(2)`, through directory handles opened from the root.
+    ///
+    /// Guards, all checked on handles, not on paths: the root is usable; every part is a valid name and a real
+    /// directory (no symlink); the source is a real directory whose `task.md` is a regular file and passes `verify`;
+    /// the target does not exist (no overwrite, no merge, no suffix). Missing target parts are made one level at a
+    /// time with a non-recursive `mkdir` only for [`crate::Parents::Create`]. A cross-device move fails and copies nothing.
+    ///
+    /// # Errors
+    ///
+    /// The [`crate::MoveFail`] that says which guard stopped it. Nothing on disk changes except made parent folders.
+    fn move_dir(&self, _req: &crate::MoveReq, _verify: &dyn Fn(&str) -> bool) -> Result<(), crate::MoveFail> {
+        Err(crate::MoveFail::Io)
+    }
 }
 
 /// What `keep_task` did.
@@ -75,6 +90,13 @@ pub(crate) fn direct_child<'a>(root: &str, path: &'a str) -> Option<&'a str> {
     let name = path.strip_prefix(root)?.strip_prefix('/')?;
     (!name.contains('/') && folder::check_name(name).is_ok()).then_some(name)
 }
+
+const ARCHIVED: AppError =
+    AppError::InvalidInput("the task is archived and its folder is in the archive: reopen the task first");
+
+const IN_ARCHIVE: AppError = AppError::InvalidInput(
+    "the folder of the task is still in the archive: move it back by hand, no second folder is made",
+);
 
 const GONE: AppError = AppError::InvalidInput(
     "the folder this task kept from the Go original is gone, so keep makes no new folder: restore it or rename the task",
@@ -134,6 +156,15 @@ impl Tasks {
             return adopted_folder(disk.as_ref(), &claimed, &task.id);
         }
         let stored = claimed.iter().find(|(id, _)| *id == task.id).map(|(_, p)| p.clone());
+        let archived = task.lifecycle == lobstah_core::task::Lifecycle::Archived;
+        let in_archive = |p: &str| {
+            direct_child(root, p).is_none()
+                && (archived || archived_spot(root, &plan.archive, p).is_some())
+                && disk.probe(p) == Ok(Probe::Dir)
+        };
+        if stored.as_deref().is_some_and(in_archive) {
+            return Err(if archived { ARCHIVED } else { IN_ARCHIVE });
+        }
         // A stored path outside the current root, or with a bad name, is planned again under the current root.
         let (first, name) = match stored.as_deref().and_then(|p| direct_child(root, p).map(|n| (p, n))) {
             Some((p, n)) => (p.to_owned(), n.to_owned()),

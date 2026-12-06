@@ -127,9 +127,11 @@ impl Tasks {
         if title.is_empty() {
             return Err(AppError::InvalidInput("the title is empty"));
         }
+        let _changing = self.guard()?;
         let task = self.get_task(selector)?;
         let now = self.clock.now();
         self.store.set_title(&task.id, &title, &now)?;
+        self.rename_folder_of(&task, &title);
         Ok(TaskRecord { title, updated_at: now, ..task })
     }
 }

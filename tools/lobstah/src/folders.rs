@@ -8,6 +8,7 @@ use std::path::Path;
 
 use lobstah_core::config::{self, MAX_BYTES};
 use lobstah_core::folder::DEFAULT_TEMPLATE;
+use lobstah_tasks::MoveCfg;
 
 /// The file in the config directory.
 pub const FILE_NAME: &str = "config.yaml";
@@ -86,6 +87,15 @@ pub fn archive_dir(config_dir: &Path) -> String {
         .and_then(|c| c.archive_dir)
         .filter(|d| !d.trim().is_empty())
         .unwrap_or_else(|| "{tasks}/archive/{yyyy}".to_owned())
+}
+
+/// `tasks.archive_folder` and `tasks.rename_folder`. A missing key means on, as in the Go original. A read problem means off.
+pub fn move_flags(config_dir: &Path) -> MoveCfg {
+    let parsed = read_bounded(&config_dir.join(FILE_NAME)).ok().and_then(|text| config::parse(&text).ok());
+    parsed.map_or(MoveCfg::default(), |c| MoveCfg {
+        archive: c.archive_folder.unwrap_or(true),
+        rename: c.rename_folder.unwrap_or(true),
+    })
 }
 
 /// True when `tasks.create_folder` is `always`. Any read or parse problem means `on_demand`.

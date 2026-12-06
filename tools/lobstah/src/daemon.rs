@@ -227,6 +227,7 @@ fn build_tasks(dirs: &Dirs, socket: &Path, exe: &Path) -> io::Result<Tasks> {
             let always = folders::create_always(&dirs.config);
             let plan = FolderPlan::new(r.root, r.template, exists)
                 .with_archive(folders::archive_dir(&dirs.config))
+                .with_moves(folders::move_flags(&dirs.config), log_sink())
                 .with_disk(Box::new(StdDisk::new(home)), always);
             tasks.with_folders(plan)
         }
@@ -235,6 +236,18 @@ fn build_tasks(dirs: &Dirs, socket: &Path, exe: &Path) -> io::Result<Tasks> {
     // Imported tasks adopt their Go folder once at start. It reads the disk only and a failure adopts nothing.
     tasks.adopt_imported();
     Ok(tasks)
+}
+
+/// A log line sink on a copy of fd 2. The main thread holds the `stderr` lock for the whole run, so `io::stderr()` would deadlock here.
+fn log_sink() -> lobstah_tasks::Log {
+    use std::os::fd::AsFd;
+    let file = io::stderr().as_fd().try_clone_to_owned().ok().map(fs::File::from);
+    Box::new(move |line| {
+        // no-mut: write_all needs &mut on the shared handle
+        if let Some(mut f) = file.as_ref() {
+            let _ = f.write_all(format!("{line}\n").as_bytes());
+        }
+    })
 }
 
 /// Runs the daemon in the foreground until SIGTERM or SIGINT.

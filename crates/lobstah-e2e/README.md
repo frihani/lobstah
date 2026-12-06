@@ -94,7 +94,7 @@ Set `LOBSTAH_ACC_ORIGINAL=1` when the binary under test is the Go original.
 Case s07 then expects the original behavior: a failing exit marks the task DONE.
 Without it, s07 expects the rewrite behavior: the task stays OPEN. The test process reads it. The binary does not.
 
-Set `LOBSTAH_ACC_GO_BIN` to the absolute path of the Go original. Only stage 6 (`tests/import.rs`) reads it, to build source databases. The `acceptance-stage6` to `acceptance-stage11` targets need it because they also run the import suite.
+Set `LOBSTAH_ACC_GO_BIN` to the absolute path of the Go original. Stage 6 (`tests/import.rs`) reads it to build source databases. Stage 16 (`tests/moves.rs`, w19 to w22) reads it to build adopted imports. The `acceptance-stage6` to `acceptance-stage11` targets need it because they also run the import suite.
 The harness checks that the path is absolute and names a file. Stage 6 cases skip when it is unset.
 They also skip when `LOBSTAH_ACC_ORIGINAL=1`, because the original has no import command.
 The original starts through the same spawn function as the binary under test. A parameter picks the binary.
@@ -207,3 +207,13 @@ The cases are in `tests/runsend.rs` (s01 to s18). They skip when `LOBSTAH_ACC_OR
 The harness tmux helper allows one more read-only call, `list-buffers -F #{buffer_name}`, so a case checks that no buffer is left.
 `cli_run` is the only way to start `run`. Its guard is unchanged: Rust binary only, checked by path and by `version`. stdin is closed, so no case reaches the terminal prompt.
 New rule: a case that sends must use the recording fake and the sandbox socket (its name starts with `acc-`). The terminal path is not covered here.
+
+## Stage 16: folder moves on archive, reopen and rename
+
+The cases are in `tests/moves.rs` (w01 to w22). They skip with an early return when `LOBSTAH_ACC_ORIGINAL=1`: the Go original moves folders by its own rules.
+Each case builds a tasks root and an `outside` folder inside the sandbox. It lists the tree before and after, and ends with `assert_inside` on both.
+The cases cover the move, the restore, each guard (symlink folder, symlink archive part, clash, foreign `task.md`, `living`, archive dir outside the root) and the rename rules.
+Cases w19 to w22 build an adopted import with `build_adopted` (`src/adopted.rs`). It runs the Go original to make two Go folders, then imports them.
+The original writes no `Task:` line, so the helper adds `Task: <short id>` after `Origin:`. Then only the adopted flag can stop a move.
+Each case first asserts that every other guard passes. Case w22 archives a Rust task in the same root: it moves, and the adopted one stays.
+The adopted flag is read with the `sqlite3` tool in read-only mode, so the tool must be on the PATH. Run it with `make acceptance-stage16`.

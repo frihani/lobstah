@@ -50,6 +50,7 @@ impl Tasks {
         let now = self.clock.now();
         if !finishing {
             self.store.set_lifecycle(&task.id, to, &now)?;
+            self.restore_folder(&task);
             self.mark_file(&task, false, &now);
             return Ok(Moved { task: TaskRecord { lifecycle: to, updated_at: now, ..task }, changed: true });
         }
@@ -59,6 +60,7 @@ impl Tasks {
         // Both are optional: the state is saved, and a failure here never fails the action.
         if action == Action::Archive {
             self.store.delete_replies(&task.id).ok();
+            self.archive_folder(&task, &now);
         } else {
             self.mark_file(&task, true, &now);
         }

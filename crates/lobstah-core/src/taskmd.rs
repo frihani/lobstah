@@ -102,6 +102,29 @@ pub fn set_status(text: &str, done: bool, completed: &str) -> Option<String> {
     Some(alloc::format!("{before}{want}{first}{added}{after}{}", text.get(end..)?))
 }
 
+/// True when the header `Status:` line is exactly `Status: open` or `Status: done`. Any other word (such as `living`) is not.
+#[must_use]
+pub fn movable_status(text: &str) -> bool {
+    let header = text.get(..header_len(text)).unwrap_or("");
+    header
+        .lines()
+        .find(|l| l.starts_with("Status:"))
+        .is_some_and(|l| matches!(l.trim_end(), "Status: open" | "Status: done"))
+}
+
+/// The text with the first line `# <title>` replaced. The title is redacted as in [`render`].
+/// `None` when the first line is not a `# ` heading or the text would not change.
+#[must_use]
+pub fn set_title(text: &str, title: &str) -> Option<String> {
+    let first = text.split_inclusive('\n').next()?;
+    if !first.starts_with("# ") {
+        return None;
+    }
+    let title = redact(&title.replace(['\n', '\r'], " "));
+    let line = alloc::format!("# {}{}", title.trim(), eol(first));
+    (line != first).then(|| alloc::format!("{line}{}", text.get(first.len()..).unwrap_or("")))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -192,5 +215,26 @@ mod tests {
         let done = set_status(old, true, &stamp(AT)).unwrap_or_default();
         assert_eq!(done, "# T\n\nCreated: 2026-09-07 14:05\nTask: a\nStatus: done\nCompleted: 2026-09-07 14:05 UTC\n");
         assert_eq!(stamp("2026-09-07T14:05:59+02:00"), "2026-09-07T14:05:59+02:00");
+    }
+
+    #[test]
+    fn only_open_and_done_are_movable() {
+        for (status, want) in [("open", true), ("done", true), ("living", false), ("blocked", false), ("Open", false)] {
+            let t =
+                render("T", AT, "Desktop", "abc123", "").replace("Status: open", &alloc::format!("Status: {status}"));
+            assert_eq!(movable_status(&t), want, "{status}");
+        }
+        assert!(!movable_status("# T\nTask: a\n"));
+        assert!(!movable_status("# T\n\n## Request\n\nStatus: open\n"));
+    }
+
+    #[test]
+    fn the_title_line_is_replaced_and_the_rest_is_kept() {
+        let t = render("Old", AT, "Desktop", "abc123", "body");
+        let got = set_title(&t, "New  name").unwrap_or_default();
+        assert_eq!(got, t.replacen("# Old\n", "# New  name\n", 1));
+        assert_eq!(set_title(&t, "Old"), None);
+        assert_eq!(set_title("no heading\n", "x"), None);
+        assert!(set_title(&t, "a\nb").is_some_and(|g| g.starts_with("# a b\n")));
     }
 }
