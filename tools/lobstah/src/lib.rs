@@ -24,6 +24,7 @@ pub mod purge_cmd;
 pub mod recover;
 pub mod run_cmd;
 mod run_send;
+mod search_docs;
 pub mod secret;
 pub mod service;
 pub mod setup;

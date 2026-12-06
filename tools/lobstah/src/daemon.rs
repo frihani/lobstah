@@ -13,12 +13,13 @@ use std::time::{Duration, Instant};
 use crate::folder_disk::StdDisk;
 use crate::folders;
 use crate::ids::UuidSource;
+use crate::search_docs::StdDocs;
 use lobstah_core::ids::{ClaudeSessionId, RuntimeId, TaskId};
 use lobstah_core::state::{ExitStatus, States, needs_force};
-use lobstah_database::SqliteStore;
+use lobstah_database::{SearchDb, SqliteStore};
 use lobstah_tasks::{
     AppError, Clock, Deleted, EscOutcome, FolderPlan, Force, HookEvent, LaunchConfig, NewTask, RecoverAction,
-    Recovered, RunSource, TaskRecord, Tasks,
+    Recovered, RunSource, Search, TaskRecord, Tasks,
 };
 use rustix::fs::{FlockOperation, Mode, flock};
 use rustix::io::Errno;
@@ -35,6 +36,8 @@ use lobstah_rpc::{self as rpc, ErrorCode, FrameError, Request, Response};
 
 const LOCK_NAME: &str = "daemon.lock";
 pub(crate) const DB_NAME: &str = "state.db";
+/// The search index file, next to the task database. It is derived data and needs no backup.
+pub(crate) const INDEX_NAME: &str = "search.db";
 pub(crate) const SETTINGS_NAME: &str = "claude-settings.json";
 const POLL: Duration = Duration::from_millis(25);
 const CONN_TIMEOUT: Duration = Duration::from_secs(5);
@@ -104,6 +107,7 @@ pub struct Info {
 pub struct State {
     tasks: Tasks,
     info: Info,
+    search: Option<Search>,
 }
 
 impl State {
@@ -114,7 +118,13 @@ impl State {
             started_at: timefmt::now_rfc3339(),
             socket: socket.to_string_lossy().into_owned(),
         };
-        Self { tasks, info }
+        Self { tasks, info, search: None }
+    }
+
+    /// Turns on the search index methods.
+    #[must_use]
+    pub fn with_search(self, search: Search) -> Self {
+        Self { search: Some(search), ..self }
     }
 }
 
@@ -250,6 +260,18 @@ fn log_sink() -> lobstah_tasks::Log {
     })
 }
 
+/// The search index in its own file. Turns are read through a second task database connection, so the hooks' connection is never held.
+/// Documents come from the tasks root, if the config names one.
+fn build_search(dirs: &Dirs) -> io::Result<Search> {
+    let turns = SqliteStore::open(&dirs.state.join(DB_NAME)).map_err(io::Error::other)?;
+    let index = SearchDb::open(&dirs.state.join(INDEX_NAME)).map_err(io::Error::other)?;
+    let root = match folders::load(&dirs.config, std::env::var("HOME").ok().as_deref()) {
+        folders::Loaded::Plan(r) => Some(r.root),
+        folders::Loaded::Absent | folders::Loaded::Off(_) => None,
+    };
+    Ok(Search::new(Box::new(index), Box::new(turns), Box::new(StdDocs), Box::new(SystemClock), root))
+}
+
 /// Runs the daemon in the foreground until SIGTERM or SIGINT.
 ///
 /// # Errors
@@ -264,6 +286,10 @@ pub fn run(dirs: &Dirs, exe: &Path) -> Result<(), DaemonError> {
     let tasks = build_tasks(dirs, &socket, exe)?;
     // One boot check, before the socket serves. It reads tmux and never starts or kills a session.
     tasks.reconcile_boot();
+    // Search is a side feature. An index failure logs one fixed line and the daemon runs without it.
+    let search = build_search(dirs)
+        .map_err(|_| log_sink()("lobstah: search is not available: the index could not be opened"))
+        .ok();
     remove_socket(&socket)?;
     let previous = rustix::process::umask(Mode::from_raw_mode(0o177));
     let bound = UnixListener::bind(&socket);
@@ -275,7 +301,11 @@ pub fn run(dirs: &Dirs, exe: &Path) -> Result<(), DaemonError> {
     for signal in [SIGTERM, SIGINT] {
         signal_hook::flag::register(signal, Arc::clone(&stop))?;
     }
-    let state = Arc::new(State::new(tasks, &socket));
+    let state = State::new(tasks, &socket);
+    let state = Arc::new(match search {
+        Some(s) => state.with_search(s),
+        None => state,
+    });
     let served = serve(&listener, &state, &stop);
     let removed = remove_socket(&socket);
     served?;

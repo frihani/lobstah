@@ -3,5 +3,5 @@
 pub mod sqlite;
 pub mod store;
 
-pub use sqlite::{HISTORY_TABLES, HistoryTable, Imported, SqliteStore, StoreError};
+pub use sqlite::{HISTORY_TABLES, HistoryTable, Imported, SearchDb, SqliteStore, StoreError};
 pub use store::MemoryStore;

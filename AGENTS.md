@@ -34,6 +34,7 @@ LOBSTAH_BIN=<path to binary> LOBSTAH_ACC_GO_BIN=<path to original> make acceptan
 LOBSTAH_BIN=<path to binary> LOBSTAH_ACC_GO_BIN=<path to original> make acceptance-stage19   # guard tests, stages 1 to 19
 LOBSTAH_BIN=<path to binary> LOBSTAH_ACC_GO_BIN=<path to original> make acceptance-stage20   # guard tests, stages 1 to 20
 LOBSTAH_BIN=<path to binary> LOBSTAH_ACC_GO_BIN=<path to original> make acceptance-stage21   # guard tests, stages 1 to 21
+LOBSTAH_BIN=<path to binary> LOBSTAH_ACC_GO_BIN=<path to original> make acceptance-stage22   # guard tests, stages 1 to 22
 LOBSTAH_ACC_ORIGINAL=1 LOBSTAH_BIN=<path to Go original> make acceptance   # the original is run with LOBSTAH_ACC_ORIGINAL=1
 cargo run -p lobstah -- --version
 ```
@@ -151,3 +152,7 @@ Add a row when you add a pattern that others should copy.
 - The daemon writes `<config dir>/tmux.conf` at start (mode 0600, only when the text differs, through a rename). It sets `status off`, `history-limit 50000`, `mouse on`, a `copy-command` by this rule: macOS uses `pbcopy` only when it is found; Linux uses `wl-copy` only when `WAYLAND_DISPLAY` is set and the tool is found, else `xclip` when found; when nothing is found there is no `copy-command` line, and `bind-key D` as a popup that runs `<canonical binary> done --current`. Lower-case `d` stays detach.
 - Every session start runs `tmux -L <socket> source-file <file>` first (ignored when no server runs), then `tmux -L <socket> -f <file> new-session`. The first reaches a server that started before an upgrade. The second makes a new server read only that file, so `~/.tmux.conf` is never read. A failure to apply the options is logged to stderr and never fails the start.
 - `done --current` and `archive --current` act on `LOBSTAH_TASK_ID` (through `HookEnv`) and call the daemon on `LOBSTAH_SOCKET` when it is set. With no variable they fail with one line. With a task argument they are refused. They look up the task by its exact id in `task.list`, never by the fuzzy selector. An id that names no task fails with one line. Every call shows the title, state and last activity, then needs a bare Enter on stdin (a `WORKING` turn gets the stronger text). End of input or any other text prints `Nothing changed.` and exits 0. `--force` skips the question. `done <task> --force` without `--current` is unchanged. The popup uses `-EE`: it closes on exit 0 (done or cancel) and stays open on a failure.
+
+## Search RPC
+
+The daemon serves `search.reindex`, `search.query` and `search.tasks` (SPEC 72.7). The index is derived data in its own file, `search.db`, next to `state.db`. It has no migration in `state.db` and needs no backup. See DESIGN.md, section "Search index".

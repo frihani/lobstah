@@ -16,6 +16,7 @@ mod moves;
 mod ports;
 mod purge;
 mod recover;
+mod search;
 mod send;
 mod sync;
 mod tasks;
@@ -37,6 +38,10 @@ pub use ports::{
 };
 pub use purge::{Prompted, Purged, eligible};
 pub use recover::{RecoverAction, Recovered};
+pub use search::{
+    Delta, DocMeta, DocRows, DocSource, Found, IndexState, Queried, Reindexed, Search, SearchError, SearchStore,
+    StoreFail, TURN_BATCH, TurnData, TurnSource,
+};
 pub use send::RunSource;
 pub use sync::SyncReport;
 pub use tasks::Tasks;

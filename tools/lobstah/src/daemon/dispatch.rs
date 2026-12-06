@@ -4,9 +4,11 @@ use super::*;
 
 mod delete;
 mod purge;
+mod search;
 mod sync;
 use delete::{DeleteParams, delete_response};
 use purge::{PurgeParams, purge_response};
+use search::{query_response, reindex_response, tasks_response};
 use sync::sync_response;
 
 /// Maps an app error to a wire code. The one place this mapping lives.
@@ -313,6 +315,9 @@ fn dispatch(state: &State, request: &Request) -> Response {
                 json!({"task_id": a.task_id.as_str(), "tmux_session": a.tmux_session.as_str(), "runtime_id": a.runtime_id.as_str(), "resumed": a.resumed}),
             )
         }),
+        "search.reindex" => reindex_response(state, id),
+        "search.query" => query_response(state, id, params),
+        "search.tasks" => tasks_response(state, id, params),
         "task.sync" => sync_response(tasks, id, params),
         "task.recover" => with(id, params, |p: RecoverParams| {
             let action = action_of(&p.action)?;

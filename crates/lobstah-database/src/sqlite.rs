@@ -338,13 +338,18 @@ mod migrations;
 mod owner;
 mod remove;
 mod rows;
+mod search;
+mod search_db;
 mod turns;
 pub use import::{HISTORY_TABLES, HistoryTable, Imported};
 use migrations::MIGRATIONS;
 use owner::{check_owner, check_owner_open, create_private};
 use rows::{COLUMNS, insert_row, row_to_task};
+pub use search_db::SearchDb;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_search;
 #[cfg(test)]
 mod tests_turns;

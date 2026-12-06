@@ -273,3 +273,15 @@ Last, they check the daemon logs for prompt and reply text, an unknown task, row
 Every case returns early when `LOBSTAH_ACC_ORIGINAL=1`: the Go original has another schema.
 Run it with `make acceptance-stage21`.
 
+## Stage 22: search index
+
+`tests/search.rs` has 16 cases, q01 to q16. `tests/search2.rs` has q17 to q19. They call `search.reindex`, `search.query` and `search.tasks` over the socket. Turns come from hook events, documents from files in a tasks root inside the sandbox.
+They cover a never built index, finished and open turns, stemming, ticket keys, phrases, AND, OR, NOT and prefix, the invalid query message, and weights.
+They also cover documents (found, changed, emptied, removed), skipped folders and links, marker bytes, reindex counts, task mapping, the throttle, an unchanged tasks root, the daemon log, delete and no tasks root in the config.
+q14 checks that the daemon out and err files exist, then that they hold no marker. The daemon writes nothing at start, so the log can be empty.
+q17 checks the 65536 byte read cap: a word before the cap is found, a word after it is not.
+q18 checks a configured tasks root that does not exist: an empty tree, no error and no folder created.
+q19 makes `search.db` a directory before the start. The daemon runs, tasks work, `search.query` answers INTERNAL, and the log has one fixed line with no path.
+The stage takes about 16 seconds. Each case that changes a file or a turn waits 1.1 seconds for the throttle.
+Every case returns early when `LOBSTAH_ACC_ORIGINAL=1`: the Go original is not checked against these cases.
+Run it with `make acceptance-stage22`.
