@@ -1,6 +1,7 @@
 //! Task records, input and result types, and the port traits that adapters implement.
 
 use crate::errors::AppError;
+use crate::turns::TurnRow;
 use lobstah_core::ids::{ClaudeSessionId, RuntimeId, SessionName, ShortId, TaskId};
 use lobstah_core::state::{Recovery, Runtime, Turn};
 use lobstah_core::task::Lifecycle;
@@ -251,6 +252,20 @@ pub trait TaskStore: Send + Sync {
     ///
     /// Fails with [`AppError::NotFound`] or [`AppError::Storage`].
     fn first_prompt(&self, id: &TaskId) -> Result<String, AppError>;
+
+    /// Opens a turn with the prompt. In one write, a turn still in progress is closed `INTERRUPTED` first.
+    /// Fails with [`AppError::Storage`] and changes nothing.
+    fn open_turn(&self, id: &TaskId, prompt: &str, now: &str) -> Result<(), AppError>;
+
+    /// Closes the turn in progress: `COMPLETED` with the reply, `INTERRUPTED` when `reply` is `None`.
+    /// True when a turn was closed. Fails with [`AppError::Storage`].
+    fn close_turn(&self, id: &TaskId, reply: Option<&str>, now: &str) -> Result<bool, AppError>;
+
+    /// How many turns of the task are not in progress. Fails with [`AppError::Storage`].
+    fn count_finished_turns(&self, id: &TaskId) -> Result<usize, AppError>;
+
+    /// Every turn of the task, oldest first. Fails with [`AppError::Storage`].
+    fn turns(&self, id: &TaskId) -> Result<Vec<TurnRow>, AppError>;
 
     /// Removes the task with exactly this id and every row it owns, in one transaction. Another task is never touched.
     ///

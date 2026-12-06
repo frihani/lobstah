@@ -4,6 +4,7 @@ use crate::commands::REPLIES_KEPT;
 use crate::errors::AppError;
 use crate::ports::{HookEvent, RuntimeInfo, TaskRecord};
 use crate::tasks::Tasks;
+use crate::turns::in_flight;
 use lobstah_core::derive;
 use lobstah_core::ids::{RuntimeId, TaskId};
 use lobstah_core::naming;
@@ -64,13 +65,17 @@ impl Tasks {
             .iter()
             .find(|t| t.id == *task_id && t.runtime_id.as_ref() == Some(runtime_id))
             .ok_or(AppError::NotFound)?;
-        match on_exit(States { runtime: task.runtime, turn: task.turn }, status) {
-            ExitEffect::Nothing => Ok(()),
+        let written = match on_exit(States { runtime: task.runtime, turn: task.turn }, status) {
+            ExitEffect::Nothing => return Ok(()),
             ExitEffect::Ended { done: true, turn } if task.lifecycle == Lifecycle::Open => {
                 self.store.set_ended(&task.id, Lifecycle::Done, Runtime::None, turn, &self.clock.now())
             }
             ExitEffect::Ended { turn, .. } => self.store.set_states(&task.id, Runtime::None, turn, &self.clock.now()),
+        };
+        if written.is_ok() {
+            self.close_turn_record(task, None, &self.clock.now());
         }
+        written
     }
 
     /// Applies one Claude hook event to the task it belongs to.
@@ -103,6 +108,9 @@ impl Tasks {
         // Only the task's own session names it, as only its own session moves the turn.
         let prompt = event.prompt.as_deref().filter(|_| matches && event.name == "UserPromptSubmit");
         if let Some(prompt) = prompt {
+            if !prompt.trim().is_empty() {
+                self.open_turn_record(task, prompt, &self.clock.now());
+            }
             self.promote_from_prompt(task, &all, prompt, &self.clock.now())?;
         }
         // The reply is optional: a failed write never stops the turn change below.
@@ -110,12 +118,18 @@ impl Tasks {
         if let Some(reply) = reply {
             self.store.add_reply(&task.id, reply, &self.clock.now(), REPLIES_KEPT).ok();
         }
+        if matches && event.name == "Stop" {
+            self.close_turn_record(task, Some(event.reply.as_deref().unwrap_or_default()), &self.clock.now());
+        }
         let now_states = States { runtime: task.runtime, turn: task.turn };
         let kind = HookKind::from_name(&event.name);
         match apply_hook(kind, now_states, matches).map(|next| after_session_start(kind, now_states, next)) {
             Some(next) => {
                 let now = self.clock.now();
                 self.store.set_states(&task.id, next.runtime, next.turn, &now)?;
+                if !in_flight(next.turn) {
+                    self.close_turn_record(task, None, &now);
+                }
                 // Claude reporting again ends RECOVERING.
                 let recovery = recovery_after_hook(task.recovery, next.runtime);
                 if recovery == task.recovery {

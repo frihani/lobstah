@@ -60,7 +60,10 @@ fn no_terminal_and_no_yes_prints_the_report_names_yes_and_reads_nothing() {
     let (result, out, sent) = go(&args(&[], &["l"]), "y\n", Terminal::No, &report());
     let err = result.unwrap_err();
     assert!(err.is::<Usage>() && err.to_string().contains("--yes"), "{err}");
-    assert!(out.starts_with("Delete \"l\"?\n  no folder was ever created, started 4m ago\n"), "{out}");
+    assert!(
+        out.starts_with("Delete \"l\"?\n  0 turn(s) of history, no folder was ever created, started 4m ago\n"),
+        "{out}"
+    );
     assert_eq!(sent, [json!({"selector": "l"})]);
 }
 

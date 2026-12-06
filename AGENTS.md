@@ -33,6 +33,7 @@ LOBSTAH_BIN=<path to binary> LOBSTAH_ACC_GO_BIN=<path to original> make acceptan
 LOBSTAH_BIN=<path to binary> LOBSTAH_ACC_GO_BIN=<path to original> make acceptance-stage17   # guard tests, stages 1 to 17
 LOBSTAH_BIN=<path to binary> LOBSTAH_ACC_GO_BIN=<path to original> make acceptance-stage19   # guard tests, stages 1 to 19
 LOBSTAH_BIN=<path to binary> LOBSTAH_ACC_GO_BIN=<path to original> make acceptance-stage20   # guard tests, stages 1 to 20
+LOBSTAH_BIN=<path to binary> LOBSTAH_ACC_GO_BIN=<path to original> make acceptance-stage21   # guard tests, stages 1 to 21
 LOBSTAH_ACC_ORIGINAL=1 LOBSTAH_BIN=<path to Go original> make acceptance   # the original is run with LOBSTAH_ACC_ORIGINAL=1
 cargo run -p lobstah -- --version
 ```

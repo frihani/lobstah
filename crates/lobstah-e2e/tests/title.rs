@@ -227,14 +227,16 @@ fn n08_non_ascii_text_is_not_cut_inside_a_character() {
 }
 
 #[test]
-fn n09_text_past_the_title_is_in_no_output_and_text_past_the_bound_is_not_stored() {
+fn n09_text_past_the_title_is_in_no_output_title_and_first_prompt_stop_at_4096_and_no_database_holds_text_past_65536() {
     with_sandbox!(sb, _d, {
         let t = started(&sb, "proj");
         let marker = "ZQXMARKERPAST72";
-        // The owner decided that the daemon stores the first prompt, cut to 4096 bytes, for `task.md`.
-        // So `marker` may be in the database. `far` is past the cut and must be in no file.
+        // `marker` is inside the 4096 byte bound. `far` is past it, so only the `turns` table holds it.
+        // `beyond` is past the 65536 byte turn bound and must be in no database file.
         let far = "ZQXMARKERPAST4096";
-        prompt(&sb, &t, &format!("{} {marker} {} {far}", "a".repeat(80), "b".repeat(4096)));
+        let beyond = "ZQXMARKERPAST65536";
+        let text = format!("{} {marker} {} {far} {} {beyond}", "a".repeat(80), "b".repeat(4096), "c".repeat(65536));
+        prompt(&sb, &t, &text);
         let mut seen = String::new(); // no-mut: output is appended
         for args in [vec!["list"], vec!["list", "--json"], vec!["list", "--all"]] {
             let o = sb.cli(&args).unwrap();
@@ -249,8 +251,19 @@ fn n09_text_past_the_title_is_in_no_output_and_text_past_the_bound_is_not_stored
         let doctor = sb.doctor(&["doctor"], &opts).unwrap();
         seen.push_str(&doctor.stdout);
         seen.push_str(&doctor.stderr);
-        assert!(!seen.contains(marker) && !seen.contains(far), "a CLI output has a marker");
+        assert!(![marker, far, beyond].iter().any(|m| seen.contains(m)), "a CLI output has a marker");
         assert_eq!(field(&sb, &t.id, "title").chars().count(), 72);
+        let dbp = sb.root().join("s").join("state.db");
+        sb.assert_inside(&dbp).unwrap();
+        let q = format!("SELECT title, first_prompt FROM tasks WHERE id = '{}'", t.id);
+        let o = std::process::Command::new("sqlite3").args(["-readonly", "-json"]).arg(&dbp).arg(q).output().unwrap();
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+        let cols: Value = serde_json::from_slice(&o.stdout).unwrap();
+        for col in ["title", "first_prompt"] {
+            let v = cols[0][col].as_str().unwrap();
+            assert!(v.len() <= 4096 && !v.contains(far) && !v.contains(beyond), "{col} holds text past 4096 bytes");
+        }
+        assert!(cols[0]["first_prompt"].as_str().unwrap().contains(marker), "the first prompt lost its start");
         let mut all = Vec::new(); // no-mut: files fills it
         files(sb.root(), &mut all);
         let mut stored = false; // no-mut: set when a database file holds the first marker
@@ -259,7 +272,8 @@ fn n09_text_past_the_title_is_in_no_output_and_text_past_the_bound_is_not_stored
             let name = path.file_name().unwrap().to_string_lossy().into_owned();
             let (db, log) = (name.contains(".db"), name.contains("log"));
             assert!(!log || !text.contains(marker), "{} has the marker", path.display());
-            assert!(!(db || log) || !text.contains(far), "{} has text past the cut", path.display());
+            assert!(!log || !text.contains(far), "{} has text past the title", path.display());
+            assert!(!(db || log) || !text.contains(beyond), "{} has text past 65536 bytes", path.display());
             stored |= db && text.contains(marker);
         }
         assert!(stored, "the first prompt is not in the database");

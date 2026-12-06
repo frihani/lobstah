@@ -131,6 +131,7 @@ impl Tasks {
             claude_started: task.claude_started,
         };
         self.store.set_runtime(&task.id, &info, &now)?;
+        self.close_turn_record(task, None, &now);
         let turn_written = !fix.stuck || self.store.set_states(&task.id, fix.runtime, Turn::Error, &now).is_ok();
         Ok(turn_written)
     }

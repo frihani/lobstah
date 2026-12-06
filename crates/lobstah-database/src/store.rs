@@ -5,7 +5,7 @@ use std::sync::Mutex;
 use lobstah_core::ids::TaskId;
 use lobstah_core::state::{Runtime, Turn};
 use lobstah_core::task::Lifecycle;
-use lobstah_tasks::{AppError, RuntimeInfo, TaskRecord, TaskStore};
+use lobstah_tasks::{AppError, MemoryTurns, RuntimeInfo, TaskRecord, TaskStore, TurnRow};
 
 /// Keeps tasks in memory. State is lost when the process ends.
 #[derive(Default)]
@@ -16,6 +16,7 @@ pub struct MemoryStore {
     replies: Mutex<Vec<(TaskId, String)>>,
     prompts: Mutex<Vec<(TaskId, String)>>,
     adopted: Mutex<Vec<TaskId>>,
+    turns: MemoryTurns,
 }
 
 impl MemoryStore {
@@ -179,7 +180,24 @@ impl TaskStore for MemoryStore {
         Ok(all.iter().find(|(t, _)| t == id).map(|(_, p)| p.clone()).unwrap_or_default())
     }
 
+    fn open_turn(&self, id: &TaskId, prompt: &str, now: &str) -> Result<(), AppError> {
+        self.turns.open(id, prompt, now)
+    }
+
+    fn close_turn(&self, id: &TaskId, reply: Option<&str>, now: &str) -> Result<bool, AppError> {
+        self.turns.close(id, reply, now)
+    }
+
+    fn count_finished_turns(&self, id: &TaskId) -> Result<usize, AppError> {
+        self.turns.count_finished(id)
+    }
+
+    fn turns(&self, id: &TaskId) -> Result<Vec<TurnRow>, AppError> {
+        self.turns.list(id)
+    }
+
     fn delete(&self, id: &TaskId) -> Result<(), AppError> {
+        self.turns.remove(id)?;
         self.replies.lock().map_err(|_| AppError::Storage)?.retain(|(t, _)| t != id);
         let mut guard = self.tasks.lock().map_err(|_| AppError::Storage)?; // no-mut: the guard is edited in place
         let before = guard.len();

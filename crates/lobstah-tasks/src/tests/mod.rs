@@ -10,6 +10,7 @@ mod recover;
 mod replies;
 mod send;
 mod sync;
+mod turns;
 use crate::*;
 use exits::*;
 use lifecycle::*;
@@ -35,6 +36,8 @@ struct Mem {
     fail_is_imported: Arc<std::sync::atomic::AtomicBool>,
     replies: Arc<Mutex<Vec<(TaskId, String)>>>,
     prompts: Arc<Mutex<Vec<(TaskId, String)>>>,
+    turns: Arc<MemoryTurns>,
+    fail_turns: bool,
     fail_add_reply: bool,
     fail_insert: bool,
     fail_task_paths: bool,
@@ -220,6 +223,28 @@ impl TaskStore for Mem {
     fn first_prompt(&self, id: &TaskId) -> Result<String, AppError> {
         let all = self.prompts.lock().map_err(|_| AppError::Storage)?;
         Ok(all.iter().find(|(t, _)| t == id).map(|(_, p)| p.clone()).unwrap_or_default())
+    }
+
+    fn open_turn(&self, id: &TaskId, prompt: &str, now: &str) -> Result<(), AppError> {
+        if self.fail_turns {
+            return Err(AppError::Storage);
+        }
+        self.turns.open(id, prompt, now)
+    }
+
+    fn close_turn(&self, id: &TaskId, reply: Option<&str>, now: &str) -> Result<bool, AppError> {
+        if self.fail_turns {
+            return Err(AppError::Storage);
+        }
+        self.turns.close(id, reply, now)
+    }
+
+    fn count_finished_turns(&self, id: &TaskId) -> Result<usize, AppError> {
+        self.turns.count_finished(id)
+    }
+
+    fn turns(&self, id: &TaskId) -> Result<Vec<TurnRow>, AppError> {
+        self.turns.list(id)
     }
 
     fn delete(&self, id: &TaskId) -> Result<(), AppError> {

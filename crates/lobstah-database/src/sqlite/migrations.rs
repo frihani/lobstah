@@ -47,4 +47,15 @@ pub(super) const MIGRATIONS: &[&str] = &[
     "ALTER TABLE tasks ADD COLUMN first_prompt TEXT NOT NULL DEFAULT '';",
     // 1 when the folder was adopted from the Go original at import. `keep` then never writes its `task.md`.
     "ALTER TABLE tasks ADD COLUMN adopted INTEGER NOT NULL DEFAULT 0;",
+    // One row per turn: the prompt and the reply, for later search. A deleted task takes its turns along.
+    "CREATE TABLE turns (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+        state TEXT NOT NULL CHECK (state IN ('IN_PROGRESS', 'COMPLETED', 'INTERRUPTED')),
+        prompt TEXT NOT NULL,
+        reply TEXT NOT NULL DEFAULT '',
+        started_at TEXT NOT NULL,
+        ended_at TEXT NOT NULL DEFAULT ''
+    ) STRICT;
+    CREATE INDEX turns_task ON turns (task_id, id);",
 ];

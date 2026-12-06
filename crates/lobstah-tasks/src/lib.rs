@@ -21,6 +21,7 @@ mod sync;
 mod tasks;
 #[cfg(test)]
 mod tests;
+mod turns;
 
 pub use commands::{DEFAULT_OFFER, MAX_OFFER, REPLIES_KEPT};
 pub use errors::AppError;
@@ -39,3 +40,4 @@ pub use recover::{RecoverAction, Recovered};
 pub use send::RunSource;
 pub use sync::SyncReport;
 pub use tasks::Tasks;
+pub use turns::{MemoryTurns, TURN_TEXT_MAX, TurnRow, TurnState, in_flight};

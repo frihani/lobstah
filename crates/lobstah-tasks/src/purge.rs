@@ -53,7 +53,9 @@ impl Tasks {
         if !self.never_kept_or_imported(&task.id) {
             return Ok(false);
         }
-        let sign = !self.store.first_prompt(&task.id)?.is_empty() || !self.store.replies(&task.id)?.is_empty();
+        let sign = !self.store.first_prompt(&task.id)?.is_empty()
+            || !self.store.replies(&task.id)?.is_empty()
+            || !self.store.turns(&task.id)?.is_empty();
         Ok(eligible(task, if sign { Prompted::Yes } else { Prompted::No }))
     }
 

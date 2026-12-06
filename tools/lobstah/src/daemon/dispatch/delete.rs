@@ -26,6 +26,7 @@ fn preview(tasks: &Tasks, t: &TaskRecord) -> Result<Value, AppError> {
         "task_id": t.id.as_str(), "title": t.title, "needs_confirmation": true, "created_at": t.created_at,
         "lifecycle": t.lifecycle.as_str(), "turn": t.turn.as_str(),
         "task_path": path, "folder_exists": exists, "live": tasks.session_alive(t),
+        "turns": tasks.finished_turns(&t.id)?,
     });
     if needs_force(States { runtime: t.runtime, turn: t.turn }) {
         out["working"] = json!(true);

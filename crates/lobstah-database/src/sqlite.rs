@@ -8,7 +8,7 @@ use std::time::Duration;
 use lobstah_core::ids::{RuntimeId, TaskId};
 use lobstah_core::state::{Runtime, Turn};
 use lobstah_core::task::Lifecycle;
-use lobstah_tasks::{AppError, RuntimeInfo, TaskRecord, TaskStore};
+use lobstah_tasks::{AppError, RuntimeInfo, TaskRecord, TaskStore, TurnRow};
 use rusqlite::{Connection, params};
 
 /// The ownership mark in `PRAGMA application_id`: the ASCII bytes of `LBSR`.
@@ -311,6 +311,22 @@ impl TaskStore for SqliteStore {
         adopt::is_imported(&*self.conn.lock().map_err(|_| AppError::Storage)?, id)
     }
 
+    fn open_turn(&self, id: &TaskId, prompt: &str, now: &str) -> Result<(), AppError> {
+        turns::open(&*self.conn.lock().map_err(|_| AppError::Storage)?, id.as_str(), prompt, now)
+    }
+
+    fn close_turn(&self, id: &TaskId, reply: Option<&str>, now: &str) -> Result<bool, AppError> {
+        turns::close(&*self.conn.lock().map_err(|_| AppError::Storage)?, id.as_str(), reply, now)
+    }
+
+    fn count_finished_turns(&self, id: &TaskId) -> Result<usize, AppError> {
+        turns::count_finished(&*self.conn.lock().map_err(|_| AppError::Storage)?, id.as_str())
+    }
+
+    fn turns(&self, id: &TaskId) -> Result<Vec<TurnRow>, AppError> {
+        turns::list(&*self.conn.lock().map_err(|_| AppError::Storage)?, id.as_str())
+    }
+
     fn delete(&self, id: &TaskId) -> Result<(), AppError> {
         remove::delete_task(&*self.conn.lock().map_err(|_| AppError::Storage)?, id.as_str())
     }
@@ -322,6 +338,7 @@ mod migrations;
 mod owner;
 mod remove;
 mod rows;
+mod turns;
 pub use import::{HISTORY_TABLES, HistoryTable, Imported};
 use migrations::MIGRATIONS;
 use owner::{check_owner, check_owner_open, create_private};
@@ -329,3 +346,5 @@ use rows::{COLUMNS, insert_row, row_to_task};
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_turns;

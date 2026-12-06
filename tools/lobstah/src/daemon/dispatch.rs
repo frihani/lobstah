@@ -166,8 +166,7 @@ fn hook_event_of(event: &Value) -> Result<HookEvent, AppError> {
     match name {
         Some(name) if !name.is_empty() => {
             let prompt = event.get("prompt").and_then(Value::as_str).filter(|_| name == "UserPromptSubmit");
-            let prompt =
-                prompt.map(|p| lobstah_core::derive::bounded(p, lobstah_core::derive::PROMPT_MAX_BYTES).to_owned());
+            let prompt = prompt.map(|p| lobstah_core::derive::bounded(p, lobstah_tasks::TURN_TEXT_MAX).to_owned());
             let reply = event.get("last_assistant_message").and_then(Value::as_str).filter(|_| name == "Stop");
             let reply = reply.map(|r| lobstah_core::bang::bounded_reply(r).to_owned());
             Ok(HookEvent { name: name.to_owned(), session_id: ClaudeSessionId::parse(session).ok(), prompt, reply })

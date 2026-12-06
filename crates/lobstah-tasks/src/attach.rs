@@ -129,7 +129,10 @@ impl Tasks {
                         recovery,
                         claude_started: task.claude_started,
                     };
-                    let _ = self.store.set_runtime(&task.id, &info, &self.clock.now());
+                    let now = self.clock.now();
+                    if self.store.set_runtime(&task.id, &info, &now).is_ok() {
+                        self.close_turn_record(task, None, &now);
+                    }
                 }
                 Err(_) => return,
             }

@@ -20,7 +20,7 @@ fn has_column(conn: &Connection, table: &str, column: &str) -> Result<bool, AppE
     Ok(found > 0)
 }
 
-/// Removes the task row, its replies and its imported history rows, or nothing.
+/// Removes the task row, its replies, its turns and its imported history rows, or nothing.
 ///
 /// A missing task is [`AppError::NotFound`] and the transaction rolls back.
 pub(super) fn delete_task(conn: &Connection, id: &str) -> Result<(), AppError> {
@@ -33,6 +33,7 @@ pub(super) fn delete_task(conn: &Connection, id: &str) -> Result<(), AppError> {
         }
     }
     tx.execute("DELETE FROM task_replies WHERE task_id = ?1", params![id]).map_err(|_| AppError::Storage)?;
+    tx.execute("DELETE FROM turns WHERE task_id = ?1", params![id]).map_err(|_| AppError::Storage)?;
     let changed = tx.execute("DELETE FROM tasks WHERE id = ?1", params![id]).map_err(|_| AppError::Storage)?;
     if changed == 0 {
         return Err(AppError::NotFound);
@@ -49,12 +50,14 @@ mod tests {
         conn.execute_batch(
             "CREATE TABLE tasks (id TEXT PRIMARY KEY);
              CREATE TABLE task_replies (task_id TEXT, body TEXT);
+             CREATE TABLE turns (task_id TEXT, prompt TEXT);
              CREATE TABLE import_go_tasks (id TEXT);
              CREATE TABLE import_go_turns (task_id TEXT, n INTEGER);
              CREATE TABLE import_go_checkpoints (other TEXT);
              CREATE TABLE import_go_daemon_state (k TEXT);
              INSERT INTO tasks VALUES ('a'), ('b');
              INSERT INTO task_replies VALUES ('a', 'x'), ('b', 'y');
+             INSERT INTO turns VALUES ('a', 'p1'), ('a', 'p2'), ('b', 'p3');
              INSERT INTO import_go_tasks VALUES ('a'), ('b');
              INSERT INTO import_go_turns VALUES ('a', 1), ('a', 2), ('b', 3);
              INSERT INTO import_go_checkpoints VALUES ('a');
@@ -76,6 +79,9 @@ mod tests {
             assert_eq!(count(&conn, table), 1, "{table}");
         }
         assert_eq!(count(&conn, "import_go_turns"), 1);
+        assert_eq!(count(&conn, "turns"), 1);
+        let left_turn: String = conn.query_row("SELECT task_id FROM turns", [], |r| r.get(0)).unwrap();
+        assert_eq!(left_turn, "b");
         let left: String = conn.query_row("SELECT id FROM tasks", [], |r| r.get(0)).unwrap();
         assert_eq!(left, "b");
     }

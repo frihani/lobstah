@@ -91,8 +91,8 @@ fn read_event(stdin: &mut impl Read) -> Result<Value, HookError> {
     if event.is_object() { Ok(event) } else { Err(HookError::Input("the payload is not an object")) }
 }
 
-/// Most bytes of a prompt sent to the daemon.
-pub const PROMPT_MAX: usize = 4096;
+/// Most bytes of a prompt sent to the daemon, the same limit the daemon keeps for a turn.
+pub const PROMPT_MAX: usize = 65536;
 
 /// The longest prefix of `text` of at most `max` bytes that ends on a character boundary.
 fn bounded(text: &str, max: usize) -> &str {

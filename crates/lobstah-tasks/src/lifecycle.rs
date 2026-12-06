@@ -59,6 +59,7 @@ impl Tasks {
         // One write: a finished task has no runtime and no turn in flight. Save first, then stop the session.
         let turn = end_turn(task.turn);
         self.store.set_ended(&task.id, to, Runtime::None, turn, &now)?;
+        self.close_turn_record(&task, None, &now);
         // Both are optional: the state is saved, and a failure here never fails the action.
         if action == Action::Archive {
             self.store.delete_replies(&task.id).ok();
@@ -154,6 +155,7 @@ impl Tasks {
         if changed {
             self.store.set_states(&task.id, next.runtime, next.turn, &now)?;
         }
+        self.close_turn_record(&task, None, &now);
         // Best effort: the state is saved, and the session may already be gone.
         let _ = self.tmux.kill_session(&task.tmux_session);
         let was_running = matches!(task.runtime, Runtime::Starting | Runtime::Live);

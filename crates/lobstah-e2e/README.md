@@ -264,3 +264,12 @@ Purge never removes, moves or writes a folder. Case p18 checks that the root sta
 Every case returns early when `LOBSTAH_ACC_ORIGINAL=1`: the original also handles Telegram topics and removes folders.
 Run it with `make acceptance-stage20`.
 
+## Stage 21: turn record
+
+`tests/turns.rs` has 17 cases, h01 to h17. They send hook events with `Sandbox::hook` and read the `turns` table of the sandbox database with `sqlite3 -readonly`.
+They cover a completed turn, a second turn, an open turn, `esc`, `stop`, a session ended on the socket then `sync`, and a restart with a lost session.
+They also cover a prompt while a turn is open, a `Stop` with no open turn, the 65536 byte limit on a character boundary for a reply and a prompt, and `delete` with and without `--yes`.
+Last, they check the daemon logs for prompt and reply text, an unknown task, rows across a restart, and a secret stored as received but absent from the logs.
+Every case returns early when `LOBSTAH_ACC_ORIGINAL=1`: the Go original has another schema.
+Run it with `make acceptance-stage21`.
+

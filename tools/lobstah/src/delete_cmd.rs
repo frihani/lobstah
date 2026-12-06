@@ -119,8 +119,11 @@ fn report_text(r: &Value, now: &str) -> String {
     // no-mut: lines are added below
     let mut lines = vec![
         format!("Delete \"{}\"?", text("title")),
-        format!("  {folder}, started {}", age(text("created_at"), now)),
-        "  Turn history is not counted in this version.".to_owned(),
+        format!(
+            "  {} turn(s) of history, {folder}, started {}",
+            r["turns"].as_u64().unwrap_or(0),
+            age(text("created_at"), now)
+        ),
     ];
     if flag("live") {
         lines.push("  A live Claude session exists and ends with the delete.".to_owned());
