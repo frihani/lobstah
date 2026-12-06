@@ -6,11 +6,13 @@ mod delete;
 mod purge;
 mod reminders;
 mod search;
+mod send;
 mod sync;
 use delete::{DeleteParams, delete_response};
 use purge::{PurgeParams, purge_response};
 use reminders::{cancel_response, create_response, list_response};
 use search::{query_response, reindex_response, tasks_response};
+use send::send_response;
 use sync::sync_response;
 
 /// Maps an app error to a wire code. The one place this mapping lives.
@@ -52,7 +54,11 @@ fn task_json(task: &TaskRecord, alive: bool, task_path: &str) -> Value {
 /// The task view. `tmux_alive` costs one tmux call for a task that should have a session.
 fn view(tasks: &Tasks, task: &TaskRecord, paths: &[(TaskId, String)]) -> Value {
     let path = paths.iter().find(|(id, _)| *id == task.id).map_or("", |(_, p)| p.as_str());
-    task_json(task, tasks.session_alive(task), path)
+    let mut out = task_json(task, tasks.session_alive(task), path); // no-mut: the count is added below
+    if let Ok(pending @ 1..) = tasks.pending_inputs(task) {
+        out["pending_inputs"] = json!(pending);
+    }
+    out
 }
 
 /// The views of many tasks. The planned paths are read once, and a storage error is an error.
@@ -317,6 +323,7 @@ fn dispatch(state: &State, request: &Request) -> Response {
                 json!({"task_id": a.task_id.as_str(), "tmux_session": a.tmux_session.as_str(), "runtime_id": a.runtime_id.as_str(), "resumed": a.resumed}),
             )
         }),
+        "task.send" => send_response(tasks, id, params),
         "reminder.create" => create_response(tasks, id, params),
         "reminder.list" => list_response(tasks, id, params),
         "reminder.cancel" => cancel_response(tasks, id, params),

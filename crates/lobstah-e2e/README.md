@@ -313,3 +313,21 @@ The stage 22 target runs them. They skip when `LOBSTAH_ACC_ORIGINAL=1`. A termin
 An ambiguous short id has no e2e case: two ids rarely share 6 digits. A unit test covers it.
 Every case returns early when `LOBSTAH_ACC_ORIGINAL=1`. The Rust build differs from the Go original by design in this stage. All times are UTC. A missing reminder returns `TASK_NOT_FOUND`. The cases assert the Rust texts.
 Run it with `make acceptance-stage23`.
+
+## Stage 24: input queue and `task.send`
+
+`tests/input.rs` has s01 to s10. No CLI command sends text in this build, so the cases call the RPC `task.send`. The fake claude turns bracketed paste on and records what its pane receives. Hooks are sent by the test.
+
+1. s01: a send to an idle live session is one paste. Newlines, tabs and Unicode stay. No tmux buffer is left.
+2. s02: a send during `WORKING` queues. Each `Stop` pastes the next input in order and keeps `WORKING`. The last `Stop` gives `WAITING`.
+3. s03: the queue survives a daemon restart, then a `Stop` delivers it.
+4. s04: a task with no runtime and a done task are refused with the route named. Nothing is stored.
+5. s05: shell metacharacters and tmux format text arrive as literal text.
+6. s06: `list` shows `[2 queued]` and `list --json` shows `pending_inputs`.
+7. s07: the daemon log files hold no input text.
+8. s08: after `delete`, a send to the same id gives `TASK_NOT_FOUND`. The cascade of the queue rows is proved in the database unit tests, as no helper reads the queue.
+9. s09: an interrupted task is refused with `RECOVERY_REQUIRED` and `needs_recovery`. Nothing is stored.
+10. s10: a send that injects sets the turn to `WORKING`, so a second send queues. The next `Stop` pastes it.
+
+Every case returns early when `LOBSTAH_ACC_ORIGINAL=1`. The cases call `task.send` and read `pending_inputs`, which are new in this build. The Go original has no case in this stage to compare against. Run it with `make acceptance-stage24`.
+

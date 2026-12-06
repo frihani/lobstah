@@ -257,6 +257,10 @@ impl Tmux for Managed {
         self.inner.send_line(name, text)
     }
 
+    fn paste_text(&self, name: &SessionName, text: &str) -> Result<(), lobstah_tasks::PasteError> {
+        self.inner.paste_text(name, text)
+    }
+
     fn send_key(&self, name: &SessionName, key: lobstah_tasks::Key) -> Result<(), AppError> {
         self.inner.send_key(name, key)
     }

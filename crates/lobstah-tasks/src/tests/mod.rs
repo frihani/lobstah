@@ -3,6 +3,7 @@ mod create;
 mod esc;
 mod exits;
 mod folders;
+mod input;
 mod lifecycle;
 mod moves;
 mod purge;
@@ -39,6 +40,10 @@ struct Mem {
     prompts: Arc<Mutex<Vec<(TaskId, String)>>>,
     turns: Arc<MemoryTurns>,
     reminders: Arc<MemoryReminders>,
+    inputs: Arc<MemoryInputs>,
+    fail_claim: Arc<std::sync::atomic::AtomicBool>,
+    fail_requeue: Arc<std::sync::atomic::AtomicBool>,
+    fail_next: Arc<std::sync::atomic::AtomicBool>,
     fail_turns: bool,
     fail_add_reply: bool,
     fail_insert: bool,
@@ -57,6 +62,56 @@ impl Mem {
     /// Marks the folder of the task as adopted from the Go original.
     fn set_adopted(&self, id: &TaskId) {
         self.adopted.lock().unwrap().push(id.clone());
+    }
+}
+
+impl InputStore for Mem {
+    fn queue_input(
+        &self,
+        task: &TaskId,
+        text: &str,
+        source: &str,
+        now: &str,
+        max: usize,
+    ) -> Result<Option<(i64, usize)>, AppError> {
+        self.inputs.queue_input(task, text, source, now, max)
+    }
+
+    fn next_input(&self, task: &TaskId) -> Result<Option<QueuedInput>, AppError> {
+        if self.fail_next.load(Ordering::SeqCst) {
+            return Err(AppError::Storage);
+        }
+        self.inputs.next_input(task)
+    }
+
+    fn claim_input(&self, task: &TaskId, id: i64, now: &str) -> Result<bool, AppError> {
+        if self.fail_claim.load(Ordering::SeqCst) {
+            return Err(AppError::Storage);
+        }
+        self.inputs.claim_input(task, id, now)
+    }
+
+    fn requeue_input(&self, task: &TaskId, id: i64) -> Result<bool, AppError> {
+        if self.fail_requeue.load(Ordering::SeqCst) {
+            return Err(AppError::Storage);
+        }
+        self.inputs.requeue_input(task, id)
+    }
+
+    fn pending_inputs(&self, task: &TaskId) -> Result<usize, AppError> {
+        self.inputs.pending_inputs(task)
+    }
+
+    fn add_marker(&self, task: &TaskId, text: &str, source: &str, now: &str) -> Result<(), AppError> {
+        self.inputs.add_marker(task, text, source, now)
+    }
+
+    fn markers(&self, task: &TaskId) -> Result<Vec<MarkerRow>, AppError> {
+        self.inputs.markers(task)
+    }
+
+    fn remove_marker(&self, id: i64) -> Result<(), AppError> {
+        self.inputs.remove_marker(id)
     }
 }
 
@@ -272,6 +327,7 @@ impl TaskStore for Mem {
         let before = rows.len();
         rows.retain(|t| t.id != *id);
         self.reminders.remove_task(id)?;
+        self.inputs.remove_task(id)?;
         if rows.len() == before { Err(AppError::NotFound) } else { Ok(()) }
     }
 }
@@ -283,6 +339,8 @@ struct FakeTmux {
     calls: Arc<Mutex<Vec<String>>>,
     existing: Vec<String>,
     fail: bool,
+    /// When set, `paste_text` fails with this error instead of `fail`.
+    paste_fails: Option<PasteError>,
     kill_fails: bool,
     delay: std::time::Duration,
     kill_delay: std::time::Duration,
@@ -346,6 +404,14 @@ impl Tmux for FakeTmux {
     fn send_line(&self, name: &SessionName, text: &str) -> Result<(), AppError> {
         self.log(format!("send:{name}:{text}"));
         if self.fail { Err(AppError::Runtime) } else { Ok(()) }
+    }
+
+    fn paste_text(&self, name: &SessionName, text: &str) -> Result<(), PasteError> {
+        self.log(format!("paste:{name}:{text}"));
+        if let Some(err) = &self.paste_fails {
+            return Err(err.clone());
+        }
+        if self.fail { Err(PasteError::NothingSent(AppError::Runtime)) } else { Ok(()) }
     }
 
     fn send_key(&self, name: &SessionName, key: Key) -> Result<(), AppError> {

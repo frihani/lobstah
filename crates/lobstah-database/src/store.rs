@@ -6,7 +6,8 @@ use lobstah_core::ids::TaskId;
 use lobstah_core::state::{Runtime, Turn};
 use lobstah_core::task::Lifecycle;
 use lobstah_tasks::{
-    AppError, MemoryReminders, MemoryTurns, ReminderRow, ReminderStore, RuntimeInfo, TaskRecord, TaskStore, TurnRow,
+    AppError, InputStore, MarkerRow, MemoryInputs, MemoryReminders, MemoryTurns, QueuedInput, ReminderRow,
+    ReminderStore, RuntimeInfo, TaskRecord, TaskStore, TurnRow,
 };
 
 /// Keeps tasks in memory. State is lost when the process ends.
@@ -20,6 +21,7 @@ pub struct MemoryStore {
     adopted: Mutex<Vec<TaskId>>,
     turns: MemoryTurns,
     reminders: MemoryReminders,
+    inputs: MemoryInputs,
 }
 
 impl MemoryStore {
@@ -31,6 +33,50 @@ impl MemoryStore {
     pub fn set_adopted(&self, id: &TaskId) -> Result<(), AppError> {
         self.adopted.lock().map_err(|_| AppError::Storage)?.push(id.clone());
         Ok(())
+    }
+}
+
+impl InputStore for MemoryStore {
+    fn queue_input(
+        &self,
+        task: &TaskId,
+        text: &str,
+        source: &str,
+        now: &str,
+        max: usize,
+    ) -> Result<Option<(i64, usize)>, AppError> {
+        if !self.tasks.lock().map_err(|_| AppError::Storage)?.iter().any(|t| t.id == *task) {
+            return Err(AppError::Storage);
+        }
+        self.inputs.queue_input(task, text, source, now, max)
+    }
+
+    fn next_input(&self, task: &TaskId) -> Result<Option<QueuedInput>, AppError> {
+        self.inputs.next_input(task)
+    }
+
+    fn claim_input(&self, task: &TaskId, id: i64, now: &str) -> Result<bool, AppError> {
+        self.inputs.claim_input(task, id, now)
+    }
+
+    fn requeue_input(&self, task: &TaskId, id: i64) -> Result<bool, AppError> {
+        self.inputs.requeue_input(task, id)
+    }
+
+    fn pending_inputs(&self, task: &TaskId) -> Result<usize, AppError> {
+        self.inputs.pending_inputs(task)
+    }
+
+    fn add_marker(&self, task: &TaskId, text: &str, source: &str, now: &str) -> Result<(), AppError> {
+        self.inputs.add_marker(task, text, source, now)
+    }
+
+    fn markers(&self, task: &TaskId) -> Result<Vec<MarkerRow>, AppError> {
+        self.inputs.markers(task)
+    }
+
+    fn remove_marker(&self, id: i64) -> Result<(), AppError> {
+        self.inputs.remove_marker(id)
     }
 }
 
@@ -223,6 +269,7 @@ impl TaskStore for MemoryStore {
     fn delete(&self, id: &TaskId) -> Result<(), AppError> {
         self.turns.remove(id)?;
         self.reminders.remove_task(id)?;
+        self.inputs.remove_task(id)?;
         self.replies.lock().map_err(|_| AppError::Storage)?.retain(|(t, _)| t != id);
         let mut guard = self.tasks.lock().map_err(|_| AppError::Storage)?; // no-mut: the guard is edited in place
         let before = guard.len();

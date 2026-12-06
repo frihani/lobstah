@@ -1,12 +1,21 @@
 //! Done, archive, reopen, delete and stop.
 
 use crate::errors::AppError;
-use crate::ports::{Deleted, Force, Moved, TaskRecord};
+use crate::ports::{Force, Moved, TaskRecord};
 use crate::tasks::Tasks;
 use lobstah_core::state::{Runtime, States, end_turn, needs_force, stop_states};
 use lobstah_core::task::{Action, Lifecycle, transition};
 
 const NEEDS_FULL_ID: AppError = AppError::InvalidInput("a confirmed delete needs the full task id");
+
+/// What `delete_task` did.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Deleted {
+    /// Nothing was removed. The caller must confirm.
+    Preview(TaskRecord),
+    /// The task and its session are gone.
+    Removed(TaskRecord),
+}
 
 impl Tasks {
     /// Marks the task done and stops its session. The runtime becomes `NONE`.

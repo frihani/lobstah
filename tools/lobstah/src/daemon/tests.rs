@@ -47,6 +47,10 @@ impl lobstah_tasks::Tmux for NoTmux {
         Ok(())
     }
 
+    fn paste_text(&self, _: &lobstah_core::ids::SessionName, _: &str) -> Result<(), lobstah_tasks::PasteError> {
+        Ok(())
+    }
+
     fn send_key(&self, _: &lobstah_core::ids::SessionName, _: lobstah_tasks::Key) -> Result<(), AppError> {
         Ok(())
     }

@@ -4,10 +4,12 @@ mod adopt;
 mod attach;
 mod commands;
 mod create;
+mod deliver;
 mod errors;
 mod esc;
 mod folder;
 mod hooks;
+mod inputs;
 mod keep;
 mod launch;
 mod lifecycle;
@@ -26,16 +28,19 @@ mod tests;
 mod turns;
 
 pub use commands::{DEFAULT_OFFER, MAX_OFFER, REPLIES_KEPT};
-pub use errors::AppError;
+pub use deliver::Sent;
+pub use errors::{AppError, PasteError};
 pub use esc::EscOutcome;
 pub use folder::FolderPlan;
 pub use folder::{Log, MoveCfg};
+pub use inputs::{DELIVERED_KEPT, InputStore, MarkerRow, MemoryInputs, QueuedInput};
 pub use keep::{FolderDisk, Kept, Probe};
 pub use launch::{HELP_VERSION, flag_name, owned_advice, owned_flag};
+pub use lifecycle::Deleted;
 pub use moves::{MoveFail, MoveReq, Parents};
 pub use ports::{
-    Attached, Clock, Created, Deleted, Force, HookEvent, IdSource, Key, LaunchConfig, LiveSession, Moved, NewTask,
-    RuntimeInfo, SessionSpec, TaskRecord, TaskStore, Tmux,
+    Attached, Clock, Created, Force, HookEvent, IdSource, Key, LaunchConfig, LiveSession, Moved, NewTask, RuntimeInfo,
+    SessionSpec, TaskRecord, TaskStore, Tmux,
 };
 pub use purge::{Prompted, Purged, eligible};
 pub use recover::{RecoverAction, Recovered};

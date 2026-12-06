@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use lobstah_core::ids::SessionName;
-use lobstah_tasks::{AppError, Key};
+use lobstah_tasks::{AppError, Key, PasteError};
 
 use crate::base;
 
@@ -39,6 +39,12 @@ pub fn load_buffer_args(socket: &str, buffer: &str) -> Vec<String> {
 /// The arguments of `paste-buffer`: bracketed paste (`-p`), the buffer deleted after the paste (`-d`).
 pub fn paste_buffer_args(socket: &str, buffer: &str, name: &SessionName) -> Vec<String> {
     base(socket, &["paste-buffer", "-p", "-d", "-b", buffer, "-t", &target(name)])
+}
+
+/// The arguments of `paste-buffer` for a text with newlines: as `paste_buffer_args`, plus `-r` so that
+/// tmux keeps each line feed and does not turn it into a carriage return.
+pub fn paste_text_buffer_args(socket: &str, buffer: &str, name: &SessionName) -> Vec<String> {
+    base(socket, &["paste-buffer", "-p", "-r", "-d", "-b", buffer, "-t", &target(name)])
 }
 
 /// The arguments of `send-keys` for the Enter key.
@@ -130,6 +136,51 @@ pub fn send_line(binary: &str, socket: &str, name: &SessionName, text: &str) -> 
     enter_result(run(binary, &enter_args(socket, name), None))
 }
 
+/// One tmux call of a text paste.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Step {
+    Load,
+    Paste,
+    Delete,
+    Enter,
+}
+
+/// The paste flow over a runner of steps. A failure before the paste step sends nothing.
+/// A failure of the paste step or the Enter step may have sent the text: tmux can finish a call after its client is killed.
+fn paste_flow(text: &str, step: &dyn Fn(Step) -> bool) -> Result<(), PasteError> {
+    if !lobstah_core::input::text_ok(text, usize::MAX) {
+        return Err(PasteError::NothingSent(AppError::InvalidInput("the text is blank or has a control character")));
+    }
+    if !step(Step::Load) {
+        let _ = step(Step::Delete);
+        return Err(PasteError::NothingSent(AppError::Runtime));
+    }
+    if !step(Step::Paste) {
+        let _ = step(Step::Delete);
+        return Err(PasteError::MaybeSent);
+    }
+    if step(Step::Enter) { Ok(()) } else { Err(PasteError::MaybeSent) }
+}
+
+/// Pastes `text` and Enter into the pane of the session `name`: `load-buffer` from standard input, then
+/// `paste-buffer` with a unique buffer name that tmux deletes after the paste. Newlines and Unicode are kept.
+/// A blank text or one with a control character other than LF and tab is refused before tmux runs.
+/// A failed step deletes the buffer.
+///
+/// # Errors
+///
+/// Fails with [`PasteError::NothingSent`] for a refused text or a failed or timed-out `load-buffer`,
+/// and with [`PasteError::MaybeSent`] when `paste-buffer` or the Enter step fails or runs past the time limit.
+pub fn paste_text(binary: &str, socket: &str, name: &SessionName, text: &str) -> Result<(), PasteError> {
+    let buffer = buffer_name();
+    paste_flow(text, &|step| match step {
+        Step::Load => run(binary, &load_buffer_args(socket, &buffer), Some(text)),
+        Step::Paste => run(binary, &paste_text_buffer_args(socket, &buffer, name), None),
+        Step::Delete => run(binary, &delete_buffer_args(socket, &buffer), None),
+        Step::Enter => run(binary, &enter_args(socket, name), None),
+    })
+}
+
 /// The Enter step after a good paste. A failure says the text sits unsent in the input box.
 fn enter_result(entered: bool) -> Result<(), AppError> {
     if entered {
@@ -207,6 +258,73 @@ mod tests {
     #[test]
     fn a_missing_tmux_fails_the_key_with_a_runtime_error() {
         assert_eq!(send_key("/nonexistent/tmux", "s", &name("n"), Key::CtrlC), Err(AppError::Runtime));
+    }
+
+    #[test]
+    fn the_text_paste_list_is_exact_and_keeps_line_feeds() {
+        assert_eq!(
+            paste_text_buffer_args("s", "b1", &name("lb-1-x")),
+            ["-L", "s", "paste-buffer", "-p", "-r", "-d", "-b", "b1", "-t", "=lb-1-x:"]
+        );
+    }
+
+    #[test]
+    fn a_missing_tmux_sends_nothing_for_a_text_paste() {
+        let got = paste_text("/nonexistent/tmux", "s", &name("n"), "a\nb");
+        assert_eq!(got, Err(PasteError::NothingSent(AppError::Runtime)));
+    }
+
+    #[test]
+    fn a_text_paste_refuses_a_control_character_before_tmux_runs() {
+        for bad in ["a\u{1b}b", "x\u{1b}[201~y", "a\rb", "a\u{0}b", "  "] {
+            let got = paste_text("/nonexistent/tmux", "s", &name("n"), bad);
+            assert!(matches!(got, Err(PasteError::NothingSent(AppError::InvalidInput(_)))), "{bad:?}");
+        }
+    }
+
+    /// Runs the flow with the given steps failing. Returns the result and the steps called.
+    fn flow(text: &str, failing: &[Step]) -> (Result<(), PasteError>, Vec<Step>) {
+        let calls = std::cell::RefCell::new(Vec::new());
+        let got = paste_flow(text, &|step| {
+            calls.borrow_mut().push(step);
+            !failing.contains(&step)
+        });
+        (got, calls.into_inner())
+    }
+
+    #[test]
+    fn a_failed_load_sends_nothing_and_never_pastes() {
+        let (got, calls) = flow("a", &[Step::Load]);
+        assert_eq!(got, Err(PasteError::NothingSent(AppError::Runtime)));
+        assert_eq!(calls, [Step::Load, Step::Delete]);
+    }
+
+    #[test]
+    fn a_failed_or_timed_out_paste_may_have_sent_and_deletes_the_buffer() {
+        let (got, calls) = flow("a", &[Step::Paste]);
+        assert_eq!(got, Err(PasteError::MaybeSent));
+        assert_eq!(calls, [Step::Load, Step::Paste, Step::Delete]);
+    }
+
+    #[test]
+    fn a_failed_enter_may_have_sent() {
+        let (got, calls) = flow("a", &[Step::Enter]);
+        assert_eq!(got, Err(PasteError::MaybeSent));
+        assert_eq!(calls, [Step::Load, Step::Paste, Step::Enter]);
+    }
+
+    #[test]
+    fn a_good_flow_runs_load_paste_enter() {
+        let (got, calls) = flow("a", &[]);
+        assert_eq!(got, Ok(()));
+        assert_eq!(calls, [Step::Load, Step::Paste, Step::Enter]);
+    }
+
+    #[test]
+    fn a_refused_text_sends_nothing_and_runs_no_step() {
+        let (got, calls) = flow("  ", &[]);
+        assert!(matches!(got, Err(PasteError::NothingSent(AppError::InvalidInput(_)))));
+        assert!(calls.is_empty());
     }
 
     #[test]

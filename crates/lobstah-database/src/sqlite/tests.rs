@@ -483,7 +483,7 @@ fn migration_eight_adds_the_reply_table_to_a_version_seven_database() {
     drop(conn);
     let store = SqliteStore::open(&dir.db()).unwrap();
     assert_eq!(store.schema_version().unwrap(), MIGRATIONS.len());
-    assert_eq!(MIGRATIONS.len(), 12);
+    assert_eq!(MIGRATIONS.len(), 13);
     store.insert(&task(1, "a")).unwrap();
     store.add_reply(&tid(1), "x", "t", 10).unwrap();
     assert_eq!(store.replies(&tid(1)).unwrap(), ["x"]);
@@ -497,7 +497,7 @@ fn migration_nine_adds_the_first_prompt_and_the_reply_delete_keeps_the_task() {
     conn.execute_batch(&format!("{old}\nPRAGMA application_id = {APPLICATION_ID}; PRAGMA user_version = 8;")).unwrap();
     drop(conn);
     let store = SqliteStore::open(&dir.db()).unwrap();
-    assert_eq!(store.schema_version().unwrap(), 12);
+    assert_eq!(store.schema_version().unwrap(), 13);
     store.insert(&task(1, "a")).unwrap();
     assert_eq!(store.first_prompt(&tid(1)).unwrap(), "");
     store.set_first_prompt(&tid(1), "first").unwrap();

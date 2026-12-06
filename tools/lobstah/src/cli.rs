@@ -409,7 +409,8 @@ fn print_tasks(out: &mut impl Write, tasks: &Value, as_json: bool) -> Result<(),
     } else {
         for task in items {
             let field = |k: &str| task[k].as_str().unwrap_or("").to_owned();
-            output::line(out, &format!("{}  {}  {}", field("short_id"), field("lifecycle"), field("title")))?;
+            let queued = task["pending_inputs"].as_u64().map_or(String::new(), |n| format!("  [{n} queued]"));
+            output::line(out, &format!("{}  {}  {}{queued}", field("short_id"), field("lifecycle"), field("title")))?;
         }
     }
     Ok(())

@@ -334,6 +334,7 @@ impl TaskStore for SqliteStore {
 
 mod adopt;
 mod import;
+mod inputs;
 mod migrations;
 mod owner;
 mod reminders;
@@ -350,6 +351,8 @@ pub use search_db::SearchDb;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_inputs;
 #[cfg(test)]
 mod tests_reminders;
 #[cfg(test)]

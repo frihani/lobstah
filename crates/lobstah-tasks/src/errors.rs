@@ -44,3 +44,24 @@ impl fmt::Display for AppError {
 }
 
 impl std::error::Error for AppError {}
+
+/// Why a text paste failed. It tells apart a failure before any text can reach the pane from one after.
+/// It holds no text.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PasteError {
+    /// The text was refused or the load step failed. Nothing reached the pane.
+    NothingSent(AppError),
+    /// The paste or Enter step failed or timed out. The text may have reached the pane.
+    MaybeSent,
+}
+
+impl fmt::Display for PasteError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NothingSent(why) => why.fmt(f),
+            Self::MaybeSent => f.write_str("the text may have reached the terminal session"),
+        }
+    }
+}
+
+impl std::error::Error for PasteError {}

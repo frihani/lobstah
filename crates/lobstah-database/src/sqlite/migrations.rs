@@ -77,4 +77,25 @@ pub(super) const MIGRATIONS: &[&str] = &[
     ) STRICT;
     CREATE INDEX reminders_task ON reminders (task_id);
     CREATE INDEX reminders_due ON reminders (due_at);",
+    // The input queue and the injection markers (SPEC 22, 23, 39). A deleted task takes both along.
+    // The marker holds the normalized text, not a hash: the workspace has no SHA-256 crate.
+    "CREATE TABLE queued_inputs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+        text TEXT NOT NULL CHECK (text <> '' AND length(CAST(text AS BLOB)) <= 65536),
+        source TEXT NOT NULL CHECK (source IN ('desktop', 'telegram', 'reminder', 'recovery')),
+        state TEXT NOT NULL DEFAULT 'QUEUED' CHECK (state IN ('QUEUED', 'DELIVERED')),
+        created_at TEXT NOT NULL,
+        delivered_at TEXT NOT NULL DEFAULT '',
+        CHECK ((state = 'DELIVERED') = (delivered_at <> ''))
+    ) STRICT;
+    CREATE INDEX queued_inputs_task ON queued_inputs (task_id, state, id);
+    CREATE TABLE injection_markers (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+        prompt_text TEXT NOT NULL CHECK (prompt_text <> ''),
+        source TEXT NOT NULL CHECK (source IN ('desktop', 'telegram', 'reminder', 'recovery')),
+        created_at TEXT NOT NULL
+    ) STRICT;
+    CREATE INDEX injection_markers_task ON injection_markers (task_id, id);",
 ];

@@ -1,6 +1,6 @@
 //! Task records, input and result types, and the port traits that adapters implement.
 
-use crate::errors::AppError;
+use crate::errors::{AppError, PasteError};
 use crate::turns::TurnRow;
 use lobstah_core::ids::{ClaudeSessionId, RuntimeId, SessionName, ShortId, TaskId};
 use lobstah_core::state::{Recovery, Runtime, Turn};
@@ -92,7 +92,7 @@ pub struct LaunchConfig {
 }
 
 /// The port for task storage. Adapters implement it.
-pub trait TaskStore: Send + Sync + crate::reminders::ReminderStore {
+pub trait TaskStore: Send + Sync + crate::reminders::ReminderStore + crate::inputs::InputStore {
     /// Adds a task.
     ///
     /// # Errors
@@ -321,6 +321,15 @@ pub trait Tmux: Send + Sync {
     /// and with [`AppError::Runtime`] when the session cannot be written.
     fn send_line(&self, name: &SessionName, text: &str) -> Result<(), AppError>;
 
+    /// Pastes `text` and Enter into the pane of the session. The text keeps its newlines and Unicode.
+    /// The caller has checked the text with `lobstah_core::input::text_ok`.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`PasteError::NothingSent`] when no text can have reached the pane,
+    /// and with [`PasteError::MaybeSent`] when the paste or Enter step fails or runs past its time limit.
+    fn paste_text(&self, name: &SessionName, text: &str) -> Result<(), PasteError>;
+
     /// Presses one named key in the pane of the session with exactly this name. No user text reaches tmux.
     ///
     /// # Errors
@@ -388,13 +397,4 @@ impl std::fmt::Debug for HookEvent {
             .field("reply_bytes", &size(&self.reply))
             .finish()
     }
-}
-
-/// What `delete_task` did.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Deleted {
-    /// Nothing was removed. The caller must confirm.
-    Preview(TaskRecord),
-    /// The task and its session are gone.
-    Removed(TaskRecord),
 }
