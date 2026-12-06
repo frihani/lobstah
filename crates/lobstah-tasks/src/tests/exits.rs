@@ -230,7 +230,8 @@ fn a_stale_working_turn_without_a_runtime_never_needs_force() {
     stale(&mem, 0);
     stale(&mem, 1);
     assert!(app.complete_task("000001", Force::No).unwrap().changed);
-    assert!(matches!(app.delete_task("000004", true, Force::No), Ok(Deleted::Removed(_))));
+    let second = row(&mem, 1).id.as_str().to_owned();
+    assert!(matches!(app.delete_task(&second, true, Force::No), Ok(Deleted::Removed(_))));
     assert_eq!(mem.rows.lock().unwrap().len(), 1);
 }
 

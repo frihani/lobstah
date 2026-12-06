@@ -14,6 +14,7 @@ use lobstah_core::ids::SessionName;
 
 use crate::current::{self, Lifecycle};
 use crate::daemon::{self, DaemonError, Settings};
+use crate::delete_cmd::{self, DeleteArgs};
 use crate::doctor;
 use crate::esc_cmd::{self, EscArgs};
 use crate::importer;
@@ -146,6 +147,8 @@ enum Command {
     Keep(KeepArgs),
     /// Stop the Claude session of a task and keep the task open. `attach` resumes it
     Stop(StopArgs),
+    /// Delete a task for good: its database rows and its session. The folder is kept. Asks first
+    Delete(DeleteArgs),
     /// Interrupt the current turn of a task with Ctrl-C. The session keeps running
     Esc(EscArgs),
     /// Match recorded task state to the live tmux sessions. `--dry-run` only reports
@@ -289,6 +292,9 @@ fn execute(
         Command::Run(args) => run_cmd::run(args, hook_env, stdin, out, &mut std::io::stderr())?,
         Command::Keep(args) => keep_cmd::run(args, hook_env, out)?,
         Command::Stop(args) => stop_cmd::run(args, hook_env, out)?,
+        Command::Delete(args) => {
+            delete_cmd::run(call, stdin, out, args, delete_cmd::terminal(), &crate::timefmt::now_rfc3339())?;
+        }
         Command::Esc(args) => esc_cmd::run(args, hook_env, out)?,
         Command::Sync(args) => sync_cmd::run(args, hook_env, out)?,
         Command::Rename { task, title } => {

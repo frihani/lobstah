@@ -245,7 +245,7 @@ pub trait TaskStore: Send + Sync {
     /// Fails with [`AppError::NotFound`] or [`AppError::Storage`].
     fn first_prompt(&self, id: &TaskId) -> Result<String, AppError>;
 
-    /// Removes the task with exactly this id, with its stored replies.
+    /// Removes the task with exactly this id and every row it owns, in one transaction. Another task is never touched.
     ///
     /// # Errors
     ///

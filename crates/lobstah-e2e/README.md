@@ -236,3 +236,17 @@ The harness allows one more read-only call: `list-sessions -F` with the exact ta
 Tier 1, tier 3 and the DONE task with a live session (rule 11) have no case: the first two are not built, and the daemon kills the session on done. A unit test covers rule 11.
 Every case returns early when `LOBSTAH_ACC_ORIGINAL=1`: the original has other texts and fields.
 Run it with `make acceptance-stage18`.
+
+## Stage 19: delete
+
+`tests/delete.rs` has 19 cases, z01 to z19. They run `lobstah delete` through `Sandbox::cli` and `Sandbox::cli_stdin`, and `task.delete` through `Sandbox::rpc`.
+They cover the first call, no terminal, `--yes`, an idle and a working task, a done, an archived and a folderless task, a task that needs recovery, and adopted Go tasks.
+They also cover an unknown selector, `--yes` with no task, another task left alone, the daemon log, a second delete, an ambiguous selector, later commands and `--json`.
+Cases z01, z02, z04, z10, z11 and z16 compare the task rows, the sessions and the whole tasks root before and after.
+Cases z05 and z06 compare the whole root. Cases z03 and z09 compare the one deleted folder. Case z12 compares the other task's folder.
+Cases z07, z08 and z14 check that the root is empty. Cases z13, z15, z17 and z18 check that it is not empty.
+The folder is never removed in this slice.
+A case reads the sandbox database with the `sqlite3` tool in read-only mode (`.dump`) and checks that no row names the task.
+`run` is not run after a delete: the harness never runs it. RPC calls stand for the commands that name a missing task.
+Every case returns early when `LOBSTAH_ACC_ORIGINAL=1`: the original also deletes the folder and words its report in other ways. Case z09 also needs `LOBSTAH_ACC_GO_BIN`.
+Run it with `make acceptance-stage19`.

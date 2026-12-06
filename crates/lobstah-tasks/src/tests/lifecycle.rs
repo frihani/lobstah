@@ -79,6 +79,11 @@ fn lifecycle_actions_use_the_selector_errors() {
     assert_eq!(tmux.calls.lock().unwrap().len(), before);
 }
 
+fn full(mem: &Mem, short: &str) -> String {
+    let rows = mem.rows.lock().unwrap();
+    rows.iter().map(|t| t.id.as_str()).find(|id| id.starts_with(short)).unwrap_or_default().to_owned()
+}
+
 #[test]
 fn an_unconfirmed_delete_is_a_preview_and_touches_nothing() {
     let (mem, tmux) = (Mem::default(), FakeTmux::default());
@@ -94,17 +99,31 @@ fn an_unconfirmed_delete_is_a_preview_and_touches_nothing() {
 fn a_confirmed_delete_kills_the_exact_session_and_removes_only_that_task() {
     let (mem, tmux) = (Mem::default(), FakeTmux::default());
     let app = two(&mem, &tmux);
-    assert!(matches!(app.delete_task("000004", true, Force::No), Ok(Deleted::Removed(_))));
+    assert!(matches!(app.delete_task(&full(&mem, "000004"), true, Force::No), Ok(Deleted::Removed(_))));
     assert_eq!(*tmux.killed.lock().unwrap(), ["lb-000004-b"]);
     let left: Vec<String> = mem.rows.lock().unwrap().iter().map(|t| t.slug.clone()).collect();
     assert_eq!(left, ["a"]);
 }
 
 #[test]
+fn a_confirmed_delete_with_a_short_selector_is_refused_with_no_tmux_call_and_no_write() {
+    let (mem, tmux) = (Mem::default(), FakeTmux::default());
+    let app = two(&mem, &tmux);
+    tmux.calls.lock().unwrap().clear();
+    let id = mem.rows.lock().unwrap()[0].id.as_str().to_owned();
+    for selector in [&id[..4], "a"] {
+        assert!(matches!(app.delete_task(selector, true, Force::No), Err(AppError::InvalidInput(_))), "{selector}");
+    }
+    assert_eq!(mem.rows.lock().unwrap().len(), 2);
+    assert!(tmux.calls.lock().unwrap().is_empty());
+    assert!(matches!(app.delete_task(&id, true, Force::No), Ok(Deleted::Removed(_))));
+}
+
+#[test]
 fn delete_works_when_the_session_is_already_gone() {
     let (mem, tmux) = (Mem::default(), FakeTmux { kill_fails: true, ..FakeTmux::default() });
     let app = two(&mem, &tmux);
-    assert!(matches!(app.delete_task("000001", true, Force::No), Ok(Deleted::Removed(_))));
+    assert!(matches!(app.delete_task(&full(&mem, "000001"), true, Force::No), Ok(Deleted::Removed(_))));
     assert_eq!(mem.rows.lock().unwrap().len(), 1);
 }
 
@@ -114,7 +133,7 @@ fn delete_keeps_the_task_when_a_live_session_cannot_be_killed() {
     two(&mem, &FakeTmux::default());
     let tmux = FakeTmux { kill_fails: true, existing: vec!["lb-000001-a".to_owned()], ..FakeTmux::default() };
     let app = make(&mem, &tmux);
-    assert_eq!(app.delete_task("000001", true, Force::No), Err(AppError::Runtime));
+    assert_eq!(app.delete_task(&full(&mem, "000001"), true, Force::No), Err(AppError::Runtime));
     assert_eq!(mem.rows.lock().unwrap().len(), 2);
 }
 
@@ -172,9 +191,9 @@ fn a_confirmed_delete_of_a_working_task_needs_force_and_a_preview_does_not() {
     let app = two(&mem, &tmux);
     set_turn(&mem, 0, Turn::Working);
     assert!(matches!(app.delete_task("000001", false, Force::No), Ok(Deleted::Preview(_))));
-    assert_eq!(app.delete_task("000001", true, Force::No), Err(AppError::Working));
+    assert_eq!(app.delete_task(&full(&mem, "000001"), true, Force::No), Err(AppError::Working));
     assert_eq!((mem.rows.lock().unwrap().len(), tmux.killed.lock().unwrap().len()), (2, 0));
-    assert!(matches!(app.delete_task("000001", true, Force::Yes), Ok(Deleted::Removed(_))));
+    assert!(matches!(app.delete_task(&full(&mem, "000001"), true, Force::Yes), Ok(Deleted::Removed(_))));
     assert_eq!(mem.rows.lock().unwrap().len(), 1);
 }
 
@@ -212,7 +231,7 @@ fn a_stored_name_that_fails_the_name_check_makes_no_tmux_call() {
     assert!(app.complete_task("000001", Force::No).unwrap().changed);
     assert!(app.archive_task("000004", Force::No).unwrap().changed);
     assert_eq!(states(&mem), [Lifecycle::Done, Lifecycle::Archived]);
-    assert!(matches!(app.delete_task("000001", true, Force::No), Err(AppError::InvalidInput(_))));
+    assert!(matches!(app.delete_task(&full(&mem, "000001"), true, Force::No), Err(AppError::InvalidInput(_))));
     assert_eq!(mem.rows.lock().unwrap().len(), 2);
     assert!(tmux.calls.lock().unwrap().is_empty());
 }

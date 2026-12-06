@@ -19,6 +19,23 @@ pub fn now_rfc3339() -> String {
     rfc3339(secs)
 }
 
+/// Seconds since the Unix epoch of a `YYYY-MM-DDTHH:MM:SS` text. Fraction and zone are ignored. `None` for other text.
+pub fn epoch_secs(text: &str) -> Option<i64> {
+    let b = text.as_bytes();
+    let num = |from: usize, to: usize| text.get(from..to)?.parse::<i64>().ok();
+    if b.len() < 19 || b[4] != b'-' || b[7] != b'-' || b[10] != b'T' || b[13] != b':' || b[16] != b':' {
+        return None;
+    }
+    let (y, m, d) = (num(0, 4)?, num(5, 7)?, num(8, 10)?);
+    let (y, era_month) = if m <= 2 { (y - 1, m + 9) } else { (y, m - 3) };
+    let era = y.div_euclid(400);
+    let yoe = y.rem_euclid(400);
+    let doy = (153 * era_month + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + doe - 719_468;
+    Some(days * SECS_PER_DAY + num(11, 13)? * 3600 + num(14, 16)? * 60 + num(17, 19)?)
+}
+
 /// Days since 1970-01-01 to (year, month, day), by Howard Hinnant's civil algorithm.
 fn civil_from_days(days: i64) -> (i64, i64, i64) {
     let z = days + 719_468;
@@ -50,6 +67,16 @@ mod tests {
         for (secs, expected) in cases {
             assert_eq!(rfc3339(secs), expected, "secs {secs}");
         }
+    }
+
+    #[test]
+    fn epoch_secs_reads_what_rfc3339_writes() {
+        for secs in [0, 86_399, 951_782_400, 1_767_225_600, 1_782_000_123] {
+            assert_eq!(epoch_secs(&rfc3339(secs)), Some(secs));
+        }
+        assert_eq!(epoch_secs("2026-01-01T00:00:00.123456+02:00"), epoch_secs("2026-01-01T00:00:00Z"));
+        assert_eq!(epoch_secs("yesterday"), None);
+        assert_eq!(epoch_secs("2026-01-01 00:00:00"), None);
     }
 
     #[test]

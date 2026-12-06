@@ -3,6 +3,7 @@
 pub mod cli;
 pub mod current;
 pub mod daemon;
+pub mod delete_cmd;
 pub mod doctor;
 pub mod doctor_checks;
 pub mod doctor_config;

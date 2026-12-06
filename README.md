@@ -4,7 +4,7 @@ A local task and session manager for Claude Code.
 
 > **Status: early development. Not usable yet.**
 > This repository holds an early slice of a rewrite in Rust. It is not published.
-> The daemon runs and answers `list`, `rename`, `done`, `reopen`, `archive` and `hook`. It can also create and delete tasks over its local socket.
+> The daemon runs and answers `list`, `rename`, `done`, `reopen`, `archive` and `hook`. It can also create and delete tasks over its local socket. `lobstah delete` asks first, removes the rows and the session, and keeps the folder.
 
 ## Planned features
 

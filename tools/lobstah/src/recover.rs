@@ -86,7 +86,7 @@ fn decide(line: Option<&str>) -> Choice {
 }
 
 /// Reads one line, one byte at a time, so a later read sees the rest. `None` at the end of input.
-fn read_line(stdin: &mut impl Read) -> Option<String> {
+pub(crate) fn read_line(stdin: &mut impl Read) -> Option<String> {
     let mut byte = [0u8; 1]; // no-mut: the reader fills the buffer
     let mut line = Vec::new(); // no-mut: the line grows byte by byte
     let mut ended = true; // no-mut: set when a newline stops the read

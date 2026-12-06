@@ -218,12 +218,13 @@ fn delete_previews_until_confirmed() {
     let no = ask(&s, "task.delete", &json!({"selector": "one", "confirm": false})).result.unwrap();
     assert_eq!(no["needs_confirmation"], true);
     assert_eq!(all(), Some(2));
-    let gone = ask(&s, "task.delete", &json!({"selector": "one", "confirm": true})).result.unwrap();
+    let one = task_of(&s, "one")["id"].as_str().unwrap().to_owned();
+    let gone = ask(&s, "task.delete", &json!({"selector": one, "confirm": true})).result.unwrap();
     assert_eq!(gone["title"], "one");
     assert!(gone.get("needs_confirmation").is_none());
     assert_eq!(all(), Some(1));
     assert_eq!(
-        code(&ask(&s, "task.delete", &json!({"selector": "one", "confirm": true}))),
+        code(&ask(&s, "task.delete", &json!({"selector": one, "confirm": true}))),
         Some(ErrorCode::TaskNotFound)
     );
 }
@@ -303,17 +304,35 @@ fn a_working_task_needs_force_to_finish_or_delete() {
         assert_eq!(code(&refused), Some(ErrorCode::ConfirmationRequired), "{method}");
         assert_eq!(task_of(&s, "kilo")["lifecycle"], "OPEN");
     }
-    let refused = ask(&s, "task.delete", &json!({"selector": "kilo", "confirm": true}));
+    let id_of = |name: &str| task_of(&s, name)["id"].as_str().unwrap().to_owned();
+    let short = ask(&s, "task.delete", &json!({"selector": "kilo", "confirm": true}));
+    assert_eq!(code(&short), Some(ErrorCode::InvalidRequest));
+    let refused = ask(&s, "task.delete", &json!({"selector": id_of("kilo"), "confirm": true}));
     assert_eq!(code(&refused), Some(ErrorCode::ConfirmationRequired));
     let preview = ask(&s, "task.delete", &json!({"selector": "kilo"})).result.unwrap();
     assert_eq!((&preview["needs_confirmation"], &preview["working"]), (&json!(true), &json!(true)));
 
     assert!(ask(&s, "task.complete", &json!({"selector": "kilo", "force": true})).error.is_none());
     assert!(ask(&s, "task.archive", &json!({"selector": "mike", "force": true})).error.is_none());
-    assert!(ask(&s, "task.delete", &json!({"selector": "nova", "confirm": true, "force": true})).error.is_none());
+    assert!(
+        ask(&s, "task.delete", &json!({"selector": id_of("nova"), "confirm": true, "force": true})).error.is_none()
+    );
     let after = ask(&s, "task.delete", &json!({"selector": "kilo"})).result.unwrap();
     assert!(after.get("working").is_none(), "{after}");
     let done = task_of(&s, "kilo");
     assert_eq!((done["lifecycle"].as_str(), done["runtime"].as_str()), (Some("DONE"), Some("NONE")));
     assert_eq!(task_of(&s, "mike")["runtime"], "NONE");
+}
+
+#[test]
+fn the_delete_report_has_the_folder_the_session_and_the_turn() {
+    let s = state_with(&["one"]);
+    let before = ask(&s, "task.delete", &json!({"selector": "one"})).result.unwrap();
+    assert_eq!((&before["folder_exists"], &before["task_path"]), (&json!(false), &json!("")));
+    assert_eq!((&before["live"], &before["lifecycle"]), (&json!(false), &json!("OPEN")));
+    assert!(before["created_at"].is_string() && before.get("working").is_none(), "{before}");
+    let id = before["task_id"].as_str().unwrap();
+    let removed = ask(&s, "task.delete", &json!({"selector": id, "confirm": true})).result.unwrap();
+    assert_eq!(removed["task_id"], id);
+    assert_eq!(code(&ask(&s, "task.delete", &json!({"selector": id}))), Some(ErrorCode::TaskNotFound));
 }

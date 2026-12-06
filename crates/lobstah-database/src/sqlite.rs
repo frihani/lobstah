@@ -308,10 +308,7 @@ impl TaskStore for SqliteStore {
     }
 
     fn delete(&self, id: &TaskId) -> Result<(), AppError> {
-        let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
-        let changed =
-            conn.execute("DELETE FROM tasks WHERE id = ?1", params![id.as_str()]).map_err(|_| AppError::Storage)?;
-        if changed == 0 { Err(AppError::NotFound) } else { Ok(()) }
+        remove::delete_task(&*self.conn.lock().map_err(|_| AppError::Storage)?, id.as_str())
     }
 }
 
@@ -319,6 +316,7 @@ mod adopt;
 mod import;
 mod migrations;
 mod owner;
+mod remove;
 mod rows;
 pub use import::{HISTORY_TABLES, HistoryTable, Imported};
 use migrations::MIGRATIONS;

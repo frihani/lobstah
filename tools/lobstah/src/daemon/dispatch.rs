@@ -2,7 +2,9 @@
 
 use super::*;
 
+mod delete;
 mod sync;
+use delete::{DeleteParams, delete_response};
 use sync::sync_response;
 
 /// Maps an app error to a wire code. The one place this mapping lives.
@@ -79,15 +81,6 @@ struct EscParams {
 #[derive(Deserialize)]
 struct ForceParams {
     selector: String,
-    #[serde(default)]
-    force: bool,
-}
-
-#[derive(Deserialize)]
-struct DeleteParams {
-    selector: String,
-    #[serde(default)]
-    confirm: bool,
     #[serde(default)]
     force: bool,
 }
@@ -291,19 +284,7 @@ fn dispatch(state: &State, request: &Request) -> Response {
                 json!({"task_id": task_id.as_str(), "short_id": short_id.as_str(), "title": title, "already_open": !m.changed}),
             )
         }),
-        "task.delete" => with(id, params, |p: DeleteParams| {
-            Ok(match tasks.delete_task(&p.selector, p.confirm, force_of(p.force))? {
-                Deleted::Preview(t) => {
-                    if needs_force(States { runtime: t.runtime, turn: t.turn }) {
-                        let (id, title, at) = (t.id, t.title, t.created_at);
-                        json!({"task_id": id.as_str(), "title": title, "needs_confirmation": true, "created_at": at, "working": true})
-                    } else {
-                        json!({"task_id": t.id.as_str(), "title": t.title, "needs_confirmation": true, "created_at": t.created_at})
-                    }
-                }
-                Deleted::Removed(t) => json!({"task_id": t.id.as_str(), "title": t.title}),
-            })
-        }),
+        "task.delete" => with(id, params, |p: DeleteParams| delete_response(tasks, &p)),
         "task.stop" => with(id, params, |p: GetParams| {
             let (t, was_running) = tasks.stop_report(&p.selector)?;
             let mut out = json!({"task_id": t.id.as_str(), "title": t.title, "lifecycle": t.lifecycle.as_str(), "turn": t.turn.as_str()}); // no-mut: the flag is added below

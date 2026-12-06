@@ -6,6 +6,8 @@ use crate::tasks::Tasks;
 use lobstah_core::state::{Runtime, States, end_turn, needs_force, stop_states};
 use lobstah_core::task::{Action, Lifecycle, transition};
 
+const NEEDS_FULL_ID: AppError = AppError::InvalidInput("a confirmed delete needs the full task id");
+
 impl Tasks {
     /// Marks the task done and stops its session. The runtime becomes `NONE`.
     ///
@@ -73,18 +75,24 @@ impl Tasks {
     }
 
     /// Without `confirm`, returns the task and changes nothing. With it, kills the task's
-    /// session by its exact stored name, then removes the task.
+    /// session by its exact stored name, then removes the task. A confirmed call needs the full task id.
     ///
     /// # Errors
     ///
-    /// Fails with the lookup or store error, with [`AppError::Working`] when the turn is `WORKING`
+    /// Fails with the lookup or store error, with [`AppError::InvalidInput`] when a confirmed selector is not the full id, with [`AppError::Working`] when the turn is `WORKING`
     /// and `force` is `No`, and with [`AppError::Runtime`] when the
     /// session cannot be killed and still exists. The task is then kept.
     pub fn delete_task(&self, selector: &str, confirm: bool, force: Force) -> Result<Deleted, AppError> {
         let _changing = self.guard()?;
-        let task = self.get_task(selector)?;
+        let task = match self.get_task(selector) {
+            Err(AppError::Ambiguous) if confirm => return Err(NEEDS_FULL_ID),
+            found => found?,
+        };
         if !confirm {
             return Ok(Deleted::Preview(task));
+        }
+        if task.id.as_str() != selector.trim() {
+            return Err(NEEDS_FULL_ID);
         }
         if force == Force::No && needs_force(States { runtime: task.runtime, turn: task.turn }) {
             return Err(AppError::Working);
