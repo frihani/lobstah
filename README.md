@@ -101,5 +101,6 @@ Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or
 - `lobstah remind <task> [--at <time>] [--every <rule>] [--keep-open] "<prompt>"` records a reminder.
 - `lobstah reminders [--all] [--json]` lists reminders.
 - `lobstah unremind <id>` cancels a pending reminder.
+- `lobstah maintain [--dry-run] [--phase <name>] [--json]` fires due reminders. Only the `reminders` phase is built. No timer runs it.
 
-Times are UTC. Nothing delivers a reminder yet.
+Times are UTC. `lobstah maintain` delivers due reminders when a person runs it. No timer runs it.

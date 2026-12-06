@@ -112,8 +112,7 @@ impl Tasks {
                 self.open_turn_record(task, prompt, &self.clock.now());
             }
             self.promote_from_prompt(task, &all, prompt, &self.clock.now())?;
-            // The source of an injected prompt is read by the idle-stop rule (SPEC 68.9) in a later part.
-            let _source = self.consume_marker(task, prompt);
+            self.clear_idle_flag(task, self.consume_marker(task, prompt).as_deref());
         }
         // The reply is optional: a failed write never stops the turn change below.
         let reply = event.reply.as_deref().filter(|r| matches && event.name == "Stop" && !r.trim().is_empty());
@@ -127,7 +126,11 @@ impl Tasks {
         let kind = HookKind::from_name(&event.name);
         match apply_hook(kind, now_states, matches).map(|next| after_session_start(kind, now_states, next)) {
             Some(next) => {
-                let next = if matches && event.name == "Stop" { self.after_stop(task, next) } else { next };
+                let next = match event.name.as_str() {
+                    "Stop" if matches => self.after_stop(task, next),
+                    "SessionStart" if matches => self.after_start(task, now_states, next),
+                    _ => next,
+                };
                 let now = self.clock.now();
                 self.store.set_states(&task.id, next.runtime, next.turn, &now)?;
                 if !in_flight(next.turn) {

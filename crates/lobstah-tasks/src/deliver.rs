@@ -37,7 +37,7 @@ pub enum Sent {
 }
 
 /// One try to deliver the oldest input.
-enum Delivery {
+pub(crate) enum Delivery {
     /// No input waits, or the claim changed no row.
     Empty,
     /// A store read or the claim write failed. Nothing was pasted.
@@ -67,6 +67,11 @@ impl Tasks {
             return Err(AppError::InvalidInput("the text is empty, too long or has a control character"));
         }
         let _changing = self.guard()?;
+        self.send_locked(selector, text, source)
+    }
+
+    /// The send step. The caller holds the lock and has checked the source and the text.
+    pub(crate) fn send_locked(&self, selector: &str, text: &str, source: &str) -> Result<Sent, AppError> {
         let task = self.get_task(selector)?;
         let route = input::route(task.lifecycle, task.recovery, task.turn, task.runtime);
         if matches!(route, Route::NeedsReopen | Route::NeedsRecovery | Route::ResumeThenInject) {
@@ -103,7 +108,7 @@ impl Tasks {
     }
 
     /// Claims the oldest pending input, then pastes it and records its marker. See the module doc.
-    fn deliver_head(&self, task: &TaskRecord) -> Delivery {
+    pub(crate) fn deliver_head(&self, task: &TaskRecord) -> Delivery {
         let next = match self.store.next_input(&task.id) {
             Ok(Some(next)) => next,
             Ok(None) => return Delivery::Empty,
@@ -188,7 +193,7 @@ impl Tasks {
         self.store.pending_inputs(&task.id)
     }
 
-    fn input_log(&self, task: &TaskRecord, what: &str) {
+    pub(crate) fn input_log(&self, task: &TaskRecord, what: &str) {
         if let Some(log) = self.folders.as_ref().and_then(|p| p.log.as_ref()) {
             log(&format!("lobstah: input: {what} for task {}", task.short_id));
         }

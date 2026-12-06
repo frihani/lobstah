@@ -18,6 +18,7 @@ pub mod ids;
 pub mod importer;
 pub mod installed;
 pub mod keep_cmd;
+pub mod maintain_cmd;
 pub mod new_task;
 pub mod output;
 pub mod paths;

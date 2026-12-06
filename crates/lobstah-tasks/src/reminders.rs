@@ -105,11 +105,39 @@ pub trait ReminderStore: Send + Sync {
     ///
     /// Fails with [`AppError::Storage`].
     fn cancel_reminder(&self, id: &str, now: &str) -> Result<bool, AppError>;
+
+    /// Pending reminders with `due_at` at or before `now`, oldest first, at most `limit`.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`AppError::Storage`].
+    fn due_reminders(&self, now: &str, limit: usize) -> Result<Vec<ReminderRow>, AppError>;
+
+    /// Sets `fired_at` and `fired_via` only if the reminder is still pending. Returns whether this call changed the row.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`AppError::Storage`].
+    fn mark_fired(&self, id: &str, via: &str, now: &str) -> Result<bool, AppError>;
+
+    /// Writes the `stop_when_idle` flag of the task (SPEC 68.9).
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`AppError::Storage`].
+    fn set_stop_when_idle(&self, task: &TaskId, on: bool) -> Result<(), AppError>;
+
+    /// Reads the `stop_when_idle` flag of the task. A task with no flag reads false.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`AppError::Storage`].
+    fn stop_when_idle(&self, task: &TaskId) -> Result<bool, AppError>;
 }
 
 /// Reminder rows in memory, for the stores used in tests. It follows the SQL rules of the real store.
 #[derive(Default)]
-pub struct MemoryReminders(Mutex<Vec<ReminderRow>>);
+pub struct MemoryReminders(Mutex<Vec<ReminderRow>>, Mutex<Vec<TaskId>>);
 
 impl MemoryReminders {
     /// Drops every reminder of the task, as the foreign key does in SQL.
@@ -147,6 +175,37 @@ impl ReminderStore for MemoryReminders {
         let mut all = self.0.lock().map_err(|_| AppError::Storage)?; // no-mut: edited in place
         let pending = all.iter_mut().find(|r| r.id == id && r.fired_at.is_empty() && r.cancelled_at.is_empty());
         Ok(pending.map(|r| now.clone_into(&mut r.cancelled_at)).is_some())
+    }
+
+    fn due_reminders(&self, now: &str, limit: usize) -> Result<Vec<ReminderRow>, AppError> {
+        let mut rows = self.list_reminders(false)?; // no-mut: cut below
+        rows.retain(|r| r.due_at.as_str() <= now);
+        rows.truncate(limit);
+        Ok(rows)
+    }
+
+    fn mark_fired(&self, id: &str, via: &str, now: &str) -> Result<bool, AppError> {
+        let mut all = self.0.lock().map_err(|_| AppError::Storage)?; // no-mut: edited in place
+        let pending = all.iter_mut().find(|r| r.id == id && r.fired_at.is_empty() && r.cancelled_at.is_empty());
+        Ok(pending
+            .map(|r| {
+                now.clone_into(&mut r.fired_at);
+                via.clone_into(&mut r.fired_via);
+            })
+            .is_some())
+    }
+
+    fn set_stop_when_idle(&self, task: &TaskId, on: bool) -> Result<(), AppError> {
+        let mut flags = self.1.lock().map_err(|_| AppError::Storage)?; // no-mut: edited in place
+        flags.retain(|t| t != task);
+        if on {
+            flags.push(task.clone());
+        }
+        Ok(())
+    }
+
+    fn stop_when_idle(&self, task: &TaskId) -> Result<bool, AppError> {
+        Ok(self.1.lock().map_err(|_| AppError::Storage)?.contains(task))
     }
 }
 

@@ -314,6 +314,23 @@ An ambiguous short id has no e2e case: two ids rarely share 6 digits. A unit tes
 Every case returns early when `LOBSTAH_ACC_ORIGINAL=1`. The Rust build differs from the Go original by design in this stage. All times are UTC. A missing reminder returns `TASK_NOT_FOUND`. The cases assert the Rust texts.
 Run it with `make acceptance-stage23`.
 
+## Stage 25: reminder firing and `lobstah maintain`
+
+`tests/firing.rs` has f01 to f10. The fake claude records its pane. Hooks are sent by the test.
+
+1. f01: a due reminder for an idle live task reaches the pane with the wrapper, byte for byte, and is listed as fired.
+2. f02: a reminder for a working task queues. The `Stop` hook pastes it.
+3. f03: a reminder for a stopped task resumes it. `--dry-run` starts nothing. The prompt arrives once.
+4. f04: a reminder for a done task reopens it and resumes it.
+5. f05: a reminder that is not due stays pending.
+6. f06: `maintain --dry-run` changes nothing and prints `skipped`.
+7. f07: a repeating reminder leaves one pending successor, due after its own due time.
+8. f08: two runs in a row deliver once.
+9. f09: `--phase` and `--json`, and the `not built` line.
+10. f10: the daemon log files hold no reminder text.
+
+Every case returns early when `LOBSTAH_ACC_ORIGINAL=1`. The Go original has reminders, but the Rust texts and UTC times differ by design. The first prompt of a task is not checked in a case. Run it with `make acceptance-stage25`.
+
 ## Stage 24: input queue and `task.send`
 
 `tests/input.rs` has s01 to s10. No CLI command sends text in this build, so the cases call the RPC `task.send`. The fake claude turns bracketed paste on and records what its pane receives. Hooks are sent by the test.

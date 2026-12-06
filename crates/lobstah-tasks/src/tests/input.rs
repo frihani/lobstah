@@ -3,7 +3,7 @@ use lobstah_core::input::{QUEUE_MAX, Route};
 use lobstah_core::state::{Recovery, Runtime};
 use lobstah_core::task::Lifecycle;
 
-fn event(name: &str, mem: &Mem, prompt: Option<&str>, reply: Option<&str>) -> HookEvent {
+pub(super) fn event(name: &str, mem: &Mem, prompt: Option<&str>, reply: Option<&str>) -> HookEvent {
     HookEvent {
         name: name.to_owned(),
         session_id: Some(row(mem, 0).claude_session_id),
@@ -12,12 +12,12 @@ fn event(name: &str, mem: &Mem, prompt: Option<&str>, reply: Option<&str>) -> Ho
     }
 }
 
-fn hook(app: &Tasks, mem: &Mem, name: &str, prompt: Option<&str>) {
+pub(super) fn hook(app: &Tasks, mem: &Mem, name: &str, prompt: Option<&str>) {
     app.hook_event(Some(&row(mem, 0).id), None, &event(name, mem, prompt, Some("r"))).unwrap();
 }
 
 /// A live task. Its turn is waiting.
-fn ready() -> (Mem, FakeTmux, Tasks) {
+pub(super) fn ready() -> (Mem, FakeTmux, Tasks) {
     let (mem, tmux) = (Mem::default(), FakeTmux::default());
     let app = two(&mem, &tmux);
     hook(&app, &mem, "SessionStart", None);
@@ -25,16 +25,16 @@ fn ready() -> (Mem, FakeTmux, Tasks) {
     (mem, tmux, app)
 }
 
-fn id(mem: &Mem) -> String {
+pub(super) fn id(mem: &Mem) -> String {
     row(mem, 0).id.as_str().to_owned()
 }
 
-fn pasted(tmux: &FakeTmux, mem: &Mem) -> Vec<String> {
+pub(super) fn pasted(tmux: &FakeTmux, mem: &Mem) -> Vec<String> {
     let prefix = format!("paste:{}:", row(mem, 0).tmux_session);
     tmux.calls.lock().unwrap().iter().filter_map(|c| c.strip_prefix(&prefix).map(str::to_owned)).collect()
 }
 
-fn working(app: &Tasks, mem: &Mem) {
+pub(super) fn working(app: &Tasks, mem: &Mem) {
     hook(app, mem, "UserPromptSubmit", Some("go"));
     assert_eq!(row(mem, 0).turn, Turn::Working);
 }

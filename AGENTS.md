@@ -160,4 +160,4 @@ The daemon serves `search.reindex`, `search.query` and `search.tasks` (SPEC 72.7
 
 ## Reminders
 
-Part 1 only stores, lists and cancels reminders. Rules live in `lobstah-core` `recur` and `reminder`. Times are UTC. See DESIGN.md "Reminders".
+Reminders are stored, listed, cancelled and fired by `lobstah maintain` (`firing.rs`; no timer, no idle stop, no Telegram nudge). Rules live in `lobstah-core` `recur` and `reminder`. Times are UTC. See DESIGN.md "Reminders" and "Reminder firing and maintain".

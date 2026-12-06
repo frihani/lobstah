@@ -64,7 +64,7 @@ fn the_turn_migration_adds_one_table_and_leaves_every_existing_row_unchanged() {
     let dir = scratch("migrate");
     let path = dir.0.join("state.db");
     let conn = Connection::open(&path).unwrap();
-    let last = MIGRATIONS.len() - 1;
+    let last = 10;
     let old = MIGRATIONS[..last].join("\n");
     conn.execute_batch(&format!("{old}\nPRAGMA application_id = {APPLICATION_ID}; PRAGMA user_version = {last};"))
         .unwrap();
@@ -79,7 +79,9 @@ fn the_turn_migration_adds_one_table_and_leaves_every_existing_row_unchanged() {
     let store = SqliteStore::open(&path).unwrap();
     assert_eq!(store.schema_version().unwrap(), MIGRATIONS.len());
     let conn = store.conn.lock().unwrap();
-    assert_eq!((dump(&conn, "tasks"), dump(&conn, "task_replies")), before);
+    // Entry 14 adds `stop_when_idle` (0) at the end of each task row.
+    let grown: Vec<String> = before.0.iter().map(|r| format!("{r}|Integer(0)")).collect();
+    assert_eq!((dump(&conn, "tasks"), dump(&conn, "task_replies")), (grown, before.1));
     assert!(dump(&conn, "turns").is_empty());
 }
 

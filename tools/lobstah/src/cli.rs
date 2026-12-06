@@ -20,6 +20,7 @@ use crate::esc_cmd::{self, EscArgs};
 use crate::find_cmd::{self, FindArgs};
 use crate::importer;
 use crate::keep_cmd::{self, KeepArgs};
+use crate::maintain_cmd::{self, MaintainArgs};
 use crate::new_task::{self, Attach, Request, Terminal};
 use crate::output;
 use crate::paths::Dirs;
@@ -166,6 +167,8 @@ enum Command {
     Reminders(RemindersArgs),
     /// Cancel a pending reminder by its short id or full id
     Unremind(UnremindArgs),
+    /// Run the maintenance phases. Only `reminders` is built. `--dry-run`, `--phase <name>`, `--json`
+    Maintain(MaintainArgs),
     /// Rename a task
     Rename {
         /// Task id, short id, slug or part of the title
@@ -314,6 +317,7 @@ fn execute(
         Command::Esc(args) => esc_cmd::run(args, hook_env, out)?,
         Command::Sync(args) => sync_cmd::run(args, hook_env, out)?,
         Command::Find(args) => find_cmd::run(args, hook_env, out, &mut std::io::stderr())?,
+        Command::Maintain(args) => maintain_cmd::run(args, hook_env, out)?,
         Command::Remind(args) => remind_cmd::run_remind(args, hook_env, out)?,
         Command::Reminders(args) => remind_cmd::run_list(args, hook_env, out)?,
         Command::Unremind(args) => remind_cmd::run_unremind(args, hook_env, out)?,

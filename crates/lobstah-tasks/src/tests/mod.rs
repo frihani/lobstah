@@ -2,6 +2,7 @@ mod attach;
 mod create;
 mod esc;
 mod exits;
+mod firing;
 mod folders;
 mod input;
 mod lifecycle;
@@ -24,6 +25,9 @@ use lobstah_core::task::*;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
+/// A change to the reminders, run once between the due list read and the fire.
+type DueHook = fn(&MemoryReminders);
+
 /// Reads left before the change, and the change.
 type Change = (usize, fn(&mut TaskRecord));
 
@@ -41,6 +45,8 @@ struct Mem {
     turns: Arc<MemoryTurns>,
     reminders: Arc<MemoryReminders>,
     inputs: Arc<MemoryInputs>,
+    /// Runs once right after the due list is read, as another actor would between the list and the fire.
+    after_due: Arc<Mutex<Option<DueHook>>>,
     fail_claim: Arc<std::sync::atomic::AtomicBool>,
     fail_requeue: Arc<std::sync::atomic::AtomicBool>,
     fail_next: Arc<std::sync::atomic::AtomicBool>,
@@ -116,6 +122,27 @@ impl InputStore for Mem {
 }
 
 impl ReminderStore for Mem {
+    fn due_reminders(&self, now: &str, limit: usize) -> Result<Vec<ReminderRow>, AppError> {
+        let due = self.reminders.due_reminders(now, limit)?;
+        let hook = self.after_due.lock().map_err(|_| AppError::Storage)?.take(); // no-mut: taken once
+        if let Some(hook) = hook {
+            hook(&self.reminders);
+        }
+        Ok(due)
+    }
+
+    fn mark_fired(&self, id: &str, via: &str, now: &str) -> Result<bool, AppError> {
+        self.reminders.mark_fired(id, via, now)
+    }
+
+    fn set_stop_when_idle(&self, task: &TaskId, on: bool) -> Result<(), AppError> {
+        self.reminders.set_stop_when_idle(task, on)
+    }
+
+    fn stop_when_idle(&self, task: &TaskId) -> Result<bool, AppError> {
+        self.reminders.stop_when_idle(task)
+    }
+
     fn insert_reminder(&self, row: &ReminderRow) -> Result<(), AppError> {
         self.reminders.insert_reminder(row)
     }

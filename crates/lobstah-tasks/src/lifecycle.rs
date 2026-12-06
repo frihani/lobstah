@@ -48,6 +48,11 @@ impl Tasks {
 
     pub(crate) fn apply(&self, selector: &str, action: Action, force: Force) -> Result<Moved, AppError> {
         let _changing = self.guard()?;
+        self.apply_locked(selector, action, force)
+    }
+
+    /// The transition step. The caller holds the lock.
+    pub(crate) fn apply_locked(&self, selector: &str, action: Action, force: Force) -> Result<Moved, AppError> {
         let task = self.get_task(selector)?;
         let outcome = transition(task.lifecycle, action).map_err(|_| AppError::InvalidTransition)?;
         let to = outcome.state();

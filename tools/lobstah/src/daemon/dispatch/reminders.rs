@@ -1,4 +1,4 @@
-//! The `reminder.create`, `reminder.list` and `reminder.cancel` methods (SPEC 68.11, 68.12). Nothing fires.
+//! The `reminder.create`, `reminder.list`, `reminder.cancel` and `reminder.fire_due` methods (SPEC 68.11, 68.12).
 //! No prompt text and no id text is logged.
 
 use super::*;
@@ -23,6 +23,12 @@ struct CreateParams {
 struct ListParams {
     #[serde(default)]
     all: bool,
+}
+
+#[derive(Deserialize, Default)]
+struct FireParams {
+    #[serde(default)]
+    dry_run: bool,
 }
 
 #[derive(Deserialize)]
@@ -107,4 +113,19 @@ pub(super) fn list_response(tasks: &Tasks, id: &str, params: &Value) -> Response
 
 pub(super) fn cancel_response(tasks: &Tasks, id: &str, params: &Value) -> Response {
     with_params(id, params, |p: CancelParams| tasks.cancel_reminder(&p.id).map(|()| json!({})))
+}
+
+pub(super) fn fire_due_response(tasks: &Tasks, id: &str, params: &Value) -> Response {
+    with_params(id, params, |p: FireParams| {
+        let report = tasks.fire_due(&crate::timefmt::now_rfc3339(), p.dry_run)?;
+        let mut out = json!({}); // no-mut: the lists that are not empty are added
+        for (key, list) in
+            [("fired", &report.fired), ("needs_recover", &report.needs_recover), ("turn_failed", &report.turn_failed)]
+        {
+            if !list.is_empty() {
+                out[key] = json!(list.iter().map(view_json).collect::<Vec<_>>());
+            }
+        }
+        Ok(out)
+    })
 }

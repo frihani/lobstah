@@ -6,9 +6,11 @@ use lobstah_core::ids::TaskId;
 use lobstah_core::state::{Runtime, Turn};
 use lobstah_core::task::Lifecycle;
 use lobstah_tasks::{
-    AppError, InputStore, MarkerRow, MemoryInputs, MemoryReminders, MemoryTurns, QueuedInput, ReminderRow,
-    ReminderStore, RuntimeInfo, TaskRecord, TaskStore, TurnRow,
+    AppError, InputStore, MarkerRow, MemoryInputs, MemoryReminders, MemoryTurns, QueuedInput, RuntimeInfo, TaskRecord,
+    TaskStore, TurnRow,
 };
+
+mod reminders;
 
 /// Keeps tasks in memory. State is lost when the process ends.
 #[derive(Default)]
@@ -77,27 +79,6 @@ impl InputStore for MemoryStore {
 
     fn remove_marker(&self, id: i64) -> Result<(), AppError> {
         self.inputs.remove_marker(id)
-    }
-}
-
-impl ReminderStore for MemoryStore {
-    fn insert_reminder(&self, row: &ReminderRow) -> Result<(), AppError> {
-        if !self.tasks.lock().map_err(|_| AppError::Storage)?.iter().any(|t| t.id == row.task_id) {
-            return Err(AppError::Storage);
-        }
-        self.reminders.insert_reminder(row)
-    }
-
-    fn list_reminders(&self, all: bool) -> Result<Vec<ReminderRow>, AppError> {
-        self.reminders.list_reminders(all)
-    }
-
-    fn find_reminders(&self, id: &str) -> Result<Vec<ReminderRow>, AppError> {
-        self.reminders.find_reminders(id)
-    }
-
-    fn cancel_reminder(&self, id: &str, now: &str) -> Result<bool, AppError> {
-        self.reminders.cancel_reminder(id, now)
     }
 }
 

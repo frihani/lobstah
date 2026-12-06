@@ -98,4 +98,6 @@ pub(super) const MIGRATIONS: &[&str] = &[
         created_at TEXT NOT NULL
     ) STRICT;
     CREATE INDEX injection_markers_task ON injection_markers (task_id, id);",
+    // 1 when the session should stop once it is idle after a reminder (SPEC 68.9). Firing sets it. A typed prompt clears it.
+    "ALTER TABLE tasks ADD COLUMN stop_when_idle INTEGER NOT NULL DEFAULT 0 CHECK (stop_when_idle IN (0, 1));",
 ];

@@ -82,4 +82,42 @@ impl ReminderStore for SqliteStore {
             .map_err(|_| AppError::Storage)?;
         Ok(changed > 0)
     }
+
+    fn due_reminders(&self, now: &str, limit: usize) -> Result<Vec<ReminderRow>, AppError> {
+        let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
+        let sql = format!(
+            "SELECT {COLUMNS} FROM reminders WHERE fired_at = '' AND cancelled_at = '' AND due_at <= ?1 \
+             ORDER BY due_at, created_at, id LIMIT {limit}"
+        );
+        query(&conn, &sql, &[now])
+    }
+
+    fn mark_fired(&self, id: &str, via: &str, now: &str) -> Result<bool, AppError> {
+        let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
+        let changed = conn
+            .execute(
+                "UPDATE reminders SET fired_at = ?2, fired_via = ?3 WHERE id = ?1 AND fired_at = '' AND cancelled_at = ''",
+                params![id, now, via],
+            )
+            .map_err(|_| AppError::Storage)?;
+        Ok(changed > 0)
+    }
+
+    fn set_stop_when_idle(&self, task: &TaskId, on: bool) -> Result<(), AppError> {
+        let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
+        conn.execute("UPDATE tasks SET stop_when_idle = ?2 WHERE id = ?1", params![task.as_str(), i64::from(on)])
+            .map(|_| ())
+            .map_err(|_| AppError::Storage)
+    }
+
+    fn stop_when_idle(&self, task: &TaskId) -> Result<bool, AppError> {
+        let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
+        match conn
+            .query_row("SELECT stop_when_idle FROM tasks WHERE id = ?1", params![task.as_str()], |r| r.get::<_, i64>(0))
+        {
+            Ok(v) => Ok(v != 0),
+            Err(rusqlite::Error::QueryReturnedNoRows) => Ok(false),
+            Err(_) => Err(AppError::Storage),
+        }
+    }
 }
