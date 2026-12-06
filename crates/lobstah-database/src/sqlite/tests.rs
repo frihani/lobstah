@@ -511,12 +511,42 @@ fn migration_nine_adds_the_first_prompt_and_the_reply_delete_keeps_the_task() {
 }
 
 #[test]
+fn is_imported_ignores_letter_case_of_the_history_id() {
+    let dir = scratch();
+    let store = SqliteStore::open(&dir.db()).unwrap();
+    store.insert(&task(0xab, "a")).unwrap();
+    store.insert(&task(0xcd, "b")).unwrap();
+    store.insert(&task(0xef, "c")).unwrap();
+    let upper = tid(0xab).to_string().to_ascii_uppercase();
+    let mixed: String = tid(0xcd)
+        .to_string()
+        .chars()
+        .enumerate()
+        .map(|(i, c)| if i % 2 == 0 { c.to_ascii_uppercase() } else { c })
+        .collect();
+    store
+        .conn
+        .lock()
+        .unwrap()
+        .execute_batch(&format!(
+            "CREATE TABLE import_go_tasks (id TEXT, task_path TEXT);
+             INSERT INTO import_go_tasks VALUES ('{upper}', NULL);
+             INSERT INTO import_go_tasks VALUES ('{mixed}', NULL);"
+        ))
+        .unwrap();
+    assert!(store.is_imported(&tid(0xab)).unwrap(), "upper-case history id");
+    assert!(store.is_imported(&tid(0xcd)).unwrap(), "mixed-case history id");
+    assert!(!store.is_imported(&tid(0xef)).unwrap(), "no history row");
+}
+
+#[test]
 fn migration_ten_and_adoption_use_the_import_table_and_the_empty_path() {
     let dir = scratch();
     let store = SqliteStore::open(&dir.db()).unwrap();
     store.insert(&task(1, "a")).unwrap();
     store.insert(&task(2, "b")).unwrap();
     assert!(store.adopt_candidates().unwrap().is_empty(), "no import table");
+    assert!(!store.is_imported(&tid(1)).unwrap(), "no import table");
     store
         .conn
         .lock()
@@ -530,6 +560,8 @@ fn migration_ten_and_adoption_use_the_import_table_and_the_empty_path() {
         ))
         .unwrap();
     assert_eq!(store.adopt_candidates().unwrap(), [(tid(1), "/r/a".to_owned())]);
+    assert!(store.is_imported(&tid(1)).unwrap() && store.is_imported(&tid(2)).unwrap());
+    assert!(!store.is_imported(&tid(3)).unwrap());
     assert!(!store.is_adopted(&tid(1)).unwrap());
     store.adopt_path(&tid(1), "/r/a").unwrap();
     assert!(store.is_adopted(&tid(1)).unwrap() && !store.is_adopted(&tid(2)).unwrap());

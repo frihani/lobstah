@@ -307,6 +307,10 @@ impl TaskStore for SqliteStore {
         adopt::is_adopted(&*self.conn.lock().map_err(|_| AppError::Storage)?, id)
     }
 
+    fn is_imported(&self, id: &TaskId) -> Result<bool, AppError> {
+        adopt::is_imported(&*self.conn.lock().map_err(|_| AppError::Storage)?, id)
+    }
+
     fn delete(&self, id: &TaskId) -> Result<(), AppError> {
         remove::delete_task(&*self.conn.lock().map_err(|_| AppError::Storage)?, id.as_str())
     }

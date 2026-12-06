@@ -97,13 +97,19 @@ impl Tasks {
         if force == Force::No && needs_force(States { runtime: task.runtime, turn: task.turn }) {
             return Err(AppError::Working);
         }
+        self.remove_locked(&task)?;
+        Ok(Deleted::Removed(task))
+    }
+
+    /// The steps of a delete, for a caller that holds the lock: kill the exact session, then remove the rows.
+    /// A failed kill of a session that still exists keeps the rows. The task folder is never touched.
+    pub(crate) fn remove_locked(&self, task: &TaskRecord) -> Result<(), AppError> {
         if let Err(e) = self.tmux.kill_session(&task.tmux_session)
             && self.tmux.has_session(&task.tmux_session)?
         {
             return Err(e);
         }
-        self.store.delete(&task.id)?;
-        Ok(Deleted::Removed(task))
+        self.store.delete(&task.id)
     }
 
     /// Tells whether the task's session exists: an open task with a `Starting` or `Live` runtime and a tmux session.

@@ -128,3 +128,25 @@ fn the_age_has_one_unit() {
     assert_eq!(at("2025-12-31T00:00:00Z"), "3d ago");
     assert_eq!(at("garbage"), "at garbage");
 }
+
+#[test]
+fn the_result_names_the_folder_the_daemon_saw_in_the_three_cases() {
+    let none = json!({"title": "l", "task_path": "", "folder_exists": false});
+    let kept = json!({"title": "l", "task_path": "/r/l", "folder_exists": true});
+    let missing = json!({"title": "l", "task_path": "/r/l", "folder_exists": false});
+    let old = report();
+    assert_eq!(result_text(&old, &none), "Deleted \"l\".\nNo folder was ever created.");
+    assert_eq!(result_text(&old, &kept), "Deleted \"l\".\nThe folder was kept: /r/l");
+    assert_eq!(result_text(&old, &missing), "Deleted \"l\".\nThe folder /r/l does not exist.");
+}
+
+#[test]
+fn the_report_and_the_result_agree_for_a_planned_folder_that_was_never_created() {
+    let planned =
+        json!({"title": "l", "created_at": "2026-01-01T00:00:00Z", "task_path": "/r/l", "folder_exists": false});
+    assert!(report_text(&planned, NOW).contains("folder /r/l does not exist"));
+    assert!(result_text(&planned, &json!({"title": "l"})).contains("The folder /r/l does not exist."));
+    let facts = json!({"title": "l", "task_path": "", "folder_exists": false});
+    assert!(report_text(&report(), NOW).contains("no folder was ever created"));
+    assert!(result_text(&planned, &facts).contains("No folder was ever created."));
+}

@@ -175,6 +175,13 @@ pub trait TaskStore: Send + Sync {
     /// Fails with [`AppError::NotFound`] or [`AppError::Storage`].
     fn is_adopted(&self, id: &TaskId) -> Result<bool, AppError>;
 
+    /// True when the task came from the Go import (it has a row in the import history). Every store must answer.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`AppError::Storage`].
+    fn is_imported(&self, id: &TaskId) -> Result<bool, AppError>;
+
     /// Sets the lifecycle of the task with exactly this id.
     ///
     /// # Errors

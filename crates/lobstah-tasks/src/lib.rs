@@ -14,6 +14,7 @@ mod lifecycle;
 mod moveplan;
 mod moves;
 mod ports;
+mod purge;
 mod recover;
 mod send;
 mod sync;
@@ -33,6 +34,7 @@ pub use ports::{
     Attached, Clock, Created, Deleted, Force, HookEvent, IdSource, Key, LaunchConfig, LiveSession, Moved, NewTask,
     RuntimeInfo, SessionSpec, TaskRecord, TaskStore, Tmux,
 };
+pub use purge::{Prompted, Purged, eligible};
 pub use recover::{RecoverAction, Recovered};
 pub use send::RunSource;
 pub use sync::SyncReport;

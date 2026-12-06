@@ -20,6 +20,7 @@ pub mod keep_cmd;
 pub mod new_task;
 pub mod output;
 pub mod paths;
+pub mod purge_cmd;
 pub mod recover;
 pub mod run_cmd;
 mod run_send;

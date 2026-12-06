@@ -5,6 +5,7 @@ mod exits;
 mod folders;
 mod lifecycle;
 mod moves;
+mod purge;
 mod recover;
 mod replies;
 mod send;
@@ -30,6 +31,8 @@ struct Mem {
     paths: Arc<Mutex<Vec<(TaskId, String)>>>,
     adopted: Arc<Mutex<Vec<TaskId>>>,
     fail_is_adopted: Arc<std::sync::atomic::AtomicBool>,
+    imported: Arc<Mutex<Vec<TaskId>>>,
+    fail_is_imported: Arc<std::sync::atomic::AtomicBool>,
     replies: Arc<Mutex<Vec<(TaskId, String)>>>,
     prompts: Arc<Mutex<Vec<(TaskId, String)>>>,
     fail_add_reply: bool,
@@ -125,6 +128,13 @@ impl TaskStore for Mem {
             return Err(AppError::Storage);
         }
         Ok(self.adopted.lock().map_err(|_| AppError::Storage)?.contains(id))
+    }
+
+    fn is_imported(&self, id: &TaskId) -> Result<bool, AppError> {
+        if self.fail_is_imported.load(Ordering::SeqCst) {
+            return Err(AppError::Storage);
+        }
+        Ok(self.imported.lock().map_err(|_| AppError::Storage)?.contains(id))
     }
 
     fn task_paths(&self) -> Result<Vec<(TaskId, String)>, AppError> {

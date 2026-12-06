@@ -22,6 +22,7 @@ use crate::keep_cmd::{self, KeepArgs};
 use crate::new_task::{self, Attach, Request, Terminal};
 use crate::output;
 use crate::paths::Dirs;
+use crate::purge_cmd::{self, PurgeArgs};
 use crate::recover::{self, Outcome};
 use crate::run_cmd::{self, RunArgs, Usage};
 use crate::setup_run;
@@ -149,6 +150,8 @@ enum Command {
     Stop(StopArgs),
     /// Delete a task for good: its database rows and its session. The folder is kept. Asks first
     Delete(DeleteArgs),
+    /// Delete every empty initiated task: finished, never prompted. The folders are kept. Asks first
+    Purge(PurgeArgs),
     /// Interrupt the current turn of a task with Ctrl-C. The session keeps running
     Esc(EscArgs),
     /// Match recorded task state to the live tmux sessions. `--dry-run` only reports
@@ -294,6 +297,9 @@ fn execute(
         Command::Stop(args) => stop_cmd::run(args, hook_env, out)?,
         Command::Delete(args) => {
             delete_cmd::run(call, stdin, out, args, delete_cmd::terminal(), &crate::timefmt::now_rfc3339())?;
+        }
+        Command::Purge(args) => {
+            purge_cmd::run(call, stdin, out, args, delete_cmd::terminal(), &crate::timefmt::now_rfc3339())?;
         }
         Command::Esc(args) => esc_cmd::run(args, hook_env, out)?,
         Command::Sync(args) => sync_cmd::run(args, hook_env, out)?,

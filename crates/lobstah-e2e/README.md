@@ -250,3 +250,17 @@ A case reads the sandbox database with the `sqlite3` tool in read-only mode (`.d
 `run` is not run after a delete: the harness never runs it. RPC calls stand for the commands that name a missing task.
 Every case returns early when `LOBSTAH_ACC_ORIGINAL=1`: the original also deletes the folder and words its report in other ways. Case z09 also needs `LOBSTAH_ACC_GO_BIN`.
 Run it with `make acceptance-stage19`.
+
+## Stage 20: purge
+
+`tests/purge.rs` has 18 cases, p01 to p18. `tests/purge2.rs` has case p19. They run `lobstah purge` through `Sandbox::cli` and `Sandbox::cli_stdin`, and `task.purge` through `Sandbox::rpc`.
+An eligible task has turn NEW and is DONE or ARCHIVED. The cases make one with no prompt, then run `done` or `archive`. Case p18 uses `new --no-attach`.
+They cover the first call, no terminal, `--yes`, an open NEW task, a done task with a prompt, an archived NEW task and a NEW task that `keep` gave a folder (p07).
+They also cover the whole tasks root, another task's session, a confirmed call with a not eligible id, a short id or a title, a reopen between the two calls, no candidates, an empty list, `--json`, the daemon log and a second purge.
+Cases p01, p02, p04, p07, p10, p11 and p14 compare the task list, the sessions and the whole tasks root before and after. Cases p01, p02 and p10 also compare the database dump.
+Case p08 compares the whole root. Case p07 compares the one folder.
+Case p19 imports two Go tasks, sets turn NEW with `sqlite3`, and checks that purge keeps both, with and without a Go folder. It needs `LOBSTAH_ACC_GO_BIN` and `sqlite3`.
+Purge never removes, moves or writes a folder. Case p18 checks that the root stays empty.
+Every case returns early when `LOBSTAH_ACC_ORIGINAL=1`: the original also handles Telegram topics and removes folders.
+Run it with `make acceptance-stage20`.
+

@@ -82,6 +82,10 @@ impl TaskStore for MemoryStore {
         Ok(())
     }
 
+    fn is_imported(&self, _id: &TaskId) -> Result<bool, AppError> {
+        Ok(false)
+    }
+
     fn is_adopted(&self, id: &TaskId) -> Result<bool, AppError> {
         if !self.tasks.lock().map_err(|_| AppError::Storage)?.iter().any(|t| t.id == *id) {
             return Err(AppError::NotFound);

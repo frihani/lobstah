@@ -42,3 +42,21 @@ pub(super) fn is_adopted(conn: &Connection, id: &TaskId) -> Result<bool, AppErro
         Err(_) => Err(AppError::Storage),
     }
 }
+
+/// True when the import history holds a row for the task. False when the import table or its `id` column is absent.
+pub(super) fn is_imported(conn: &Connection, id: &TaskId) -> Result<bool, AppError> {
+    let has: i64 = storage(conn.query_row(
+        "SELECT count(*) FROM pragma_table_info('import_go_tasks') WHERE name = 'id'",
+        [],
+        |r| r.get(0),
+    ))?;
+    if has == 0 {
+        return Ok(false);
+    }
+    let found: i64 = storage(conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM import_go_tasks WHERE lower(id) = lower(?1))",
+        params![id.as_str()],
+        |r| r.get(0),
+    ))?;
+    Ok(found != 0)
+}

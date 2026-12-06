@@ -3,8 +3,10 @@
 use super::*;
 
 mod delete;
+mod purge;
 mod sync;
 use delete::{DeleteParams, delete_response};
+use purge::{PurgeParams, purge_response};
 use sync::sync_response;
 
 /// Maps an app error to a wire code. The one place this mapping lives.
@@ -285,6 +287,7 @@ fn dispatch(state: &State, request: &Request) -> Response {
             )
         }),
         "task.delete" => with(id, params, |p: DeleteParams| delete_response(tasks, &p)),
+        "task.purge" => with(id, params, |p: PurgeParams| purge_response(tasks, &p)),
         "task.stop" => with(id, params, |p: GetParams| {
             let (t, was_running) = tasks.stop_report(&p.selector)?;
             let mut out = json!({"task_id": t.id.as_str(), "title": t.title, "lifecycle": t.lifecycle.as_str(), "turn": t.turn.as_str()}); // no-mut: the flag is added below

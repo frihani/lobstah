@@ -1,4 +1,4 @@
-.PHONY: acceptance acceptance-stage1 acceptance-stage2 acceptance-stage3 acceptance-stage4 acceptance-stage5 acceptance-stage6 acceptance-stage7 acceptance-stage8 acceptance-stage9 acceptance-stage10 acceptance-stage11 acceptance-stage12 acceptance-stage13 acceptance-stage14 acceptance-stage15 acceptance-stage16 acceptance-stage17 acceptance-stage18 acceptance-stage19 fmt fmt-check lint test layers no-mut check vuln ci build install
+.PHONY: acceptance acceptance-stage1 acceptance-stage2 acceptance-stage3 acceptance-stage4 acceptance-stage5 acceptance-stage6 acceptance-stage7 acceptance-stage8 acceptance-stage9 acceptance-stage10 acceptance-stage11 acceptance-stage12 acceptance-stage13 acceptance-stage14 acceptance-stage15 acceptance-stage16 acceptance-stage17 acceptance-stage18 acceptance-stage19 acceptance-stage20 fmt fmt-check lint test layers no-mut check vuln ci build install
 
 fmt:
 	cargo fmt --all
@@ -139,4 +139,10 @@ acceptance-stage19:
 	@test -n "$(LOBSTAH_BIN)" || { echo "acceptance-stage19: set LOBSTAH_BIN to the binary under test"; exit 1; }
 	@test -n "$(LOBSTAH_ACC_GO_BIN)" || { echo "acceptance-stage19: set LOBSTAH_ACC_GO_BIN to the original binary"; exit 1; }
 	cargo test --locked -p lobstah-e2e --test guards --test acceptance --test tasks --test settings --test resume --test recover --test setup --test create --test tmuxconf --test doctor --test title --test folders --test run --test keep --test runsend --test moves --test stopesc --test sync --test delete -- --test-threads=1
+
+# Stage 20 adds the purge cases. They skip when LOBSTAH_ACC_ORIGINAL=1: the original also handles topics and removes folders.
+acceptance-stage20:
+	@test -n "$(LOBSTAH_BIN)" || { echo "acceptance-stage20: set LOBSTAH_BIN to the binary under test"; exit 1; }
+	@test -n "$(LOBSTAH_ACC_GO_BIN)" || { echo "acceptance-stage20: set LOBSTAH_ACC_GO_BIN to the original binary"; exit 1; }
+	cargo test --locked -p lobstah-e2e --test guards --test acceptance --test tasks --test settings --test resume --test recover --test setup --test create --test tmuxconf --test doctor --test title --test folders --test run --test keep --test runsend --test moves --test stopesc --test sync --test delete --test purge -- --test-threads=1
 

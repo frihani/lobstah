@@ -4,9 +4,9 @@
 
 Lobstah is a local daemon and CLI that runs many independent Claude Code tasks on one
 machine. A terminal and a Telegram topic are peer control surfaces for the same task.
-This repository is a from-scratch Rust rewrite. It is in early development. The daemon runs and answers `daemon.ping`, `task.create`, `task.list`, `task.get`, `task.rename`, `task.complete`, `task.reopen`, `task.archive`, `task.delete`, `task.attach`, `task.recover` and `hook.event`.
+This repository is a from-scratch Rust rewrite. It is in early development. The daemon runs and answers `daemon.ping`, `task.create`, `task.list`, `task.get`, `task.rename`, `task.complete`, `task.reopen`, `task.archive`, `task.delete`, `task.purge`, `task.attach`, `task.recover` and `hook.event`.
 Tasks live in SQLite, and each task runs Claude in a tmux session. The CLI has
-`daemon`, `version`, `new`, `list`, `rename`, `done` (also `--current`), `reopen`, `archive` (also `--current`), `attach`, `recover`, `hook`, `import`, `setup`, `doctor [--json]` and `help`. A bare `lobstah` on a terminal runs `new`. `delete <task>` asks first, removes the rows and the session, and keeps the folder (DESIGN.md, delete). It has no picker and no Telegram path.
+`daemon`, `version`, `new`, `list`, `rename`, `done` (also `--current`), `reopen`, `archive` (also `--current`), `attach`, `recover`, `hook`, `import`, `setup`, `doctor [--json]` and `help`. A bare `lobstah` on a terminal runs `new`. `delete <task>` asks first, removes the rows and the session, and keeps the folder (DESIGN.md, delete). It has no picker and no Telegram path. `purge [--yes] [--json]` deletes finished tasks that never got a prompt, after a list and a question (DESIGN.md, purge).
 
 ## Tech stack
 
@@ -32,6 +32,7 @@ LOBSTAH_BIN=<path to binary> LOBSTAH_ACC_GO_BIN=<path to original> make acceptan
 LOBSTAH_BIN=<path to binary> LOBSTAH_ACC_GO_BIN=<path to original> make acceptance-stage9   # guard tests, stages 1 to 9
 LOBSTAH_BIN=<path to binary> LOBSTAH_ACC_GO_BIN=<path to original> make acceptance-stage17   # guard tests, stages 1 to 17
 LOBSTAH_BIN=<path to binary> LOBSTAH_ACC_GO_BIN=<path to original> make acceptance-stage19   # guard tests, stages 1 to 19
+LOBSTAH_BIN=<path to binary> LOBSTAH_ACC_GO_BIN=<path to original> make acceptance-stage20   # guard tests, stages 1 to 20
 LOBSTAH_ACC_ORIGINAL=1 LOBSTAH_BIN=<path to Go original> make acceptance   # the original is run with LOBSTAH_ACC_ORIGINAL=1
 cargo run -p lobstah -- --version
 ```

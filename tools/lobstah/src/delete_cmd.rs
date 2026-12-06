@@ -13,7 +13,7 @@ use crate::recover::{Terminal, read_line};
 use crate::run_cmd::Usage;
 use crate::timefmt;
 
-type Failure = Box<dyn Error>;
+pub(crate) type Failure = Box<dyn Error>;
 
 /// The arguments of `delete`.
 #[derive(Args, Debug)]
@@ -72,7 +72,7 @@ pub fn terminal() -> Terminal {
 }
 
 /// `4m`, `3h` or `2d`. A time that cannot be read is shown as it is.
-fn age(created: &str, now: &str) -> String {
+pub(crate) fn age(created: &str, now: &str) -> String {
     let (Some(then), Some(at)) = (timefmt::epoch_secs(created), timefmt::epoch_secs(now)) else {
         return format!("at {created}");
     };
@@ -86,14 +86,35 @@ fn age(created: &str, now: &str) -> String {
     format!("{text} ago")
 }
 
+/// What the daemon saw of the task folder. The report and the result read the same facts.
+#[derive(Debug, PartialEq, Eq)]
+enum Folder<'a> {
+    NeverCreated,
+    Kept(&'a str),
+    Missing(&'a str),
+}
+
+fn folder_of(facts: &Value) -> Folder<'_> {
+    let path = facts["task_path"].as_str().unwrap_or_default();
+    match (path.is_empty(), facts["folder_exists"].as_bool() == Some(true)) {
+        (true, _) => Folder::NeverCreated,
+        (false, true) => Folder::Kept(path),
+        (false, false) => Folder::Missing(path),
+    }
+}
+
+/// The facts of the confirmed call when the daemon sent them, else the facts of the report.
+fn seen<'a>(report: &'a Value, done: &'a Value) -> &'a Value {
+    if done.get("task_path").is_some() { done } else { report }
+}
+
 fn report_text(r: &Value, now: &str) -> String {
     let text = |k: &str| r[k].as_str().unwrap_or_default();
     let flag = |k: &str| r[k].as_bool() == Some(true);
-    let path = text("task_path");
-    let folder = match (path.is_empty(), flag("folder_exists")) {
-        (true, _) => "no folder was ever created".to_owned(),
-        (false, true) => format!("folder {path}"),
-        (false, false) => format!("folder {path} is missing"),
+    let folder = match folder_of(r) {
+        Folder::NeverCreated => "no folder was ever created".to_owned(),
+        Folder::Kept(path) => format!("folder {path}"),
+        Folder::Missing(path) => format!("folder {path} does not exist"),
     };
     // no-mut: lines are added below
     let mut lines = vec![
@@ -115,12 +136,11 @@ fn report_text(r: &Value, now: &str) -> String {
 }
 
 fn result_text(report: &Value, done: &Value) -> String {
-    let path = report["task_path"].as_str().unwrap_or_default();
     let head = format!("Deleted \"{}\".", done["title"].as_str().unwrap_or_default());
-    let folder = match (path.is_empty(), report["folder_exists"].as_bool() == Some(true)) {
-        (true, _) => "No folder was ever created.".to_owned(),
-        (false, true) => format!("The folder was kept: {path}"),
-        (false, false) => format!("The folder {path} is missing."),
+    let folder = match folder_of(seen(report, done)) {
+        Folder::NeverCreated => "No folder was ever created.".to_owned(),
+        Folder::Kept(path) => format!("The folder was kept: {path}"),
+        Folder::Missing(path) => format!("The folder {path} does not exist."),
     };
     format!("{head}\n{folder}")
 }
@@ -170,8 +190,9 @@ where
     // The user confirmed after the report, which names a working turn, so `force` is set.
     let done = rpc("task.delete", &json!({"selector": id, "confirm": true, "force": true}))?;
     let shown = if args.json {
-        let kept = report["folder_exists"].as_bool() == Some(true);
-        json!({"task_id": id, "title": done["title"], "deleted": true, "task_path": report["task_path"], "folder_kept": kept})
+        let facts = seen(&report, &done);
+        let kept = facts["folder_exists"].as_bool() == Some(true);
+        json!({"task_id": id, "title": done["title"], "deleted": true, "task_path": facts["task_path"], "folder_kept": kept})
             .to_string()
     } else {
         result_text(&report, &done)
