@@ -154,5 +154,5 @@ acceptance-stage21:
 acceptance-stage22:
 	@test -n "$(LOBSTAH_BIN)" || { echo "acceptance-stage22: set LOBSTAH_BIN to the binary under test"; exit 1; }
 	@test -n "$(LOBSTAH_ACC_GO_BIN)" || { echo "acceptance-stage22: set LOBSTAH_ACC_GO_BIN to the original binary"; exit 1; }
-	cargo test --locked -p lobstah-e2e --test guards --test acceptance --test tasks --test settings --test resume --test recover --test setup --test create --test tmuxconf --test doctor --test title --test folders --test run --test keep --test runsend --test moves --test stopesc --test sync --test delete --test purge --test turns --test search --test search2 -- --test-threads=1
+	cargo test --locked -p lobstah-e2e --test guards --test acceptance --test tasks --test settings --test resume --test recover --test setup --test create --test tmuxconf --test doctor --test title --test folders --test run --test keep --test runsend --test moves --test stopesc --test sync --test delete --test purge --test turns --test search --test search2 --test find -- --test-threads=1
 

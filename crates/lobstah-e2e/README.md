@@ -285,3 +285,9 @@ q19 makes `search.db` a directory before the start. The daemon runs, tasks work,
 The stage takes about 16 seconds. Each case that changes a file or a turn waits 1.1 seconds for the throttle.
 Every case returns early when `LOBSTAH_ACC_ORIGINAL=1`: the Go original is not checked against these cases.
 Run it with `make acceptance-stage22`.
+
+### find
+
+`tests/find.rs` has 11 cases, g01 to g11. They run `lobstah find` through `Sandbox::cli` and `Sandbox::cli_free`, with turns from hook events.
+They cover a hit on a pipe with no marker and no ESC byte, `--json`, no hit, an invalid query, an invalid query with an ESC byte, limit forms and bad limits, `--reindex`, a stored ESC sequence, usage errors, an empty index and no daemon.
+The stage 22 target runs them. They skip when `LOBSTAH_ACC_ORIGINAL=1`. A terminal path (highlight) has no e2e case: the child never has a terminal. Unit tests cover it.

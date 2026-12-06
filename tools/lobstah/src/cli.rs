@@ -17,6 +17,7 @@ use crate::daemon::{self, DaemonError, Settings};
 use crate::delete_cmd::{self, DeleteArgs};
 use crate::doctor;
 use crate::esc_cmd::{self, EscArgs};
+use crate::find_cmd::{self, FindArgs};
 use crate::importer;
 use crate::keep_cmd::{self, KeepArgs};
 use crate::new_task::{self, Attach, Request, Terminal};
@@ -156,6 +157,8 @@ enum Command {
     Esc(EscArgs),
     /// Match recorded task state to the live tmux sessions. `--dry-run` only reports
     Sync(SyncArgs),
+    /// Search finished turns and task documents. `--limit N`, `--reindex`, `--json`
+    Find(FindArgs),
     /// Rename a task
     Rename {
         /// Task id, short id, slug or part of the title
@@ -303,6 +306,7 @@ fn execute(
         }
         Command::Esc(args) => esc_cmd::run(args, hook_env, out)?,
         Command::Sync(args) => sync_cmd::run(args, hook_env, out)?,
+        Command::Find(args) => find_cmd::run(args, hook_env, out, &mut std::io::stderr())?,
         Command::Rename { task, title } => {
             let done = call("task.rename", &json!({"selector": task, "title": title.join(" ")}))?;
             output::line(out, &format!("Renamed: {}", done["title"].as_str().unwrap_or("")))?;

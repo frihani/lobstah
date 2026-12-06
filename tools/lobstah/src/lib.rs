@@ -10,6 +10,7 @@ pub mod doctor_config;
 pub mod doctor_facts;
 pub mod doctor_service;
 pub mod esc_cmd;
+pub mod find_cmd;
 pub mod folder_disk;
 mod folder_move;
 pub mod folders;
