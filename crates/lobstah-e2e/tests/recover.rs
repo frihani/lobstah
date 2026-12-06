@@ -239,11 +239,17 @@ fn v05_recover_for_a_done_task_is_refused_and_starts_nothing() {
 fn v06_the_recover_command_prints_the_report_and_leaves_the_task_paused() {
     let Some((sb, log)) = setup() else { return };
     let (t, _sid, _d) = interrupted(&sb, log, &[]);
-    // Stdin is empty, so the command gets no decision and leaves the task alone.
+    // Stdin is empty. The original reads it as no decision and leaves the task alone.
+    // The Rust command has no terminal and no `--yes`, so it asks nothing and exits 2 (SPEC section 33).
     let o = sb.cli(&["recover", &t.id]).unwrap();
-    assert_eq!(o.status, Some(0), "{} {}", o.stdout, o.stderr);
     assert!(o.stdout.contains("Claude was working when the runtime disappeared.\n"), "{}", o.stdout);
-    assert!(o.stdout.ends_with("Left paused.\n"), "{}", o.stdout);
+    if lobstah_e2e::original() {
+        assert_eq!(o.status, Some(0), "{} {}", o.stdout, o.stderr);
+        assert!(o.stdout.ends_with("Left paused.\n"), "{}", o.stdout);
+    } else {
+        assert_eq!(o.status, Some(2), "{} {}", o.stdout, o.stderr);
+        assert!(!o.stdout.contains("Left paused"), "{}", o.stdout);
+    }
     assert_no_more_launches(&t.argv_log, 1);
     assert_eq!(field(&sb, &t.id, "recovery"), "INTERRUPTED_WORK");
     let none = sb.cli(&["recover", "no-such-task"]).unwrap();
@@ -342,7 +348,11 @@ fn v13_bare_recover_names_an_interrupted_task_and_starts_nothing() {
     let o = sb.cli(&["recover"]).unwrap();
     assert_eq!(o.status, Some(0), "{} {}", o.stdout, o.stderr);
     assert!(o.stdout.contains(&title), "{title}: {}", o.stdout);
-    assert!(o.stdout.ends_with("Left paused.\n"), "{}", o.stdout);
+    if lobstah_e2e::original() {
+        assert!(o.stdout.ends_with("Left paused.\n"), "{}", o.stdout);
+    } else {
+        assert!(!o.stdout.contains("Left paused"), "{}", o.stdout);
+    }
     assert_no_more_launches(&t.argv_log, 1);
     assert_eq!(field(&sb, &t.id, "recovery"), "INTERRUPTED_WORK");
 }
@@ -366,4 +376,139 @@ fn v14_recover_on_a_stopped_task_resumes_the_same_session() {
     let after = field(&sb, &t.id, "recovery");
     // Observed on the original: no recovery state is ever set for a task that was not interrupted.
     assert_eq!((before.as_str(), after.as_str()), ("NONE", "NONE"));
+}
+
+/// New cases v15 to v20 skip for the original: it reads piped stdin and has no turn reset.
+fn rust_only() -> Option<(Sandbox, PathBuf)> {
+    if lobstah_e2e::original() {
+        return None;
+    }
+    setup()
+}
+
+/// Stop the daemon, end the tmux session and restart, so the runtime is found gone.
+fn lose_runtime<'a>(sb: &'a Sandbox, d: &Daemon<'a>, t: &Task) -> Daemon<'a> {
+    d.stop().unwrap();
+    kill_session(sb, &t.tmux);
+    Daemon::start(sb).unwrap()
+}
+
+/// Send `SessionStart` for the resumed session and wait for LIVE. The old runtime id is fine: the task id finds the task.
+fn resume_start(sb: &Sandbox, t: &Task, sid: &str) {
+    let cwd = sb.root().join("w").join("proj");
+    let p = json!({"hook_event_name": "SessionStart", "session_id": sid, "cwd": cwd.to_string_lossy(),
+        "transcript_path": "", "source": "resume"});
+    hook(sb, t, &p);
+    wait_field(sb, &t.id, "runtime", "LIVE");
+}
+
+/// Recover with `--yes`, wait for the resumed launch at index 1, then report its start.
+fn recover_and_start(sb: &Sandbox, t: &Task, sid: &str) {
+    let o = sb.cli(&["recover", &t.id, "--yes"]).unwrap();
+    assert_eq!(o.status, Some(0), "{} {}", o.stdout, o.stderr);
+    assert_resumes(&wait_launches(&t.argv_log, 2), 1, sid);
+    resume_start(sb, t, sid);
+}
+
+#[test]
+fn v15_bare_recover_without_a_terminal_lists_and_leaves_stdin_alone() {
+    let Some((sb, log)) = rust_only() else { return };
+    let (t, _sid, _d) = interrupted(&sb, log, &[]);
+    let title = field(&sb, &t.id, "title");
+    let o = sb.cli_stdin(&["recover"], "\n").unwrap();
+    assert_eq!(o.status, Some(0), "{} {}", o.stdout, o.stderr);
+    assert!(o.stdout.contains(&title), "{title}: {}", o.stdout);
+    assert!(!o.stdout.contains("Left paused") && !o.stdout.contains('>'), "{}", o.stdout);
+    assert_no_more_launches(&t.argv_log, 1);
+    assert_eq!(field(&sb, &t.id, "runtime"), "INTERRUPTED");
+}
+
+#[test]
+fn v16_recover_a_task_without_yes_or_a_terminal_exits_2_and_recovers_nothing() {
+    let Some((sb, log)) = rust_only() else { return };
+    let (t, _sid, _d) = interrupted(&sb, log, &[]);
+    let o = sb.cli_stdin(&["recover", &t.id], "\n").unwrap();
+    assert_eq!(o.status, Some(2), "{} {}", o.stdout, o.stderr);
+    assert!(o.stderr.contains("--yes"), "{}", o.stderr);
+    assert!(!o.stdout.contains("Left paused") && !o.stdout.contains('>'), "{}", o.stdout);
+    assert_no_more_launches(&t.argv_log, 1);
+    assert_eq!(field(&sb, &t.id, "runtime"), "INTERRUPTED");
+}
+
+#[test]
+fn v17_recover_yes_with_several_tasks_and_no_name_refuses() {
+    let Some((sb, log)) = rust_only() else { return };
+    let d = common::started(&sb);
+    let a = create(&sb, log.clone());
+    let sid_a = go_live(&sb, &a);
+    let b = create(&sb, log);
+    let sid_b = arg_after(&wait_launches(&b.argv_log, 2)[1], "--session-id").unwrap().to_owned();
+    let cwd = sb.root().join("w").join("proj");
+    let start = json!({"hook_event_name": "SessionStart", "session_id": sid_b, "cwd": cwd.to_string_lossy(),
+        "transcript_path": "", "source": "startup"});
+    hook(&sb, &b, &start);
+    wait_field(&sb, &b.id, "runtime", "LIVE");
+    for (t, sid) in [(&a, &sid_a), (&b, &sid_b)] {
+        hook(&sb, t, &json!({"hook_event_name": "UserPromptSubmit", "session_id": sid, "prompt": "hi"}));
+        wait_field(&sb, &t.id, "turn", "WORKING");
+    }
+    d.stop().unwrap();
+    kill_session(&sb, &a.tmux);
+    kill_session(&sb, &b.tmux);
+    let _again = Daemon::start(&sb).unwrap();
+    for t in [&a, &b] {
+        wait_field(&sb, &t.id, "runtime", "INTERRUPTED");
+    }
+    let o = sb.cli(&["recover", "--yes"]).unwrap();
+    assert_eq!(o.status, Some(2), "{} {}", o.stdout, o.stderr);
+    assert_no_more_launches(&a.argv_log, 2);
+    for t in [&a, &b] {
+        assert_eq!(field(&sb, &t.id, "runtime"), "INTERRUPTED");
+    }
+}
+
+#[test]
+fn v18_a_task_interrupted_while_working_waits_after_recovery() {
+    let Some((sb, log)) = rust_only() else { return };
+    let (t, sid, _d) = interrupted(&sb, log, &[]);
+    assert_eq!(field(&sb, &t.id, "turn"), "WORKING");
+    recover_and_start(&sb, &t, &sid);
+    assert_eq!(field(&sb, &t.id, "turn"), "WAITING");
+}
+
+#[test]
+fn v19_a_waiting_task_stays_waiting_and_a_new_task_stays_new() {
+    let Some((sb, log)) = rust_only() else { return };
+    let d = common::started(&sb);
+    let t = create(&sb, log);
+    let sid = go_live(&sb, &t);
+    assert_eq!(field(&sb, &t.id, "turn"), "NEW");
+    let d2 = lose_runtime(&sb, &d, &t);
+    // A task with no work in flight is classified PAUSED, not INTERRUPTED (SPEC section 32.2).
+    wait_field(&sb, &t.id, "runtime", "PAUSED");
+    recover_and_start(&sb, &t, &sid);
+    assert_eq!(field(&sb, &t.id, "turn"), "NEW");
+    hook(&sb, &t, &json!({"hook_event_name": "UserPromptSubmit", "session_id": sid, "prompt": "hi"}));
+    hook(&sb, &t, &json!({"hook_event_name": "Stop", "session_id": sid}));
+    wait_field(&sb, &t.id, "turn", "WAITING");
+    let _d3 = lose_runtime(&sb, &d2, &t);
+    wait_field(&sb, &t.id, "runtime", "PAUSED");
+    let o = sb.cli(&["recover", &t.id, "--yes"]).unwrap();
+    assert_eq!(o.status, Some(0), "{} {}", o.stdout, o.stderr);
+    wait_launches(&t.argv_log, 3);
+    resume_start(&sb, &t, &sid);
+    assert_eq!(field(&sb, &t.id, "turn"), "WAITING");
+}
+
+#[test]
+fn v20_after_a_recovery_a_prompt_sets_working_and_stop_sets_waiting() {
+    let Some((sb, log)) = rust_only() else { return };
+    let (t, sid, _d) = interrupted(&sb, log, &[]);
+    recover_and_start(&sb, &t, &sid);
+    assert_eq!(field(&sb, &t.id, "turn"), "WAITING");
+    let send = |p: Value| hook(&sb, &t, &p);
+    send(json!({"hook_event_name": "UserPromptSubmit", "session_id": sid, "prompt": "again"}));
+    wait_field(&sb, &t.id, "turn", "WORKING");
+    send(json!({"hook_event_name": "Stop", "session_id": sid}));
+    wait_field(&sb, &t.id, "turn", "WAITING");
 }

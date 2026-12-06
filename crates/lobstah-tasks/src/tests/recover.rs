@@ -194,3 +194,53 @@ fn recovering_ends_when_claude_reports_session_start() {
     let after = row(&mem, 0);
     assert_eq!((after.runtime, after.recovery), (Runtime::Live, Recovery::None));
 }
+
+fn send(mem: &Mem, app: &Tasks, name: &str) {
+    let event = HookEvent {
+        name: name.to_owned(),
+        session_id: Some(row(mem, 0).claude_session_id),
+        prompt: Some("go".to_owned()),
+        reply: None,
+    };
+    app.hook_event(Some(&row(mem, 0).id), None, &event).unwrap();
+}
+
+#[test]
+fn a_resumed_session_turns_a_cut_off_turn_into_waiting() {
+    for turn in [Turn::Working, Turn::Question, Turn::Permission] {
+        let mem = Mem::default();
+        interrupted(&mem);
+        mem.rows.lock().unwrap()[0].turn = turn;
+        let (app, _) = with_sessions(&mem, &[]);
+        app.recover_task("000001", RecoverAction::Recover).unwrap();
+        assert_eq!(row(&mem, 0).turn, turn, "the turn stays until the session reports");
+        send(&mem, &app, "SessionStart");
+        assert_eq!((row(&mem, 0).runtime, row(&mem, 0).turn), (Runtime::Live, Turn::Waiting), "{turn}");
+    }
+}
+
+#[test]
+fn a_resumed_session_keeps_a_new_waiting_or_error_turn() {
+    for turn in [Turn::New, Turn::Waiting, Turn::Error] {
+        let mem = Mem::default();
+        interrupted(&mem);
+        mem.rows.lock().unwrap()[0].turn = turn;
+        let (app, _) = with_sessions(&mem, &[]);
+        app.recover_task("000001", RecoverAction::Recover).unwrap();
+        send(&mem, &app, "SessionStart");
+        assert_eq!(row(&mem, 0).turn, turn, "{turn}");
+    }
+}
+
+#[test]
+fn after_a_resume_a_prompt_sets_working_and_stop_sets_waiting() {
+    let mem = Mem::default();
+    interrupted(&mem);
+    let (app, _) = with_sessions(&mem, &[]);
+    app.recover_task("000001", RecoverAction::Recover).unwrap();
+    send(&mem, &app, "SessionStart");
+    send(&mem, &app, "UserPromptSubmit");
+    assert_eq!(row(&mem, 0).turn, Turn::Working);
+    send(&mem, &app, "Stop");
+    assert_eq!(row(&mem, 0).turn, Turn::Waiting);
+}

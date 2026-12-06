@@ -6,6 +6,7 @@ use std::io::{Read, Write};
 use serde_json::{Value, json};
 
 use crate::output;
+use crate::run_cmd::Usage;
 
 type Failure = Box<dyn Error>;
 
@@ -15,6 +16,56 @@ pub enum Outcome {
     Finished,
     Attach(Value),
 }
+
+/// Whether stdin and stdout are both terminals.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Terminal {
+    Yes,
+    No,
+}
+
+/// Whether `--yes` was given.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Consent {
+    Given,
+    Missing,
+}
+
+/// What the command was asked about. `Any` carries how many tasks are interrupted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Target {
+    Named,
+    Any(usize),
+}
+
+/// What the command does, from the flags and the terminal alone.
+#[derive(Debug, PartialEq, Eq)]
+enum Step {
+    /// Print the interrupted tasks and stop.
+    List,
+    /// Print what would be recovered and refuse.
+    Preview,
+    /// Several tasks and no name: print them and refuse.
+    Refuse,
+    /// Recover without a question.
+    Recover,
+    /// Ask on the terminal.
+    Ask,
+}
+
+/// The decision table. Without a terminal and without `--yes` nothing is asked and nothing is read.
+fn plan(target: Target, consent: Consent, terminal: Terminal) -> Step {
+    match (target, consent, terminal) {
+        (Target::Any(n), Consent::Given, _) if n > 1 => Step::Refuse,
+        (_, Consent::Given, _) => Step::Recover,
+        (_, Consent::Missing, Terminal::Yes) => Step::Ask,
+        (Target::Named, Consent::Missing, Terminal::No) => Step::Preview,
+        (Target::Any(_), Consent::Missing, Terminal::No) => Step::List,
+    }
+}
+
+const NO_TERMINAL: &str = "no terminal to ask on. Pass --yes to recover this task, or run it in a terminal";
+const SEVERAL: &str = "several tasks need recovery. Name one task and pass --yes";
 
 /// The user's answer to the prompt.
 #[derive(Debug, PartialEq, Eq)]
@@ -60,16 +111,26 @@ fn report_text(report: &Value) -> String {
     format!("\n{}\n\nClaude was working when the runtime disappeared.\n{age}", text("title"))
 }
 
+fn list(tasks: &[Value], out: &mut impl Write) -> Result<(), Failure> {
+    let head = if tasks.len() == 1 {
+        "1 task needs recovery:".to_owned()
+    } else {
+        format!("{} tasks need recovery:", tasks.len())
+    };
+    output::line(out, &head)?;
+    for (i, t) in tasks.iter().enumerate() {
+        output::line(out, &format!("  {}  {}", i + 1, t["title"].as_str().unwrap_or_default()))?;
+    }
+    Ok(())
+}
+
 /// Picks one id from the interrupted tasks. One task is picked without a question.
 fn pick(tasks: &[Value], stdin: &mut impl Read, out: &mut impl Write) -> Result<Option<String>, Failure> {
     let id_of = |t: &Value| t["id"].as_str().unwrap_or_default().to_owned();
     if let [only] = tasks {
         return Ok(Some(id_of(only)));
     }
-    output::line(out, &format!("{} tasks need recovery:", tasks.len()))?;
-    for (i, t) in tasks.iter().enumerate() {
-        output::line(out, &format!("  {}  {}", i + 1, t["title"].as_str().unwrap_or_default()))?;
-    }
+    list(tasks, out)?;
     output::text(out, "\nNumber to choose, Enter for 1, anything else to cancel:\n> ")?;
     let answer = read_line(stdin);
     let index = match answer.as_deref().map(str::trim) {
@@ -81,6 +142,8 @@ fn pick(tasks: &[Value], stdin: &mut impl Read, out: &mut impl Write) -> Result<
 
 /// Runs the command. `rpc` sends one request to the daemon.
 ///
+/// Without a terminal and without `yes` it never reads `stdin`.
+///
 /// # Errors
 ///
 /// Fails when the daemon call fails, the reply has no report, or the output cannot be written.
@@ -90,12 +153,21 @@ pub fn run<C>(
     out: &mut impl Write,
     selector: &str,
     yes: bool,
+    terminal: Terminal,
 ) -> Result<Outcome, Failure>
 where
     C: Fn(&str, &Value) -> Result<Value, Failure>,
 {
+    let consent = if yes { Consent::Given } else { Consent::Missing };
     if !selector.is_empty() {
-        return one(&rpc, stdin, out, selector, yes);
+        return match plan(Target::Named, consent, terminal) {
+            Step::Preview => {
+                let reply = rpc("task.recover", &json!({"selector": selector}))?;
+                output::text(out, &report_text(report_of(&reply)?))?;
+                Err(Usage::new(NO_TERMINAL).into())
+            }
+            step => one(&rpc, stdin, out, selector, step == Step::Recover),
+        };
     }
     let all = rpc("task.recover", &json!({}))?;
     let tasks = all["summary"]["interrupted"].as_array().map_or(&[][..], Vec::as_slice);
@@ -103,8 +175,17 @@ where
         output::line(out, "Nothing needs recovery.")?;
         return Ok(Outcome::Finished);
     }
+    let step = plan(Target::Any(tasks.len()), consent, terminal);
+    match step {
+        Step::List => return list(tasks, out).map(|()| Outcome::Finished),
+        Step::Refuse => {
+            list(tasks, out)?;
+            return Err(Usage::new(SEVERAL).into());
+        }
+        _ => {}
+    }
     match pick(tasks, stdin, out)? {
-        Some(id) => one(&rpc, stdin, out, &id, yes),
+        Some(id) => one(&rpc, stdin, out, &id, step == Step::Recover),
         None => {
             output::line(out, "Left as they are.")?;
             Ok(Outcome::Finished)
@@ -112,12 +193,16 @@ where
     }
 }
 
+fn report_of(reply: &Value) -> Result<&Value, Failure> {
+    Ok(reply.get("report").filter(|r| r.is_object()).ok_or("the daemon returned no recovery report")?)
+}
+
 fn one<C>(rpc: &C, stdin: &mut impl Read, out: &mut impl Write, selector: &str, yes: bool) -> Result<Outcome, Failure>
 where
     C: Fn(&str, &Value) -> Result<Value, Failure>,
 {
     let reply = rpc("task.recover", &json!({"selector": selector}))?;
-    let report = reply.get("report").filter(|r| r.is_object()).ok_or("the daemon returned no recovery report")?;
+    let report = report_of(&reply)?;
     output::text(out, &report_text(report))?;
     let task_id = report["task_id"].as_str().unwrap_or(selector);
     let choice = if yes {

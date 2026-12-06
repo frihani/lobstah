@@ -32,7 +32,7 @@ impl Daemon {
 
 fn go(d: &Daemon, stdin: &str, selector: &str, yes: bool) -> (Outcome, String) {
     let out = Sink::default();
-    let outcome = run(|_, p| Ok(d.call(p)), &mut stdin.as_bytes(), &mut &out, selector, yes).unwrap();
+    let outcome = run(|_, p| Ok(d.call(p)), &mut stdin.as_bytes(), &mut &out, selector, yes, Terminal::Yes).unwrap();
     (outcome, out.text())
 }
 
@@ -97,4 +97,73 @@ fn several_tasks_are_listed_and_a_number_picks_one() {
     assert!(text.contains("2 tasks need recovery:") && text.contains("T-id1"), "{text}");
     let (outcome, text) = go(&Daemon::new(&["one", "two"]), "x\n", "", false);
     assert_eq!((outcome, text.ends_with("Left as they are.\n")), (Outcome::Finished, true));
+}
+
+#[test]
+fn the_plan_follows_the_flags_and_the_terminal() {
+    use Consent::{Given, Missing};
+    use Step::{Ask, List, Preview, Recover, Refuse};
+    use Target::{Any, Named};
+    use Terminal::{No, Yes};
+    let table = [
+        (Named, Missing, No, Preview),
+        (Named, Missing, Yes, Ask),
+        (Named, Given, No, Recover),
+        (Named, Given, Yes, Recover),
+        (Any(1), Missing, No, List),
+        (Any(3), Missing, No, List),
+        (Any(1), Missing, Yes, Ask),
+        (Any(3), Missing, Yes, Ask),
+        (Any(1), Given, No, Recover),
+        (Any(1), Given, Yes, Recover),
+        (Any(2), Given, No, Refuse),
+        (Any(2), Given, Yes, Refuse),
+    ];
+    for (target, consent, terminal, want) in table {
+        assert_eq!(plan(target, consent, terminal), want, "{target:?} {consent:?} {terminal:?}");
+    }
+}
+
+fn go_without_terminal(d: &Daemon, selector: &str, yes: bool) -> (Result<Outcome, Failure>, String) {
+    let out = Sink::default();
+    let mut stdin = "\n".as_bytes(); // no-mut: the reader advances
+    let result = run(|_, p| Ok(d.call(p)), &mut stdin, &mut &out, selector, yes, Terminal::No);
+    assert_eq!(stdin, b"\n", "stdin was read");
+    (result, out.text())
+}
+
+#[test]
+fn no_terminal_and_no_task_lists_and_asks_nothing() {
+    let d = Daemon::new(&["One"]);
+    let (result, text) = go_without_terminal(&d, "", false);
+    assert!(matches!(result, Ok(Outcome::Finished)));
+    assert_eq!(text, "1 task needs recovery:\n  1  One\n");
+    assert!(d.actions().is_empty());
+}
+
+#[test]
+fn no_terminal_and_a_task_previews_and_refuses_with_a_usage_error() {
+    let d = Daemon::new(&["One"]);
+    let (result, text) = go_without_terminal(&d, "id0", false);
+    assert!(result.unwrap_err().is::<Usage>());
+    assert!(text.contains("Claude was working"), "{text}");
+    assert!(d.actions().is_empty());
+}
+
+#[test]
+fn yes_with_several_tasks_and_no_name_refuses_and_recovers_nothing() {
+    let d = Daemon::new(&["One", "Two"]);
+    let (result, text) = go_without_terminal(&d, "", true);
+    assert!(result.unwrap_err().is::<Usage>());
+    assert!(text.contains("2 tasks need recovery:") && text.contains("Two"), "{text}");
+    assert!(d.actions().is_empty());
+}
+
+#[test]
+fn yes_with_one_task_and_no_name_recovers_without_a_question() {
+    let d = Daemon::new(&["One"]);
+    let (result, text) = go_without_terminal(&d, "", true);
+    assert!(matches!(result, Ok(Outcome::Attach(_))));
+    assert!(!text.contains('>'), "{text}");
+    assert_eq!(d.actions(), ["recover"]);
 }

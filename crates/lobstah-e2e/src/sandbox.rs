@@ -177,6 +177,15 @@ impl Sandbox {
 
     /// Like `cli`, with another binary run in this sandbox. The `import` command needs no daemon.
     pub fn cli_with(&self, bin: &Path, args: &[&str]) -> Result<Output, HarnessError> {
+        self.cli_input(bin, args, None)
+    }
+
+    /// Like `cli`, with `input` waiting on stdin as a file. That is not a terminal.
+    pub fn cli_stdin(&self, args: &[&str], input: &str) -> Result<Output, HarnessError> {
+        self.cli_input(&self.bin, args, Some(input))
+    }
+
+    fn cli_input(&self, bin: &Path, args: &[&str], input: Option<&str>) -> Result<Output, HarnessError> {
         check_forbidden(args)?;
         let first = args.first().copied().unwrap_or("");
         if !["daemon", "version", "import"].contains(&first) {
@@ -190,14 +199,16 @@ impl Sandbox {
         }
         let n = self.files.fetch_add(1, Ordering::SeqCst);
         let (op, ep) = (self.root.join(format!("out{n}")), self.root.join(format!("err{n}")));
-        let child = self.spawn_with(
-            bin,
-            args,
-            &[],
-            Stdio::null(),
-            Stdio::from(File::create(&op)?),
-            Stdio::from(File::create(&ep)?),
-        )?;
+        let stdin = match input {
+            Some(text) => {
+                let ip = self.root.join(format!("in{n}"));
+                fs::write(&ip, text)?;
+                Stdio::from(File::open(&ip)?)
+            }
+            None => Stdio::null(),
+        };
+        let child =
+            self.spawn_with(bin, args, &[], stdin, Stdio::from(File::create(&op)?), Stdio::from(File::create(&ep)?))?;
         let status = wait_for(child, CLI_TIMEOUT)?;
         let text = |p: &Path| fs::read(p).map(|b| String::from_utf8_lossy(&b).into_owned());
         Ok(Output { status, stdout: text(&op)?, stderr: text(&ep)? })

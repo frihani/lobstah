@@ -19,13 +19,16 @@ The tests never attach a terminal. The fake claude logs its arguments, so a case
 These cases also record what the Go original does, and they are the contract for the next Rust slice.
 
 Stage 5 covers the `recover` command, which is the `task.recover` RPC, and launch arguments that survive a resume.
-The cases are in `tests/recover.rs` (v01 to v14).
+The cases are in `tests/recover.rs` (v01 to v20).
 They check that a report changes nothing, that `recover` resumes the same Claude session, and that `leave` changes no state.
 They check the unknown and done task errors, the CLI report, and the extra Claude arguments after stop, restart and recover.
 The original and the Rust binary both run these cases.
 Case v03 records that `leave` does not clear interrupted work. The state rules forbid that change.
 Cases v10 to v13 cover `recover` with no selector: the summary list and the bare command output.
 Case v14 covers `recover` on a stopped task. It resumes the same session and sets no recovery state.
+Cases v06 and v13 differ by binary: the original reads stdin, the Rust command does not without a terminal.
+Cases v15 to v20 skip for the original. They cover recover with no terminal, `--yes` with several tasks, and the turn after a resume.
+The harness has `cli_stdin`, which puts a line on stdin as a file, so it is not a terminal.
 
 Stage 6 covers `lobstah import`, a one-time copy of tasks and history from an original database into a new one.
 The cases are in `tests/import.rs` (m01 to m12). The original cannot run them, because it has no import command.
@@ -186,7 +189,7 @@ The guard tests in `tests/guards.rs` check these rules and need no binary.
 - `tests/tasks.rs`: stage 2 cases.
 - `tests/settings.rs`: stage 3 cases (s01 to s09).
 - `tests/resume.rs`: stage 4 cases (r01 to r09).
-- `tests/recover.rs`: stage 5 cases (v01 to v14).
+- `tests/recover.rs`: stage 5 cases (v01 to v20).
 - `tests/import.rs`: stage 6 cases (m01 to m12).
 - `tests/setup.rs`: stage 7 cases (u01 to u35).
 - `tests/create.rs`: stage 8 cases (c01 to c16).

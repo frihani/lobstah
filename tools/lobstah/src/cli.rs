@@ -101,9 +101,9 @@ enum Command {
     },
     /// Show interrupted work and recover it or leave it paused
     Recover {
-        /// Task id, short id, slug or part of the title. Omit it to list interrupted tasks
+        /// Task id, short id, slug or part of the title. Omit it to list interrupted tasks. Several tasks and --yes need a name
         task: Vec<String>,
-        /// Recover without asking
+        /// Recover without asking. Needed when stdin or stdout is not a terminal
         #[arg(long)]
         yes: bool,
     },
@@ -253,7 +253,12 @@ fn execute(
             return Err(exec_attach(&result));
         }
         Command::Recover { task, yes } => {
-            let outcome = recover::run(call, stdin, out, &task.join(" "), *yes)?;
+            let terminal = if std::io::stdin().is_terminal() && std::io::stdout().is_terminal() {
+                recover::Terminal::Yes
+            } else {
+                recover::Terminal::No
+            };
+            let outcome = recover::run(call, stdin, out, &task.join(" "), *yes, terminal)?;
             if let Outcome::Attach(result) = outcome {
                 if std::io::stdin().is_terminal() {
                     return Err(exec_attach(&result));

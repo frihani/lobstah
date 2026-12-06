@@ -8,8 +8,18 @@ use lobstah_core::derive;
 use lobstah_core::ids::{RuntimeId, TaskId};
 use lobstah_core::naming;
 use lobstah_core::recover::recovery_after_hook;
-use lobstah_core::state::{ExitEffect, ExitStatus, HookKind, Runtime, States, apply_hook, on_exit};
+use lobstah_core::state::{ExitEffect, ExitStatus, HookKind, Runtime, States, Turn, apply_hook, on_exit};
 use lobstah_core::task::Lifecycle;
+
+/// A session that just went `Live` waits for input. A turn the old process had open died with it.
+fn after_session_start(kind: HookKind, before: States, next: States) -> States {
+    let cut_off = matches!(before.turn, Turn::Working | Turn::Question | Turn::Permission);
+    if matches!(kind, HookKind::SessionStart) && before.runtime == Runtime::Starting && cut_off {
+        States { turn: Turn::Waiting, ..next }
+    } else {
+        next
+    }
+}
 
 impl Tasks {
     /// Records that Claude started under the task's session id. A later resume then uses `--resume`.
@@ -101,7 +111,8 @@ impl Tasks {
             self.store.add_reply(&task.id, reply, &self.clock.now(), REPLIES_KEPT).ok();
         }
         let now_states = States { runtime: task.runtime, turn: task.turn };
-        match apply_hook(HookKind::from_name(&event.name), now_states, matches) {
+        let kind = HookKind::from_name(&event.name);
+        match apply_hook(kind, now_states, matches).map(|next| after_session_start(kind, now_states, next)) {
             Some(next) => {
                 let now = self.clock.now();
                 self.store.set_states(&task.id, next.runtime, next.turn, &now)?;
