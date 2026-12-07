@@ -21,9 +21,15 @@ fn word(c: u8) -> bool {
     c.is_ascii_alphanumeric() || c == b'_'
 }
 
-/// True when `i` starts a word: the byte before is not a word byte.
-fn boundary(b: &[u8], i: usize) -> bool {
-    i == 0 || !word(at(b, i - 1))
+/// The relaxed boundary of the short or common prefixes: only a letter or a digit before `i` blocks a match.
+/// `_` and `-` before `i` do not, so `MY_sk-...` and `x_password=...` are caught but `task-...` is not.
+fn soft_boundary(b: &[u8], i: usize) -> bool {
+    i == 0 || !at(b, i - 1).is_ascii_alphanumeric()
+}
+
+/// True when only whitespace follows `i`: the text ends there, as when a length limit cut a token.
+fn blank_to_end(b: &[u8], i: usize) -> bool {
+    b.get(i..).is_none_or(|s| s.iter().all(u8::is_ascii_whitespace))
 }
 
 fn starts_ci(b: &[u8], i: usize, text: &str) -> bool {
@@ -81,7 +87,7 @@ fn private_marker(b: &[u8], i: usize) -> Option<(usize, usize)> {
 }
 
 fn bearer(b: &[u8], i: usize) -> Option<(usize, usize)> {
-    if !boundary(b, i) || !starts_ci(b, i, "bearer") {
+    if !soft_boundary(b, i) || !starts_ci(b, i, "bearer") {
         return None;
     }
     let start = skip_ws(b, i + 6);
@@ -113,10 +119,42 @@ fn authz(b: &[u8], i: usize) -> Option<(usize, usize)> {
     Some((v, run(b, v, 8, |c| !c.is_ascii_whitespace() && !b"\"';".contains(&c))?))
 }
 
+fn upper_digit(c: u8) -> bool {
+    c.is_ascii_digit() || c.is_ascii_uppercase()
+}
+
+/// Two or more glued `AKIA` ids that end a run of capitals and digits, found once at the start of the run.
+/// The ids are read from the right end of the run in blocks of 20. A word byte after the run means no match.
+fn aws_chain(b: &[u8], i: usize) -> Option<(usize, usize)> {
+    if !upper_digit(at(b, i)) || (i > 0 && upper_digit(at(b, i - 1))) {
+        return None;
+    }
+    let end = run(b, i, 40, upper_digit)?;
+    (!word(at(b, end))).then_some(())?;
+    let block =
+        |k: &usize| k.checked_mul(20).and_then(|d| end.checked_sub(d)).is_some_and(|s| s >= i && starts(b, s, "AKIA"));
+    let blocks = (1usize..).take_while(block).count();
+    (blocks >= 2).then_some((end.saturating_sub(blocks.saturating_mul(20)), end))
+}
+
+fn aws_single(b: &[u8], i: usize) -> Option<(usize, usize)> {
+    let anywhere = starts(b, i, "AKIA");
+    if !anywhere && !(["ASIA", "ABIA", "ACCA"].iter().any(|p| starts(b, i, p)) && soft_boundary(b, i)) {
+        return None;
+    }
+    let from = i.saturating_add(4);
+    // Counting stops at 17: only a body of exactly 16 is an id, so a longer run is never rescanned.
+    let len = b.get(from..)?.iter().take(17).take_while(|c| upper_digit(**c)).count();
+    let end = from.saturating_add(len);
+    let exact = len == 16 && !word(at(b, end));
+    // An id cut by a length limit sits at the end of the text, so a short body there counts for AKIA.
+    let cut = anywhere && (1..16).contains(&len) && blank_to_end(b, end);
+    (exact || cut).then_some((i, end))
+}
+
+/// A lone id, or a chain of glued ids in one pass. Each call costs a fixed amount, except at the start of a run.
 fn aws_id(b: &[u8], i: usize) -> Option<(usize, usize)> {
-    let prefix = ["AKIA", "ASIA", "ABIA", "ACCA"].iter().any(|p| starts(b, i, p));
-    let end = run(b, i + 4, 16, |c| c.is_ascii_digit() || c.is_ascii_uppercase())?;
-    (prefix && boundary(b, i) && end == i + 20 && !word(at(b, end))).then_some((i, end))
+    aws_chain(b, i).or_else(|| aws_single(b, i))
 }
 
 fn aws_secret(b: &[u8], i: usize) -> Option<(usize, usize)> {
@@ -129,19 +167,28 @@ fn aws_secret(b: &[u8], i: usize) -> Option<(usize, usize)> {
     Some((v, run(b, v, 1, |c| !c.is_ascii_whitespace())?))
 }
 
+/// A distinctive prefix, found anywhere, with no boundary before it. The body needs `min` bytes, or at least one
+/// byte when it runs to the end of the text.
 fn prefixed(b: &[u8], i: usize, prefix: &str, min: usize, ok: fn(u8) -> bool) -> Option<(usize, usize)> {
-    if !boundary(b, i) || !starts(b, i, prefix) {
+    if !starts(b, i, prefix) {
         return None;
     }
-    Some((i, run(b, i + prefix.len(), min, ok)?))
+    let from = i.saturating_add(prefix.len());
+    let len = b.get(from..)?.iter().take_while(|c| ok(**c)).count();
+    let end = from.saturating_add(len);
+    (len >= min || (len >= 1 && blank_to_end(b, end))).then_some((i, end))
+}
+
+/// The short `sk-` prefix: the relaxed boundary, a body of 20 and no end-of-text rule.
+fn sk_key(b: &[u8], i: usize) -> Option<(usize, usize)> {
+    if !soft_boundary(b, i) || !starts(b, i, "sk-") {
+        return None;
+    }
+    Some((i, run(b, i.saturating_add(3), 20, dash_word)?))
 }
 
 fn anthropic(b: &[u8], i: usize) -> Option<(usize, usize)> {
     prefixed(b, i, "sk-ant-", 16, dash_word)
-}
-
-fn sk_key(b: &[u8], i: usize) -> Option<(usize, usize)> {
-    prefixed(b, i, "sk-", 20, dash_word)
 }
 
 fn github(b: &[u8], i: usize) -> Option<(usize, usize)> {
@@ -149,11 +196,8 @@ fn github(b: &[u8], i: usize) -> Option<(usize, usize)> {
 }
 
 fn slack(b: &[u8], i: usize) -> Option<(usize, usize)> {
-    let kind = b"abposr".contains(&at(b, i + 3));
-    if !boundary(b, i) || !starts(b, i, "xox") || !kind || at(b, i + 4) != b'-' {
-        return None;
-    }
-    Some((i, run(b, i + 5, 10, |c| c.is_ascii_alphanumeric() || c == b'-')?))
+    let ok: fn(u8) -> bool = |c| c.is_ascii_alphanumeric() || c == b'-';
+    ["xoxa-", "xoxb-", "xoxo-", "xoxp-", "xoxr-", "xoxs-"].iter().find_map(|p| prefixed(b, i, p, 10, ok))
 }
 
 fn telegram(b: &[u8], i: usize) -> Option<(usize, usize)> {
@@ -166,7 +210,7 @@ fn telegram(b: &[u8], i: usize) -> Option<(usize, usize)> {
 }
 
 fn password(b: &[u8], i: usize) -> Option<(usize, usize)> {
-    if !boundary(b, i) {
+    if !soft_boundary(b, i) {
         return None;
     }
     let names = ["password", "passwd", "pwd", "secret", "api_key", "api-key", "apikey"];
@@ -180,7 +224,7 @@ fn password(b: &[u8], i: usize) -> Option<(usize, usize)> {
 }
 
 fn url_password(b: &[u8], i: usize) -> Option<(usize, usize)> {
-    if !boundary(b, i) || !at(b, i).is_ascii_alphabetic() {
+    if !soft_boundary(b, i) || !at(b, i).is_ascii_alphabetic() {
         return None;
     }
     let scheme = run(b, i, 1, |c| c.is_ascii_alphanumeric() || b"+.-".contains(&c))?;
@@ -208,65 +252,53 @@ fn replace_all(text: &str, rule: Rule) -> String {
     out
 }
 
+/// The most passes one rule makes. A rule that still changes the text after this many passes leaves the
+/// rest as it is, so a single rule never costs more than `MAX_PASSES` scans of the text.
+const MAX_PASSES: usize = 4;
+
+/// Runs a rule again until it changes nothing, or `MAX_PASSES` times.
+/// Each pass that changes the text removes at least one match.
+fn replace_until_stable(text: &str, rule: Rule) -> String {
+    let steps = core::iter::successors(Some(String::from(text)), |t| Some(replace_all(t, rule)).filter(|n| n != t));
+    steps.take(MAX_PASSES + 1).last().unwrap_or_default()
+}
+
 /// The text with likely secrets replaced by [`PLACEHOLDER`].
 #[must_use]
 pub fn redact(text: &str) -> String {
+    // Rule order. A rule that takes a longer span runs before a rule for a shorter prefix inside it.
+    // 1 private_block: the longest span, and its text holds other prefixes.
+    // 2-4 bearer, authz_scheme, authz: header values can hold a token prefix.
+    // 5-8 aws_secret, telegram, password, url_password: their values can hold a token prefix.
+    // 9 anthropic: its body holds `_` and `-`, so it is taken before sk and github.
+    // 10 sk_key: its body holds `_`, so it is taken before github.
+    // 11 github: it runs before slack, since a Slack body stops at `_`.
+    // 12 slack: the last of the token prefixes.
+    // 13 aws_id: it needs a non-word byte after the id, so a token glued behind it goes first.
+    // 14 private_marker: it takes a lone marker, once a whole block is gone.
     let rules: [Rule; 14] = [
         private_block,
         bearer,
         authz_scheme,
         authz,
-        aws_id,
         aws_secret,
+        telegram,
+        password,
+        url_password,
         anthropic,
         sk_key,
         github,
         slack,
-        telegram,
-        password,
-        url_password,
+        aws_id,
         private_marker,
     ];
-    rules.iter().fold(String::from(text), |t, rule| replace_all(&t, *rule))
+    rules.iter().fold(String::from(text), |t, rule| replace_until_stable(&t, *rule))
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
+#[path = "redact_tests.rs"]
+mod tests;
 
-    #[test]
-    fn each_class_is_removed_and_the_context_stays() {
-        let cases = [
-            ("use Bearer abcdefghijklmnopqrst1234 now", "use Bearer [redacted] now"),
-            ("Authorization: Basic dXNlcjpwYXNzd29yZA==", "Authorization: Basic [redacted]"),
-            ("key AKIAABCDEFGHIJKLMNOP end", "key [redacted] end"),
-            ("aws_secret_access_key = wJalrXUtnFEMI/K7MDENG", "aws_secret_access_key = [redacted]"),
-            ("x sk-ant-abcdefghijklmnop1234 y", "x [redacted] y"),
-            ("x sk-abcdefghijklmnopqrstuvwx y", "x [redacted] y"),
-            ("t ghp_abcdefghijklmnop1234 z", "t [redacted] z"),
-            ("t xoxb-1234567890-abc z", "t [redacted] z"),
-            ("bot 1234567890:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef/getMe", "bot [redacted]/getMe"),
-            ("password = \"hunter22\" ok", "password = \"[redacted]\" ok"),
-            ("api_key: abcd1234", "api_key: [redacted]"),
-            ("git clone https://bob:s3cret@host/x", "git clone https://bob:[redacted]@host/x"),
-        ];
-        for (input, want) in cases {
-            assert_eq!(redact(input), want, "{input}");
-        }
-    }
-
-    #[test]
-    fn a_private_key_block_goes_whole() {
-        let text = "a\n-----BEGIN RSA PRIVATE KEY-----\nMIIB\nzz\n-----END RSA PRIVATE KEY-----\nb";
-        assert_eq!(redact(text), "a\n[redacted]\nb");
-        assert_eq!(redact("x -----BEGIN PRIVATE KEY----- y"), "x [redacted] y");
-    }
-
-    #[test]
-    fn plain_text_and_non_ascii_pass_unchanged() {
-        for text in ["", "Fix the login bug.", "naïve café 日本語 password", "short Bearer abc", "sk-short"] {
-            assert_eq!(redact(text), text);
-        }
-        assert_eq!(redact("pwd=日本語日本語 é"), "pwd=[redacted] é");
-    }
-}
+#[cfg(test)]
+#[path = "redact_pair_tests.rs"]
+mod pair_tests;

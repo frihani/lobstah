@@ -37,6 +37,8 @@ pub const HELP: &str = "General: /tasks, /new <prompt>, /help. Task topic: /stat
 
 /// Most tasks one `/tasks` reply lists.
 const LIST_MAX: usize = 20;
+/// The thread id the Bot API takes for a reply in General: none.
+const GENERAL_REPLY: i64 = 0;
 /// Most characters of one title in the list.
 const LIST_TITLE: usize = 40;
 
@@ -149,18 +151,34 @@ impl Handler {
         if open.is_empty() {
             return self.say(to, NO_OPEN_TASKS);
         }
-        let mut lines: Vec<String> = open.iter().take(LIST_MAX).map(|t| self.list_line(t)).collect(); // no-mut: the overflow line is pushed below
+        let mut lines: Vec<Outgoing> = open.iter().take(LIST_MAX).map(|t| self.list_line(t)).collect(); // no-mut: the overflow line is pushed below
         if open.len() > LIST_MAX {
-            lines.push(format!("and {} more", open.len().saturating_sub(LIST_MAX)));
+            lines.push(Outgoing::new(&format!("and {} more", open.len().saturating_sub(LIST_MAX))));
         }
-        self.say(to, &lines.join("\n"));
+        self.say_redacted(to, &Outgoing::lines(&lines));
     }
 
-    fn list_line(&self, t: &TaskRecord) -> String {
+    /// Sends text that has passed redaction part by part. A task topic gets no reply here: `/tasks` runs in General.
+    fn say_redacted(&self, to: &To<'_>, text: &Outgoing) {
+        let queued = match to {
+            To::Thread(thread) => self.notify.reply_out(if *thread == GENERAL { GENERAL_REPLY } else { *thread }, text),
+            To::Task(_) => false,
+        };
+        if !queued {
+            (self.log)("telegram: a reply could not be queued");
+        }
+    }
+
+    /// One line, redacted on its own. The line holds an id first, so a key at the end of a title has no value to take.
+    fn list_line(&self, t: &TaskRecord) -> Outgoing {
         let queued = self.state.tasks().pending_inputs(t).unwrap_or(0);
         let title = list_title(&t.title);
-        format!("{} {} {} queued {queued} {title}", t.short_id, t.runtime.as_str(), t.turn.as_str())
+        task_line(&t.short_id.to_string(), &format!("{} {}", t.runtime.as_str(), t.turn.as_str()), queued, &title)
     }
+}
+
+fn task_line(short_id: &str, state: &str, queued: usize, title: &str) -> Outgoing {
+    Outgoing::new(&format!("{short_id} {state} queued {queued} {title}"))
 }
 
 /// The title as the list shows it: redacted first, then cut on a character boundary.
@@ -205,6 +223,42 @@ mod tests {
         assert!(!shown.contains("ghp"), "{shown}");
         assert!(shown.starts_with(&"f".repeat(29)));
         assert!(shown.chars().count() <= LIST_TITLE);
+    }
+
+    #[test]
+    fn a_title_that_ends_in_a_key_does_not_take_the_next_id() {
+        let keys = ["password:", "secret=", "api_key:", "authorization:"];
+        for key in keys {
+            let titles = [format!("deploy {key}"), String::from("second job"), String::from("third job")];
+            let ids = ["a1b2c3", "d4e5f6", "c7d8e9"];
+            let lines: Vec<Outgoing> =
+                (0..3).map(|n| task_line(ids[n], "running idle", 0, &list_title(&titles[n]))).collect();
+            let text = Outgoing::lines(&lines);
+            let shown: Vec<&str> = text.as_str().lines().collect();
+            assert_eq!(shown.len(), 3, "{key}");
+            for (line, id) in shown.iter().zip(ids) {
+                assert!(line.starts_with(id), "{key}: {line}");
+            }
+            assert!(shown[0].ends_with(key), "{key}");
+        }
+    }
+
+    #[test]
+    fn a_title_that_is_a_secret_is_still_hidden_in_the_list() {
+        let secret = format!("{}{}", concat!("gh", "p_"), "Q".repeat(36));
+        let line = task_line("a1b2c3", "running idle", 0, &list_title(&secret));
+        assert!(!line.as_str().contains("QQQQ") && !line.as_str().contains("ghp"), "{}", line.as_str());
+        assert!(line.as_str().starts_with("a1b2c3 "));
+    }
+
+    #[test]
+    fn a_token_cut_at_the_store_limit_never_shows_in_the_list() {
+        let whole = format!("{} ghp_{}", "f".repeat(60), "aB3dE6gH9jK2mN5pQ8sT1vW4yZ7bC0eF3hJ6");
+        for keep in [66_usize, 68, 70, 72] {
+            let stored: String = whole.chars().take(keep).collect();
+            let shown = list_title(&stored);
+            assert!(!shown.contains("ghp") && !shown.contains("aB3"), "{keep}: {shown}");
+        }
     }
 
     #[test]

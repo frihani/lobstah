@@ -125,6 +125,20 @@ mod tests {
     }
 
     #[test]
+    fn a_token_cut_by_the_title_limit_never_shows_any_body() {
+        let token = alloc::format!("{}{}", concat!("gh", "p_"), "aB3dE6gH9jK2mN5pQ8sT1vW4yZ7bC0eF3hJ6");
+        let whole = alloc::format!("{} {token}", "f".repeat(60));
+        for keep in [66_usize, 68, 70, 72, 80] {
+            let stored: String = whole.chars().take(keep).collect();
+            let shown = Title::new(&stored, Phase::Active);
+            assert!(!shown.as_str().contains("ghp") && !shown.as_str().contains("aB3"), "{keep}: {:?}", shown.as_str());
+            assert!(shown.as_str().starts_with(&"f".repeat(60)));
+        }
+        let kept = Title::new("fix ghp_ab and more words", Phase::Active);
+        assert_eq!(kept.as_str(), "fix ghp_ab and more words");
+    }
+
+    #[test]
     fn the_cut_is_on_a_character_boundary() {
         let wide = "\u{1F600}".repeat(200);
         let t = Title::new(&wide, Phase::Active);

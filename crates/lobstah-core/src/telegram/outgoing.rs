@@ -21,6 +21,20 @@ impl Outgoing {
         Self(redact(raw))
     }
 
+    /// Joins parts that have each passed `redact`, one per line. It does not redact again, so a key at the end
+    /// of one part never reaches into the next. The type keeps the proof: every byte came from a redacted part.
+    #[must_use]
+    pub fn lines(parts: &[Self]) -> Self {
+        let mut out = String::new(); // no-mut: built part by part
+        for (n, part) in parts.iter().enumerate() {
+            if n > 0 {
+                out.push('\n');
+            }
+            out.push_str(part.as_str());
+        }
+        Self(out)
+    }
+
     #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
@@ -124,6 +138,16 @@ mod tests {
         let o = Outgoing::new("Bearer abcdef0123456789abcdef");
         assert!(!o.as_str().contains("abcdef0123"));
         assert!(o.as_str().contains("redacted"));
+    }
+
+    #[test]
+    fn lines_join_redacted_parts_without_a_second_pass() {
+        let parts = [Outgoing::new("a1b2c3 password:"), Outgoing::new("d4e5f6 idle"), Outgoing::new("c7d8e9 x")];
+        let joined = Outgoing::lines(&parts);
+        assert_eq!(joined.as_str(), "a1b2c3 password:\nd4e5f6 idle\nc7d8e9 x");
+        assert_eq!(Outgoing::new(joined.as_str()).as_str(), "a1b2c3 password:\n[redacted] idle\nc7d8e9 x");
+        assert_eq!(Outgoing::lines(&[]).as_str(), "");
+        assert_eq!(Outgoing::lines(&parts[..1]).as_str(), "a1b2c3 password:");
     }
 
     #[test]

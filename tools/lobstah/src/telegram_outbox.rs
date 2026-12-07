@@ -153,7 +153,12 @@ impl Notify {
 
     /// Queues a fixed line for a thread of the chat. The row has no task. Returns false when the write failed.
     pub fn reply(&self, thread_id: i64, text: &str) -> bool {
-        match self.store.telegram_enqueue_direct(self.chat_id, thread_id, &Outgoing::new(text), now_ms()) {
+        self.reply_out(thread_id, &Outgoing::new(text))
+    }
+
+    /// Queues text that has already passed redaction for a thread of the chat. It does not redact again.
+    pub fn reply_out(&self, thread_id: i64, text: &Outgoing) -> bool {
+        match self.store.telegram_enqueue_direct(self.chat_id, thread_id, text, now_ms()) {
             Ok(()) => {
                 let _ = self.wake.send(());
                 true
