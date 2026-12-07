@@ -7,6 +7,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use lobstah_core::ids::TaskId;
 use lobstah_core::task::Lifecycle;
+use lobstah_core::telegram::nudge::{SWEEP_MAX, sweep_due};
 use lobstah_core::telegram::{MESSAGE_UNITS, Outgoing, Phase, split};
 use lobstah_database::{OutboxRow, SqliteStore, TopicRow};
 use lobstah_tasks::{Log, Notifier};
@@ -163,6 +164,8 @@ pub struct Notify {
     pub permission_cards: bool,
     /// `recovery.terminal_presence` in seconds. Zero turns presence routing off.
     pub presence_window_s: i64,
+    /// `telegram.close_finished_topics_after` in seconds. Zero turns the sweep off.
+    pub close_after_s: i64,
 }
 
 impl Notify {
@@ -318,6 +321,42 @@ impl Notifier for Notify {
         if self.store.interaction_cancel_task(id.as_str(), now_ms()).is_err() {
             (self.log)("telegram: interactions not cancelled");
         }
+    }
+
+    fn reminder_stuck(&self, id: &TaskId, reminder: &str, text: &str) -> bool {
+        if !matches!(self.store.telegram_topic(id.as_str()), Ok(Some(_))) {
+            return false;
+        }
+        if !self.queue(id, RowKind::Message, &split(&Outgoing::new(text), MESSAGE_UNITS), true) {
+            return false;
+        }
+        if !matches!(self.store.reminder_mark_stuck(reminder, &crate::timefmt::now_rfc3339()), Ok(true)) {
+            (self.log)(&format!("telegram: the nudge of task {id} was queued but not marked"));
+        }
+        true
+    }
+
+    fn sweep_finished_topics(&self, now_s: i64) -> usize {
+        if self.close_after_s <= 0 {
+            return 0;
+        }
+        let Ok(found) = self.store.finished_open_topics() else {
+            (self.log)("telegram: the topic sweep could not read the topics");
+            return 0;
+        };
+        let due = found.into_iter().filter(|f| {
+            let lifecycle = if f.lifecycle == "ARCHIVED" { Lifecycle::Archived } else { Lifecycle::Done };
+            lobstah_core::search::epoch_secs(&f.finished_at)
+                .is_some_and(|at| sweep_due(lifecycle, at, now_s, self.close_after_s))
+        });
+        let mut queued = 0; // no-mut: counts the closes that were queued
+        for f in due.take(SWEEP_MAX) {
+            let Ok(id) = TaskId::parse(&f.task_id) else { continue };
+            if self.queue(&id, RowKind::Topic(Phase::Archived), &[Outgoing::new(&f.title)], false) {
+                queued += 1;
+            }
+        }
+        queued
     }
 
     fn queue_text(&self, id: &TaskId, text: &str, alert: bool) -> bool {

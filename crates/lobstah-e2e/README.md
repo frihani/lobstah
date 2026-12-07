@@ -567,3 +567,15 @@ Run `make acceptance-stage37`. The files are `tests/telegram12.rs` (a01 to a09) 
 11. a11: no plan text, path or secret is in a daemon log. The request bodies hold the plan only in the card. A non-empty log must exist before the scan.
 
 No old expectation changed. Not covered: a real Claude Code session, so whether Claude accepts the approve output is not tested. The feedback message after a deny is not tested. Expiry and a `Stop` while pending use the permission code path and have no plan case here. Unit tests cover the card text, the buttons, the tap rules and the store.
+
+## Stage 38: reminder nudge and topic sweep
+
+Run `make acceptance-stage38`. The file is `tests/telegram13.rs`, with its own rig. The fake secret is built from parts. The window is 4 seconds. The longest sleep is 5.1 seconds.
+
+1. n1 (with s4): a due reminder on a task that needs recovery sends one nudge to its topic. The secret shows as `[redacted]`. A second run sends none. No daemon log holds the secret or the prompt word. One failed `getUpdates` makes the daemon write a log line. The scan waits for a non-empty log first.
+2. n2: a task whose topic is not created yet gets no nudge. After the topic exists, the next run sends one. This shows `stuck_notified_at` stayed empty. The test uses a failed turn, not recovery.
+3. s1: the sweep queues the close of one topic, the one of the task past the window. A task inside the window and an open task get no call. The bot never gets `deleteForumTopic`.
+4. s2: the bot fails `closeForumTopic` once. Runs during the retry queue no second row. The close is called again, exactly twice in all, and the second call succeeds. A later run calls nothing more. The maintain line counts closes queued, and the send loop confirms them later.
+5. s3: a window of `0` closes nothing.
+
+No old expectation changed. Not covered: the `stuck_notified_at` column is not read directly, because no read path shows it. A reopened task is not tested here. A failed turn is not tested with the nudge text of recovery, and recovery is not tested with a task that has no topic. The retry after a failed close may come from the send loop or from a later `maintain` run. The test does not tell which. Photos are not built.

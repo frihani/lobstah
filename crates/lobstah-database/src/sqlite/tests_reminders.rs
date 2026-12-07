@@ -203,3 +203,38 @@ fn the_schema_is_strict_with_a_cascading_key() {
         .unwrap();
     assert!(sql.contains("STRICT") && sql.contains("ON DELETE CASCADE"), "{sql}");
 }
+
+#[test]
+fn mark_stuck_sets_the_column_once_and_ignores_an_unknown_id() {
+    let (_d, store) = open("mark-stuck");
+    let r = row("a0000000-0000-4000-8000-000000000001", 1, "2030-01-01T00:00:00Z");
+    store.insert_reminder(&r).unwrap();
+    assert!(store.reminder_mark_stuck(&r.id, "first").unwrap());
+    assert!(!store.reminder_mark_stuck(&r.id, "second").unwrap());
+    assert_eq!(store.find_reminders(&r.id).unwrap()[0].stuck_notified_at, "first");
+    assert!(!store.reminder_mark_stuck("a0000000-0000-4000-8000-0000000000ff", "x").unwrap());
+}
+
+#[test]
+fn a_finished_topic_with_a_pending_topic_row_is_not_listed_again() {
+    let (_d, store) = open("sweep-pending");
+    let id = tid(1).as_str().to_owned();
+    let topic =
+        TopicRow { chat_id: 22, thread_id: 7, title: "t".to_owned(), closed: false, created_at: 1, recreate_ok_at: 0 };
+    store.telegram_save_topic(&id, &topic, 1).unwrap();
+    store
+        .conn
+        .lock()
+        .unwrap()
+        .execute("UPDATE tasks SET lifecycle = 'DONE', completed_at = 'a' WHERE id = ?1", [&id])
+        .unwrap();
+    assert_eq!(store.finished_open_topics().unwrap().len(), 1);
+    let chunks = [lobstah_core::telegram::Outgoing::new("t")];
+    store.telegram_enqueue(&id, "topic_archived", &chunks, None, false, 2).unwrap();
+    assert!(store.finished_open_topics().unwrap().is_empty());
+    let row = store.telegram_heads_due(10).unwrap().remove(0);
+    store.telegram_mark_sent(row.id).unwrap();
+    assert_eq!(store.finished_open_topics().unwrap().len(), 1);
+    store.telegram_set_closed(&id, true, 3).unwrap();
+    assert!(store.finished_open_topics().unwrap().is_empty());
+}

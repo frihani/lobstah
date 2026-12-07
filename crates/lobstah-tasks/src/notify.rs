@@ -107,6 +107,19 @@ pub trait Notifier: Send + Sync {
     /// The turn of the task ended or the session went away. Its pending interactions are cancelled.
     fn turn_ended(&self, _id: &TaskId) {}
 
+    /// A due reminder cannot run. `text` is the finished nudge (SPEC 68.8). The adapter queues it to the task's topic,
+    /// then sets `stuck_notified_at` of reminder `reminder`. It returns true only when the text is queued.
+    /// With no topic it sends nothing and marks nothing. The default sends nothing.
+    fn reminder_stuck(&self, _id: &TaskId, _reminder: &str, _text: &str) -> bool {
+        false
+    }
+
+    /// The topic sweep (SPEC 28). The adapter queues the close of the topic of each task finished before the window,
+    /// at `now_s` Unix seconds, at most a fixed number per call. It returns how many closes it queued.
+    fn sweep_finished_topics(&self, _now_s: i64) -> usize {
+        0
+    }
+
     /// Queues `text` for the task's topic. Only the test RPC calls it. The default refuses.
     fn queue_text(&self, _id: &TaskId, _text: &str, _alert: bool) -> bool {
         false

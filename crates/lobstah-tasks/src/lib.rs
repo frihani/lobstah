@@ -27,6 +27,7 @@ mod recover;
 mod reminders;
 mod search;
 mod send;
+mod sweep;
 mod sync;
 mod tasks;
 #[cfg(test)]

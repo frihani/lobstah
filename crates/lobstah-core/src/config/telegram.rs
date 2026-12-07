@@ -18,10 +18,24 @@ pub struct Telegram {
     pub chat_id: i64,
     /// Kept, unused.
     pub ack_text: Option<String>,
-    /// Kept as written, unused.
+    /// Kept as written. `close_after_s` reads it (SPEC 28).
     pub close_finished_topics_after: Option<String>,
     /// Kept as written, unused.
     pub purge_finished_topics_after: Option<String>,
+}
+
+/// The sweep window when `close_finished_topics_after` is absent or unreadable: 240 hours.
+pub const CLOSE_AFTER_DEFAULT_S: i64 = 240 * 3_600;
+
+impl Telegram {
+    /// The sweep window in seconds. Zero turns the sweep off. An unreadable value gives the default and never fails the load.
+    #[must_use]
+    pub fn close_after_s(&self) -> i64 {
+        self.close_finished_topics_after
+            .as_deref()
+            .and_then(super::recovery::seconds_text)
+            .unwrap_or(CLOSE_AFTER_DEFAULT_S)
+    }
 }
 
 /// `None` means use the default: a null or a blank value.

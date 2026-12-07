@@ -10,6 +10,7 @@ pub mod callback;
 mod command;
 mod errors;
 mod keys;
+pub mod nudge;
 mod outgoing;
 pub mod permission;
 pub mod plan;

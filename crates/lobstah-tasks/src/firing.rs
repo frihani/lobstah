@@ -21,6 +21,7 @@ use lobstah_core::input::{self, QUEUE_MAX, Route};
 use lobstah_core::recover::recovery_after_hook;
 use lobstah_core::state::{Recovery, Runtime, States, Turn};
 use lobstah_core::task::{Action, Lifecycle};
+use lobstah_core::telegram::nudge;
 use lobstah_core::{recur, reminder, search};
 
 /// Most reminders one `fire_due` call handles. A broken series cannot loop inside one call.
@@ -84,14 +85,25 @@ impl Tasks {
 
     /// One reminder, under the lock. `None` means skipped: the reminder is no longer pending or the mark lost a race.
     fn fire_one(&self, row: &ReminderRow, now: &str, dry_run: bool) -> Result<Option<(Outcome, TaskRecord)>, AppError> {
-        if !self.still_pending(row)? {
+        let Some(fresh) = self.still_pending(row)? else {
             return Ok(None);
-        }
+        };
+        let row = &fresh;
         let task = self.get_task(row.task_id.as_str())?;
         let route = input::route(task.lifecycle, task.recovery, task.turn, task.runtime);
         let via = match route {
-            Route::NeedsRecovery => return Ok(Some((Outcome::Recover, task))),
-            Route::QueueWithError => return Ok(Some((Outcome::Failed, task))),
+            Route::NeedsRecovery => {
+                if !dry_run {
+                    self.nudge(row, &task, &nudge::recovery_reason(&task.title, &task.short_id.to_string()));
+                }
+                return Ok(Some((Outcome::Recover, task)));
+            }
+            Route::QueueWithError => {
+                if !dry_run {
+                    self.nudge(row, &task, &nudge::failed_reason(&task.title, &task.short_id.to_string()));
+                }
+                return Ok(Some((Outcome::Failed, task)));
+            }
             Route::Inject => "inject",
             Route::Queue => "queue",
             Route::ResumeThenInject | Route::NeedsReopen => "resume_then_inject",
@@ -119,12 +131,20 @@ impl Tasks {
         Ok(Some((Outcome::Fired(via), task)))
     }
 
-    /// Re-reads the reminder under the lock. True only if it is pending and still belongs to the same task.
-    fn still_pending(&self, row: &ReminderRow) -> Result<bool, AppError> {
+    /// The one-time nudge (SPEC 68.8). Once the notifier queued it, the adapter sets `stuck_notified_at`.
+    /// A row that has the mark sends nothing. The notifier sends nothing for a task with no topic, so the next run retries.
+    fn nudge(&self, row: &ReminderRow, task: &TaskRecord, reason: &str) {
+        if row.stuck_notified_at.is_empty() {
+            self.notifier.reminder_stuck(&task.id, &row.id, &nudge::nudge_text(&row.prompt, reason));
+        }
+    }
+
+    /// Re-reads the reminder under the lock. Some only if it is pending and still belongs to the same task.
+    fn still_pending(&self, row: &ReminderRow) -> Result<Option<ReminderRow>, AppError> {
         let found = self.store.find_reminders(&row.id)?;
         Ok(found
-            .iter()
-            .any(|r| r.id == row.id && r.task_id == row.task_id && r.fired_at.is_empty() && r.cancelled_at.is_empty()))
+            .into_iter()
+            .find(|r| r.id == row.id && r.task_id == row.task_id && r.fired_at.is_empty() && r.cancelled_at.is_empty()))
     }
 
     /// Routes 4 and 6: the shared send path queues the prompt and pastes it when the session is idle.

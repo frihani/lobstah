@@ -72,6 +72,11 @@ fn seconds(rest: &str) -> Option<i64> {
     let (Scalar::Plain(v) | Scalar::Quoted(v)) = scalar(rest).ok()? else {
         return None;
     };
+    seconds_text(&v)
+}
+
+/// The same rule for a value that is already unquoted. `telegram.close_finished_topics_after` reuses it.
+pub(super) fn seconds_text(v: &str) -> Option<i64> {
     let total = nanos(v.trim())?;
     let secs = total / NS_PER_S;
     i64::try_from(if total > 0 && secs == 0 { 1 } else { secs }).ok()

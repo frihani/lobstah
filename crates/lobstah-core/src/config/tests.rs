@@ -249,6 +249,16 @@ fn a_bad_telegram_value_names_the_key_and_the_line_only() {
 }
 
 #[test]
+fn the_close_after_key_reads_durations_and_falls_back_to_the_default() {
+    let after =
+        |v: &str| parse(&format!("telegram:\n  close_finished_topics_after: {v}\n")).unwrap().telegram.close_after_s();
+    assert_eq!(parse("telegram:\n  enabled: true\n").unwrap().telegram.close_after_s(), 864_000);
+    assert_eq!((after("240h"), after("\"90m\""), after("30"), after("1h30m")), (864_000, 5_400, 30, 5_400));
+    assert_eq!((after("0"), after("0s")), (0, 0));
+    assert_eq!((after("soon"), after("-5h"), after("null"), after("1x")), (864_000, 864_000, 864_000, 864_000));
+}
+
+#[test]
 fn the_permission_cards_key_defaults_to_false_and_reads_true() {
     assert!(!parse("telegram:\n  enabled: true\n").unwrap().telegram.permission_cards);
     assert!(parse("telegram:\n  permission_cards: true\n").unwrap().telegram.permission_cards);

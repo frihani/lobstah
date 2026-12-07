@@ -121,3 +121,48 @@ impl ReminderStore for SqliteStore {
         }
     }
 }
+
+/// A DONE or ARCHIVED task whose topic is not flagged closed. `finished_at` is `completed_at`, else `updated_at`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FinishedTopic {
+    pub task_id: String,
+    pub title: String,
+    pub lifecycle: String,
+    pub finished_at: String,
+}
+
+impl SqliteStore {
+    /// Sets `stuck_notified_at` of a reminder that has none. True when the row changed.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`AppError::Storage`].
+    pub fn reminder_mark_stuck(&self, id: &str, now: &str) -> Result<bool, AppError> {
+        let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
+        let sql = "UPDATE reminders SET stuck_notified_at = ?2 WHERE id = ?1 AND stuck_notified_at = ''";
+        conn.execute(sql, params![id, now]).map(|n| n > 0).map_err(|_| AppError::Storage)
+    }
+
+    /// Finished tasks that have a topic row with `closed = 0` and no queued topic row, oldest first.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`AppError::Storage`].
+    pub fn finished_open_topics(&self) -> Result<Vec<FinishedTopic>, AppError> {
+        let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
+        let sql = "SELECT t.id, t.title, t.lifecycle,
+                   CASE WHEN t.completed_at <> '' THEN t.completed_at ELSE t.updated_at END
+                   FROM tasks t JOIN telegram_topics p ON p.task_id = t.id
+                   WHERE p.closed = 0 AND t.lifecycle IN ('DONE', 'ARCHIVED')
+                   AND NOT EXISTS (SELECT 1 FROM telegram_outbox o
+                                   WHERE o.task_id = t.id AND o.state = 'queued' AND o.kind LIKE 'topic%')
+                   ORDER BY 4, t.id";
+        let map = |r: &Row<'_>| {
+            Ok(FinishedTopic { task_id: r.get(0)?, title: r.get(1)?, lifecycle: r.get(2)?, finished_at: r.get(3)? })
+        };
+        conn.prepare(sql)
+            // no-mut: query_map needs &mut Statement
+            .and_then(|mut stmt| stmt.query_map([], map)?.collect::<Result<Vec<_>, _>>())
+            .map_err(|_| AppError::Storage)
+    }
+}

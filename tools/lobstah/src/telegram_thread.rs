@@ -194,6 +194,7 @@ pub fn prepare(dirs: &Dirs) -> Option<Telegram> {
         chat_id: t.chat_id,
         permission_cards: t.permission_cards,
         presence_window_s,
+        close_after_s: t.close_after_s(),
         permission_expiry_ms: crate::telegram_permission::expiry_ms(
             env(crate::telegram_permission::EXPIRY_ENV).as_deref(),
             !base.is_default(),

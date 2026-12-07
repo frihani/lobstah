@@ -19,7 +19,7 @@ use crate::output;
 type Failure = Box<dyn Error>;
 
 /// The phases in the order of the spec.
-const PHASES: [&str; 7] = ["stale", "folders", "index", "links", "bets", "reminders", "idle-sessions"];
+const PHASES: [&str; 8] = ["stale", "folders", "index", "links", "bets", "reminders", "idle-sessions", "topics"];
 
 /// The arguments of `maintain`.
 #[derive(Args, Debug)]
@@ -27,7 +27,7 @@ pub struct MaintainArgs {
     /// Report what would happen and change nothing
     #[arg(long)]
     dry_run: bool,
-    /// Run one phase: stale, folders, index, links, bets, reminders or idle-sessions
+    /// Run one phase: stale, folders, index, links, bets, reminders, idle-sessions or topics
     #[arg(long)]
     phase: Option<String>,
     /// Print the result as indented JSON
@@ -43,6 +43,8 @@ struct Plan {
     only: Option<String>,
     reminders: bool,
     idle: bool,
+    /// The topic sweep (SPEC 28). It prints only when it queued a close, or when `--phase topics` names it.
+    topics: bool,
 }
 
 fn plan(args: &MaintainArgs) -> Result<Plan, Failure> {
@@ -53,7 +55,8 @@ fn plan(args: &MaintainArgs) -> Result<Plan, Failure> {
     }
     let reminders = only.as_deref().is_none_or(|p| p == "reminders");
     let idle = only.as_deref().is_none_or(|p| p == "idle-sessions");
-    Ok(Plan { dry_run: args.dry_run, json: args.json, only, reminders, idle })
+    let topics = only.as_deref().is_none_or(|p| p == "topics");
+    Ok(Plan { dry_run: args.dry_run, json: args.json, only, reminders, idle, topics })
 }
 
 fn titles(list: &Value, key: &str) -> Vec<Value> {
@@ -124,6 +127,14 @@ fn run_plan(
     };
     let got = ask(plan.reminders, "reminder.fire_due")?;
     let idle = ask(plan.idle, "reminder.stop_idle")?;
+    // A dry run writes nothing, so it does not call the sweep.
+    let swept = if plan.topics && !plan.dry_run {
+        let got = call("telegram.sweep", &json!({})).map_err(safe_error)?;
+        Some(got["queued"].as_u64().unwrap_or(0))
+    } else {
+        None
+    };
+    let show_topics = plan.topics && (swept.unwrap_or(0) > 0 || plan.only.is_some());
     if plan.json {
         let mut phases = json!({}); // no-mut: the phases that ran are added
         for (name, found) in [("reminders", &got), ("idle-sessions", &idle)] {
@@ -131,10 +142,13 @@ fn run_plan(
                 phases[name] = found.clone();
             }
         }
+        if show_topics {
+            phases["topics"] = swept.map_or_else(|| json!({"skipped": true}), |n| json!({"queued": n}));
+        }
         let all = json!({"dry_run": plan.dry_run, "phases": phases});
         return Ok(output::line(out, &serde_json::to_string_pretty(&all)?)?);
     }
-    if got.is_none() && idle.is_none() {
+    if got.is_none() && idle.is_none() && !show_topics {
         if let Some(name) = &plan.only {
             output::line(out, &format!("{name}: not built"))?;
         }
@@ -145,6 +159,10 @@ fn run_plan(
     }
     if let Some(idle) = idle {
         idle_lines(&idle, plan.dry_run).iter().try_for_each(|l| output::line(out, l))?;
+    }
+    if show_topics {
+        let line = swept.map_or_else(|| "topics: skipped".to_owned(), |n| format!("{n} topic close(s) queued"));
+        output::line(out, &line)?;
     }
     Ok(())
 }

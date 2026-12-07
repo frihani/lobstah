@@ -12,7 +12,9 @@ mod sync;
 use delete::{DeleteParams, delete_response};
 use interaction::{OpenParams, OutcomeParams, open_response, outcome_response};
 use purge::{PurgeParams, purge_response};
-use reminders::{cancel_response, create_response, fire_due_response, list_response, stop_idle_response};
+use reminders::{
+    cancel_response, create_response, fire_due_response, list_response, stop_idle_response, sweep_response,
+};
 use search::{query_response, reindex_response, tasks_response};
 use send::send_response;
 use sync::sync_response;
@@ -347,6 +349,7 @@ fn dispatch(state: &State, request: &Request) -> Response {
         "reminder.cancel" => cancel_response(tasks, id, params),
         "reminder.fire_due" => fire_due_response(tasks, id, params),
         "reminder.stop_idle" => stop_idle_response(tasks, id, params),
+        "telegram.sweep" => sweep_response(tasks, id),
         "search.reindex" => reindex_response(state, id),
         "search.query" => query_response(state, id, params),
         "search.tasks" => tasks_response(state, id, params),
