@@ -432,3 +432,16 @@ Run with `make acceptance-stage30`. The files are `tests/telegram4.rs` (cases 1 
 Stage 28 (`telegram2.rs`) now sends service messages instead of text messages, so its cases still see only the id-only lines.
 
 Stage 30 additions: c01 also checks that the pane is empty right after the `SessionStart` hook returns. c11 sends text from a foreign user and from a foreign chat, in General and in a task topic. It checks that nothing is created, queued, pasted or sent, and that the log has the id-only drop lines.
+
+## Stage 31: reply mirroring and the error alert
+
+Run with `make acceptance-stage31`. The file is `tests/telegram5.rs`, with its own small rig. The fake Bot API answers `createForumTopic` with thread 501. Hooks come from `Sandbox::hook`. Texts are made-up. The AWS key is built in the test.
+
+1. A `Stop` reply appears once in thread 501, with `disable_notification` true.
+2. The same `Stop` twice, and again after a daemon restart, sends once.
+3. A reply with a fake AWS key arrives as `[redacted]`. The key is in no request, no daemon log and no file outside SQLite.
+4. A reply of 9000 characters arrives as three chunks of 4096, 4096 and 808 units, in order.
+5. `PreToolUse`, `PostToolUse`, `PreCompact`, `PostCompact` and a `Stop` with no text send nothing.
+6. Two `StopFailure` hooks send one alert without `disable_notification`, and the turn is ERROR.
+7. With `telegram.poll` off the fake gets no call. The queue itself is not read.
+

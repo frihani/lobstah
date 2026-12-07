@@ -7,11 +7,13 @@
 //! 5. Failure classes: `classify_failure` maps a Bot API failure to retry, gone topic, done, drop or stop.
 
 mod errors;
+mod keys;
 mod outgoing;
 mod route;
 mod title;
 
 pub use errors::{Class, Failure, TOPIC_GONE_TEXTS, classify_failure};
+pub use keys::{error_key, loose_reply_key, reply_key};
 pub use outgoing::{MESSAGE_UNITS, Outgoing, split, utf16_len};
 pub use route::{Content, MessageFacts, Routed, route_update};
 pub use title::{DELETED_PREFIX, DONE_PREFIX, Phase, TITLE_UNITS, Title};

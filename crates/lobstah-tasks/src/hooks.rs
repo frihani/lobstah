@@ -122,6 +122,13 @@ impl Tasks {
         let reply = event.reply.as_deref().filter(|r| matches && event.name == "Stop" && !r.trim().is_empty());
         if let Some(reply) = reply {
             self.store.add_reply(&task.id, reply, &self.clock.now(), REPLIES_KEPT).ok();
+            self.mirror_reply(task, reply);
+        }
+        if matches && event.name == "StopFailure" {
+            // A queued input stays queued: nothing is delivered into an ERROR turn. A pending delay is cancelled.
+            self.cancel_delivery(&task.id);
+            self.fail_turn(task)?;
+            return self.end_recovery(task, task.runtime, &self.clock.now());
         }
         if matches && event.name == "Stop" {
             self.close_turn_record(task, Some(event.reply.as_deref().unwrap_or_default()), &self.clock.now());
@@ -140,21 +147,21 @@ impl Tasks {
                 if !in_flight(next.turn) {
                     self.close_turn_record(task, None, &now);
                 }
-                // Claude reporting again ends RECOVERING.
-                let recovery = recovery_after_hook(task.recovery, next.runtime);
-                if recovery == task.recovery {
-                    return Ok(());
-                }
-                let info = RuntimeInfo {
-                    runtime_id: task.runtime_id.clone(),
-                    runtime: next.runtime,
-                    recovery,
-                    claude_started: task.claude_started,
-                };
-                self.store.set_runtime(&task.id, &info, &now)
+                self.end_recovery(task, next.runtime, &now)
             }
             None => Ok(()),
         }
+    }
+
+    /// Claude reporting again ends RECOVERING. The `StopFailure` path runs it too: the session answered, so it is live.
+    fn end_recovery(&self, task: &TaskRecord, runtime: Runtime, now: &str) -> Result<(), AppError> {
+        let recovery = recovery_after_hook(task.recovery, runtime);
+        if recovery == task.recovery {
+            return Ok(());
+        }
+        let info =
+            RuntimeInfo { runtime_id: task.runtime_id.clone(), runtime, recovery, claude_started: task.claude_started };
+        self.store.set_runtime(&task.id, &info, now)
     }
 
     /// Gives a provisional task the title and slug its first prompt derives. The bounded prompt is stored for `task.md`.

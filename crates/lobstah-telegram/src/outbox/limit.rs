@@ -7,7 +7,7 @@
 use std::cell::{Cell, RefCell};
 use std::time::Duration;
 
-use super::RECREATE_GAP_MS;
+use super::{MAX_AGE_MS, RECREATE_GAP_MS, RowKind};
 use crate::poll::BACKOFF_CAP;
 
 /// The wait after the `streak`-th store fault in a row: `base`, `2 * base`, `4 * base` up to the cap.
@@ -15,6 +15,13 @@ use crate::poll::BACKOFF_CAP;
 pub(super) fn fault_wait(base: Duration, streak: u32) -> Duration {
     let shift = streak.saturating_sub(1).min(16);
     base.saturating_mul(1 << shift).min(BACKOFF_CAP)
+}
+
+/// Whether a row is dropped for its age. Only plain mirrored text waits at most `MAX_AGE_MS` (SPEC 48).
+/// Alerts, topic rows and farewell rows stay until sent or dropped for another reason.
+#[must_use]
+pub(super) fn too_old(kind: RowKind, alert: bool, age_ms: i64) -> bool {
+    matches!(kind, RowKind::Message) && !alert && age_ms > MAX_AGE_MS
 }
 
 /// The memory of one send loop. Build it with `LoopState::default()`.
@@ -76,5 +83,20 @@ mod tests {
         s.note_create("A", 1000);
         s.note_saved("A");
         assert!(s.may_create("A", 1001));
+    }
+}
+
+#[cfg(test)]
+mod age_tests {
+    use super::*;
+    use lobstah_core::telegram::Phase;
+
+    #[test]
+    fn only_plain_messages_expire_by_age() {
+        assert!(too_old(RowKind::Message, false, MAX_AGE_MS + 1));
+        assert!(!too_old(RowKind::Message, false, MAX_AGE_MS));
+        assert!(!too_old(RowKind::Message, true, MAX_AGE_MS + 1));
+        assert!(!too_old(RowKind::Farewell, false, MAX_AGE_MS + 1));
+        assert!(!too_old(RowKind::Topic(Phase::Done), false, MAX_AGE_MS + 1));
     }
 }

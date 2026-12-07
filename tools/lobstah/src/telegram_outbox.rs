@@ -166,7 +166,18 @@ impl Notify {
     }
 
     fn queue(&self, task: &TaskId, kind: RowKind, chunks: &[Outgoing], alert: bool) -> bool {
-        match self.store.telegram_enqueue(task.as_str(), kind.as_str(), chunks, None, alert, now_ms()) {
+        self.queue_keyed(task, kind, chunks, None, alert)
+    }
+
+    pub(crate) fn queue_keyed(
+        &self,
+        task: &TaskId,
+        kind: RowKind,
+        chunks: &[Outgoing],
+        key: Option<&str>,
+        alert: bool,
+    ) -> bool {
+        match self.store.telegram_enqueue(task.as_str(), kind.as_str(), chunks, key, alert, now_ms()) {
             Ok(done) => {
                 if !done.dropped.is_empty() {
                     (self.log)(&format!("telegram: outbox full for task {task}, dropped rows {:?}", done.dropped));
@@ -203,6 +214,14 @@ impl Notifier for Notify {
 
     fn input_failed(&self, id: &TaskId, lost: bool) {
         self.say(id, if lost { crate::telegram_handler::PASTE_LOST } else { crate::telegram_handler::PASTE_FAILED });
+    }
+
+    fn reply_completed(&self, id: &TaskId, text: &str, key: &str) {
+        self.mirror_reply(id, text, key);
+    }
+
+    fn turn_failed(&self, id: &TaskId, key: &str) {
+        self.mirror_error(id, key);
     }
 
     fn queue_text(&self, id: &TaskId, text: &str, alert: bool) -> bool {

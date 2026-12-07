@@ -26,6 +26,13 @@ pub trait Notifier: Send + Sync {
     /// `lost` is true when the requeue write failed too: the input is gone.
     fn input_failed(&self, _id: &TaskId, _lost: bool) {}
 
+    /// A completed assistant reply of the task. `key` is stable across a repeated hook, so the adapter queues it once.
+    /// The caller holds the task guard. The adapter only writes rows.
+    fn reply_completed(&self, _id: &TaskId, _text: &str, _key: &str) {}
+
+    /// The turn of the task became ERROR. `key` is stable across a repeated hook. The topic gets one fixed alert.
+    fn turn_failed(&self, _id: &TaskId, _key: &str) {}
+
     /// Queues `text` for the task's topic. Only the test RPC calls it. The default refuses.
     fn queue_text(&self, _id: &TaskId, _text: &str, _alert: bool) -> bool {
         false

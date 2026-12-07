@@ -287,7 +287,7 @@ impl<T: BotTransport> SendLoop<'_, T> {
 
     fn step(&self, row: &OutboxRow) -> Flow {
         let age = self.rest.now_ms().saturating_sub(row.created_at_ms);
-        if row.attempts >= MAX_ATTEMPTS || age > MAX_AGE_MS {
+        if row.attempts >= MAX_ATTEMPTS || limit::too_old(row.kind, row.alert, age) {
             (self.log)(&format!("telegram: row {} {} dropped: limit reached", row.id, who(row)));
             self.drop_message(row);
             return Flow::Go;

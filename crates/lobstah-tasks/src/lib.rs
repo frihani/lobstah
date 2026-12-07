@@ -16,6 +16,7 @@ mod inputs;
 mod keep;
 mod launch;
 mod lifecycle;
+mod mirror;
 mod moveplan;
 mod moves;
 mod notify;

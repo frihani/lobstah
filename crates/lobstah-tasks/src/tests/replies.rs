@@ -122,3 +122,6 @@ fn the_debug_text_of_an_event_holds_no_reply_or_prompt() {
     let shown = format!("{event:?}");
     assert!(!shown.contains("SECRET") && shown.contains("reply_bytes: Some(12)"), "{shown}");
 }
+
+#[path = "mirror.rs"]
+mod mirror;
