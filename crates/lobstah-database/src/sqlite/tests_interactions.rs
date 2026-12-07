@@ -151,6 +151,42 @@ fn a_question_note_is_a_cancelled_question_row_with_one_plain_message() {
 }
 
 #[test]
+fn a_plan_resolves_only_as_a_plan_with_allow_or_deny_and_cancel_covers_it() {
+    let (_s, store, task) = open("plan");
+    let plan_at = |expires_at| {
+        let new = NewPermission { task_id: &task, session_id: "s", chat_id: 5, thread_id: 7, now_ms: 100, expires_at };
+        store
+            .interaction_open_plan(&new, &Outgoing::new("Claude asks to approve a plan:"), |id| format!("k{id}"))
+            .unwrap()
+    };
+    let (plan, generic) = (plan_at(1000), ask(&store, &task, 1000));
+    assert!(!store.interaction_resolve_plan(generic, "allow", "telegram", 200).unwrap());
+    assert_eq!(store.interaction(generic).unwrap().unwrap().state, "pending");
+    assert!(!store.interaction_resolve_plan(plan, "always", "telegram", 200).unwrap());
+    assert!(store.interaction_resolve_plan(plan, "deny", "telegram", 200).unwrap());
+    assert!(!store.interaction_resolve_plan(plan, "allow", "telegram", 201).unwrap());
+    let row = store.interaction(plan).unwrap().unwrap();
+    assert_eq!((row.kind.as_str(), row.state.as_str(), row.answer.as_deref()), ("plan", "resolved", Some("deny")));
+    let late = plan_at(150);
+    assert!(!store.interaction_resolve_plan(late, "allow", "telegram", 200).unwrap());
+    assert_eq!(store.interaction(late).unwrap().unwrap().state, "expired");
+    let open = plan_at(1000);
+    assert!(store.interaction_cancel_task(&task, 300).unwrap() >= 1);
+    assert_eq!(store.interaction(open).unwrap().unwrap().state, "cancelled");
+}
+
+#[test]
+fn a_plan_note_is_a_cancelled_plan_row_with_one_plain_message() {
+    let (_s, store, task) = open("plannote");
+    let new = NewPermission { task_id: &task, session_id: "s", chat_id: 5, thread_id: 7, now_ms: 100, expires_at: 100 };
+    let id =
+        store.interaction_note_plan(&new, &Outgoing::new("Claude asks to approve a plan in the terminal.")).unwrap();
+    let row = store.interaction(id).unwrap().unwrap();
+    assert_eq!((row.kind.as_str(), row.state.as_str()), ("plan", "cancelled"));
+    assert!(!store.interaction_resolve_plan(id, "allow", "telegram", 101).unwrap());
+}
+
+#[test]
 fn a_note_is_a_cancelled_row_with_one_plain_message_and_nothing_to_tap() {
     let (_s, store, task) = open("note");
     let new = NewPermission { task_id: &task, session_id: "s", chat_id: 5, thread_id: 7, now_ms: 100, expires_at: 100 };

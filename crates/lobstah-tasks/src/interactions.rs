@@ -111,6 +111,35 @@ impl Tasks {
         Ok(Some(opened))
     }
 
+    /// A plan approval request of the task's own session. It works like `permission_open`, with the turn PERMISSION.
+    /// With `at_terminal` the notifier records a note, nothing is opened and the turn does not change.
+    ///
+    /// # Errors
+    ///
+    /// Fails with the store error.
+    pub fn plan_open(
+        &self,
+        task_id: Option<&TaskId>,
+        runtime_id: Option<&RuntimeId>,
+        session: &ClaudeSessionId,
+        path: &str,
+        plan: &str,
+        at_terminal: bool,
+    ) -> Result<Option<Opened>, AppError> {
+        let _changing = self.guard()?;
+        let all = self.store.list()?;
+        let Some(task) = own(&all, task_id, runtime_id, session) else { return Ok(None) };
+        if at_terminal {
+            self.notifier.plan_at_terminal(&task.id, session.as_str());
+            return Ok(None);
+        }
+        let Some(opened) = self.notifier.plan_requested(&task.id, session.as_str(), path, plan) else {
+            return Ok(None);
+        };
+        self.store.set_states(&task.id, task.runtime, Turn::Permission, &self.clock.now())?;
+        Ok(Some(opened))
+    }
+
     /// A question was answered for the task: a QUESTION turn goes back to WORKING. Any other turn stays.
     ///
     /// # Errors

@@ -11,6 +11,8 @@ struct Rec {
     cards: Mutex<usize>,
     notes: Mutex<usize>,
     asks: Mutex<usize>,
+    plan_notes: Mutex<usize>,
+    plan_cards: Mutex<usize>,
     window: i64,
 }
 
@@ -33,6 +35,48 @@ impl Notifier for Rec {
         *self.asks.lock().unwrap() += 1;
         Some(crate::Opened { id: 8, wait_ms: 1 })
     }
+    fn plan_at_terminal(&self, _: &TaskId, _: &str) {
+        *self.plan_notes.lock().unwrap() += 1;
+    }
+    fn plan_requested(&self, _: &TaskId, _: &str, _: &str, _: &str) -> Option<crate::Opened> {
+        *self.plan_cards.lock().unwrap() += 1;
+        Some(crate::Opened { id: 7, wait_ms: 1 })
+    }
+}
+
+#[test]
+fn a_present_terminal_makes_a_plan_note_once_and_leaves_the_turn_alone() {
+    let (mem, app, rec) = started(300);
+    let r = row(&mem, 0);
+    let before = r.turn;
+    let got = app.plan_open(Some(&r.id), None, &r.claude_session_id, "/p/plan.md", "1. Do it", true).unwrap();
+    assert_eq!(got, None);
+    assert_eq!((*rec.plan_notes.lock().unwrap(), *rec.plan_cards.lock().unwrap()), (1, 0));
+    assert_eq!(row(&mem, 0).turn, before);
+}
+
+#[test]
+fn an_absent_terminal_gives_a_plan_card_and_the_turn_is_permission() {
+    let (mem, app, rec) = started(300);
+    let r = row(&mem, 0);
+    let got = app.plan_open(Some(&r.id), None, &r.claude_session_id, "/p/plan.md", "1. Do it", false).unwrap();
+    assert_eq!(got.map(|o| o.id), Some(7));
+    assert_eq!((*rec.plan_notes.lock().unwrap(), *rec.plan_cards.lock().unwrap()), (0, 1));
+    assert_eq!((*rec.terminal.lock().unwrap(), *rec.cards.lock().unwrap()), (0, 0));
+    assert_eq!(row(&mem, 0).turn, Turn::Permission);
+}
+
+#[test]
+fn a_plan_from_another_session_reaches_neither_path() {
+    let (mem, app, rec) = started(300);
+    let r = row(&mem, 0);
+    let before = r.turn;
+    let other = ClaudeSessionId::parse("00000000-0000-4000-8000-0000000000aa").unwrap();
+    for flag in [true, false] {
+        assert_eq!(app.plan_open(Some(&r.id), None, &other, "/p/plan.md", "1. Do it", flag).unwrap(), None);
+    }
+    assert_eq!((*rec.plan_notes.lock().unwrap(), *rec.plan_cards.lock().unwrap()), (0, 0));
+    assert_eq!(row(&mem, 0).turn, before);
 }
 
 fn choices(n: usize) -> Vec<(String, String)> {

@@ -15,6 +15,8 @@ use crate::telegram_card::Tap;
 use crate::telegram_handler::{Handler, To};
 use crate::telegram_outbox::{Notify, now_ms};
 
+#[path = "telegram_plan.rs"]
+pub(crate) mod plan;
 #[path = "telegram_question.rs"]
 pub(crate) mod question;
 
@@ -102,6 +104,12 @@ impl Notify {
                 },
                 _ => Outcome::NoDecision,
             },
+            Ok(Some(row)) if row.kind == "plan" => match (row.state.as_str(), row.answer.as_deref()) {
+                ("pending", _) => Outcome::Pending,
+                ("resolved", Some("allow")) => Outcome::Allow,
+                ("resolved", Some("deny")) => Outcome::Deny,
+                _ => Outcome::NoDecision,
+            },
             Ok(Some(row)) if row.kind == "permission" => match (row.state.as_str(), row.answer.as_deref()) {
                 ("pending", _) => Outcome::Pending,
                 ("resolved", Some("allow")) => Outcome::Allow,
@@ -136,6 +144,9 @@ impl Handler {
     pub(crate) fn permission_tap(&self, cb: &CallbackFacts, perm: &Callback, tap: &Tap) {
         let id = i64::try_from(perm.card_id).unwrap_or(0);
         let row = self.store.interaction(id).unwrap_or(None);
+        if row.as_ref().is_some_and(|r| r.kind == "plan") {
+            return self.plan_tap(cb, perm, tap, row.as_ref());
+        }
         let Some(allow) = decide(perm, row.as_ref(), tap, now_ms()) else { return self.answer(cb, ANSWERED_LINE) };
         let word = if allow { "allow" } else { "deny" };
         match self.store.interaction_resolve(id, word, "telegram", now_ms()) {

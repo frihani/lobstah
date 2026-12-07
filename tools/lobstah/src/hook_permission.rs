@@ -16,6 +16,8 @@ use serde_json::{Value, json};
 
 /// The pause between two outcome calls.
 pub const POLL: Duration = Duration::from_millis(500);
+#[path = "hook_plan.rs"]
+mod plan;
 #[path = "hook_question.rs"]
 mod question;
 
@@ -108,9 +110,12 @@ pub(crate) fn run_with(
     let Ok(socket) = hooks::socket_for(env, fallback) else { return ExitCode::SUCCESS };
     // The event always goes first, as at the base. It stamps activity and never changes the turn.
     let _ = hooks::send_event(&socket, env, &event, hooks::HOOK_TIMEOUT);
-    let asks = text_of(&event, "hook_event_name") == "PermissionRequest";
+    let asks = text_of(&event, "hook_event_name") == "PermissionRequest" && !plan::is_plan(&event);
     if let Some(Some(decision)) = asks.then(|| decide(&socket, env, &event, pause)).flatten() {
         let _ = writeln!(out, "{decision}");
+    }
+    if let Some(approval) = plan::answer(&socket, env, &event, pause) {
+        let _ = writeln!(out, "{approval}");
     }
     if let Some(answer) = question::answer(&socket, env, &event, pause) {
         let _ = writeln!(out, "{answer}");

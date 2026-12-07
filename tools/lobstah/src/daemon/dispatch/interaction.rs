@@ -22,6 +22,11 @@ pub(super) struct OpenParams {
     question: String,
     #[serde(default)]
     options: Vec<OptionParam>,
+    /// The plan text of a `plan` request. The daemon cuts it before any write.
+    #[serde(default)]
+    plan: String,
+    #[serde(default)]
+    plan_path: String,
 }
 
 #[derive(Deserialize)]
@@ -57,7 +62,12 @@ pub(super) fn open_response(tasks: &Tasks, p: &OpenParams) -> Result<Value, AppE
     let (task_id, runtime_id) = (TaskId::parse(&p.task_id).ok(), RuntimeId::parse(&p.runtime_id).ok());
     let Ok(session) = ClaudeSessionId::parse(&p.session_id) else { return Ok(json!({"id": null})) };
     let at_terminal = at_terminal(tasks, task_id.as_ref(), runtime_id.as_ref(), &session);
-    let opened = if p.kind == "question" {
+    let opened = if p.kind == "plan" {
+        use lobstah_core::telegram::plan::{PATH_IN_MAX, PLAN_IN_MAX};
+        let plan: String = p.plan.chars().take(PLAN_IN_MAX).collect();
+        let path: String = p.plan_path.chars().take(PATH_IN_MAX).collect();
+        tasks.plan_open(task_id.as_ref(), runtime_id.as_ref(), &session, &path, &plan, at_terminal)?
+    } else if p.kind == "question" {
         let options: Vec<(String, String)> =
             p.options.iter().map(|o| (o.label.clone(), o.description.clone())).collect();
         tasks.question_open(task_id.as_ref(), runtime_id.as_ref(), &session, &p.question, &options, at_terminal)?

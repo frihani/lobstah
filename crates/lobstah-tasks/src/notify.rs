@@ -80,6 +80,16 @@ pub trait Notifier: Send + Sync {
     /// the topic, with no buttons. The caller holds the task guard.
     fn question_at_terminal(&self, _id: &TaskId, _session: &str, _question: &str) {}
 
+    /// Claude asks to approve a plan. `path` and `plan` stay local until redacted and cut. The adapter opens an
+    /// interaction and queues its card, or returns `None` and nothing is sent.
+    fn plan_requested(&self, _id: &TaskId, _session: &str, _path: &str, _plan: &str) -> Option<Opened> {
+        None
+    }
+
+    /// Claude asks to approve a plan and an attached terminal had input within the window. The adapter records it and
+    /// tells the topic, with no buttons and no plan. The caller holds the task guard.
+    fn plan_at_terminal(&self, _id: &TaskId, _session: &str) {}
+
     /// The presence window in seconds. Zero means the notifier does not want presence, so no terminal is queried.
     fn presence_window_s(&self) -> i64 {
         0

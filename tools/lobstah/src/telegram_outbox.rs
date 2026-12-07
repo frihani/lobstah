@@ -290,6 +290,14 @@ impl Notifier for Notify {
         self.open_question(id, session, question, options)
     }
 
+    fn plan_requested(&self, id: &TaskId, session: &str, path: &str, plan: &str) -> Option<lobstah_tasks::Opened> {
+        self.open_plan(id, session, path, plan)
+    }
+
+    fn plan_at_terminal(&self, id: &TaskId, session: &str) {
+        self.note_plan(id, session);
+    }
+
     fn question_at_terminal(&self, id: &TaskId, session: &str, question: &str) {
         self.note_question(id, session, question);
     }

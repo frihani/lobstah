@@ -457,7 +457,7 @@ Run with `make acceptance-stage32`. The files are `tests/telegram6.rs` and `test
 6. `/run ls` gets the fixed refusal and nothing is typed.
 7. `/delete`, `/purge`, `/delete x`, `/DELETE` and `/clear` get the unknown reply. The task stays, and nothing is typed.
 8. `/done` in General and `/tasks` in a topic get a hint.
-9. Callbacks of a `/run` card are covered by `tests/telegram7.rs` (items 15 to 23). The permission card is covered by stage 33. The reopen card is covered by stage 34. The question card is covered by stage 36. Plan cards are not built.
+9. Callbacks of a `/run` card are covered by `tests/telegram7.rs` (items 15 to 23). The permission card is covered by stage 33. The reopen card is covered by stage 34. The question card is covered by stage 36. The plan approval card is covered by stage 37.
 10. A command from another user or another chat, and `/done@otherbot`, get no reply and change nothing.
 11. A secret in `/rename`, `/delete` and `/run` is in no daemon log and no reply.
 12. `tests/telegram6b.rs` d01: `/done` on a WORKING turn is refused and the task stays OPEN and WORKING.
@@ -549,3 +549,21 @@ Run `make acceptance-stage36`. The files are `tests/telegram11.rs` (q1 to q7) an
 11. q11: with a fake tmux client active now, the hook returns at once with no output. The topic gets one note with no buttons. It starts with `Claude asks a question in the terminal:` and shows `[redacted]` for a fake secret. The turn is not QUESTION. With activity older than the window, the same question gives a card with 3 buttons.
 
 No old expectation changed. Unit tests also cover the presence note (store, `question_open`) and the option bound of the daemon (`question_open`). Not built: several questions, multi-select and free text answers. The e2e tests do not send out-of-bound options over RPC.
+
+## Stage 37: plan approval cards
+
+Run `make acceptance-stage37`. The files are `tests/telegram12.rs` (a01 to a09) and `tests/telegram12b.rs` (a10 and a11). Each has its own rig shaped like `tests/telegram8.rs`. The tool is `ExitPlanMode`. The fake secret is built from parts.
+
+1. a01: the card has exactly `Approve plan` and `Tell Claude what to change`, is not silent, shows the path line and shows `[redacted]` for the secret.
+2. a02: `Approve plan` makes the real hook print exactly the approve JSON. It holds the tool input and one `setMode` `default` update for the session. The buttons are cleared.
+3. a03: `Tell Claude what to change` makes the hook print the deny JSON.
+4. a04: later taps say `Already answered.` and the output stays.
+5. a05: forged taps (unknown id, another thread, another message, a `q:` callback) resolve nothing. A real tap then resolves.
+6. a06: a foreign user or chat gets no answer.
+7. a07: with `permission_cards` off there is no decision and no card.
+8. a08: a `Bash` request in the same rig gets the generic card, and its allow has no `updatedInput` and no `updatedPermissions`. Cross taps between the two cards resolve nothing.
+9. a09: a long plan is cut to one message that ends with `(plan cut)`.
+10. a10: with a fake tmux client active now, the hook returns at once. The topic gets the note with no buttons. With old activity the same request gives the card.
+11. a11: no plan text, path or secret is in a daemon log. The request bodies hold the plan only in the card. A non-empty log must exist before the scan.
+
+No old expectation changed. Not covered: a real Claude Code session, so whether Claude accepts the approve output is not tested. The feedback message after a deny is not tested. Expiry and a `Stop` while pending use the permission code path and have no plan case here. Unit tests cover the card text, the buttons, the tap rules and the store.

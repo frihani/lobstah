@@ -12,6 +12,7 @@ mod errors;
 mod keys;
 mod outgoing;
 pub mod permission;
+pub mod plan;
 pub mod question;
 mod route;
 mod title;
