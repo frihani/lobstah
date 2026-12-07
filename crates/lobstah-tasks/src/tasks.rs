@@ -1,5 +1,6 @@
 //! The `Tasks` service: its ports, its one lock and the helpers every use case shares.
 
+use crate::delayed::Delayed;
 use crate::errors::AppError;
 use crate::folder::FolderPlan;
 use crate::ports::{Clock, IdSource, LaunchConfig, TaskStore, Tmux};
@@ -42,8 +43,10 @@ pub struct Tasks {
     /// Set when the config names a tasks root and a good template. Without it no path is planned.
     pub(crate) folders: Option<FolderPlan>,
     /// One lock for every state change: creation, lifecycle actions, deletion and hook events.
-    /// It is the only lock in this type, so there is no lock order to break.
+    /// `delayed` is a leaf lock: nothing else is taken while it is held.
     pub(crate) changing: Mutex<()>,
+    /// The delayed deliveries. Held for a moment only, never across a wait or a call to a port.
+    pub(crate) delayed: Mutex<Delayed>,
 }
 
 impl Tasks {
@@ -54,7 +57,7 @@ impl Tasks {
         ids: Box<dyn IdSource>,
         launch: LaunchConfig,
     ) -> Self {
-        Self { store, tmux, clock, ids, launch, folders: None, changing: Mutex::new(()) }
+        Self { store, tmux, clock, ids, launch, folders: None, changing: Mutex::new(()), delayed: Mutex::default() }
     }
 
     /// Turns on the planned folder path. The daemon calls it once at start.

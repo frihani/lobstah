@@ -173,12 +173,29 @@ fn handle_connection(stream: &UnixStream, state: &State) -> io::Result<()> {
     (&*stream).write_all(&response.encode())
 }
 
+/// Runs the deliveries a hook scheduled. The reply is written already. One short-lived thread per delivery.
+///
+/// A thread waits its settle time with no lock. A daemon stop during the wait claims nothing: the row stays queued.
+fn deliver_later(state: &Arc<State>) {
+    for scheduled in state.tasks.take_scheduled() {
+        let state = Arc::clone(state);
+        std::thread::spawn(move || {
+            std::thread::sleep(scheduled.settle);
+            state.tasks.deliver_scheduled(&scheduled);
+        });
+    }
+}
+
 fn serve(listener: &UnixListener, state: &Arc<State>, stop: &AtomicBool) -> io::Result<()> {
     while !stop.load(Ordering::Relaxed) {
         match listener.accept() {
             Ok((stream, _)) => {
                 let state = Arc::clone(state);
-                std::thread::spawn(move || handle_connection(&stream, &state));
+                std::thread::spawn(move || {
+                    let _ = handle_connection(&stream, &state);
+                    drop(stream);
+                    deliver_later(&state);
+                });
             }
             Err(e) if e.kind() == io::ErrorKind::WouldBlock => std::thread::sleep(POLL),
             Err(e) if e.kind() == io::ErrorKind::Interrupted => {}

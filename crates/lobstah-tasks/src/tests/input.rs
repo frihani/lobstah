@@ -12,8 +12,16 @@ pub(super) fn event(name: &str, mem: &Mem, prompt: Option<&str>, reply: Option<&
     }
 }
 
+/// Runs what the hooks scheduled, with no wait, as the daemon does after its settle time.
+pub(super) fn run_delayed(app: &Tasks) {
+    for scheduled in app.take_scheduled() {
+        app.deliver_scheduled(&scheduled);
+    }
+}
+
 pub(super) fn hook(app: &Tasks, mem: &Mem, name: &str, prompt: Option<&str>) {
     app.hook_event(Some(&row(mem, 0).id), None, &event(name, mem, prompt, Some("r"))).unwrap();
+    run_delayed(app);
 }
 
 /// A live task. Its turn is waiting.

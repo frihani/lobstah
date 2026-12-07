@@ -57,6 +57,7 @@ impl Tasks {
         }
         let (turn, now) = (end_turn(task.turn), self.clock.now());
         self.store.set_states(&task.id, task.runtime, turn, &now)?;
+        self.cancel_delivery(&task.id);
         self.close_turn_record(&task, None, &now);
         Ok(EscOutcome::Interrupted(TaskRecord { turn, updated_at: now, ..task }))
     }

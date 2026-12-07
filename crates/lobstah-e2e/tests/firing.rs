@@ -307,3 +307,19 @@ fn f10_the_daemon_log_holds_no_reminder_text() {
         assert!(logs > 0);
     });
 }
+
+#[test]
+fn f11_the_resume_paste_waits_until_the_session_start_reply_has_returned() {
+    with_task!(sb, d, t, {
+        let _ = &d;
+        sb.rpc("task.stop", &json!({"selector": t.id})).unwrap();
+        poll("PAUSED", || (field(&sb, &t.id, "runtime") == "PAUSED").then_some(()));
+        remind(&sb, &t, "wake up", PAST, "");
+        maintain(&sb, &[]);
+        wake(&sb, &t);
+        // The hook call has returned. The settle time (750 ms) has not run out, so the pane is still empty.
+        assert!(sb.pane_input(&t.name).is_empty());
+        wait_pane(&sb, &t, &pasted(&wrapped("wake up")));
+        poll("WORKING", || (field(&sb, &t.id, "turn") == "WORKING").then_some(()));
+    });
+}

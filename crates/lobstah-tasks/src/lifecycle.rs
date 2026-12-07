@@ -174,6 +174,7 @@ impl Tasks {
         if changed {
             self.store.set_states(&task.id, next.runtime, next.turn, &now)?;
         }
+        self.cancel_delivery(&task.id);
         self.close_turn_record(&task, None, &now);
         // Best effort: the state is saved, and the session may already be gone.
         let _ = self.tmux.kill_session(&task.tmux_session);

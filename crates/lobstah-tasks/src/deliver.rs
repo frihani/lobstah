@@ -2,16 +2,17 @@
 //!
 //! Lock order: the one `changing` lock, then the store's own lock. Every entry point here runs under `changing`
 //! (`send_input` takes it; the hook path already holds it). The paste runs under that lock. Each tmux call has
-//! a 5 second limit, so the hook reply waits at most about 15 seconds.
+//! a 5 second limit. A hook never pastes: it schedules the delivery (see `delayed`).
 //!
 //! Delivery is at most once: the input is claimed (written `DELIVERED`, only if still `QUEUED`) before the paste,
 //! and a daemon stop between the claim and the paste loses that input. Only a failure before any text can reach
 //! the pane (the load step or the text check) writes the row `QUEUED` again. If that write fails, the input is lost.
 //! A failed or timed-out paste or Enter step counts as delivered: the row stays `DELIVERED` and is never pasted again.
 //! If the claim fails, nothing is pasted and the row stays queued.
-//! Nothing retries on a timer: the next send or `Stop` tries the oldest input again.
+//! Nothing retries on a timer: the next send, `Stop` or session start tries the oldest input again.
 //! No input text reaches a log or an error.
 
+use crate::delayed::Kind;
 use crate::errors::{AppError, PasteError};
 use crate::ports::TaskRecord;
 use crate::tasks::Tasks;
@@ -88,6 +89,8 @@ impl Tasks {
         }
         match self.deliver_head(&task) {
             Delivery::Done(first) => {
+                // A pending delivery must not paste after this one.
+                self.cancel_delivery(&task.id);
                 // Claude works on the pasted text, so a second send queues. Only a prompt hook or `esc` or `sync` clears it.
                 let now = self.clock.now();
                 if self.store.set_states(&task.id, task.runtime, Turn::Working, &now).is_err() {
@@ -104,7 +107,11 @@ impl Tasks {
             Delivery::Storage => Err(AppError::Storage),
             Delivery::Failed => Ok(Sent::PasteFailed { pending: self.store.pending_inputs(&task.id)? }),
             // The turn stays WAITING: if Enter failed the text sits in the input box and Claude is idle. A prompt hook sets WORKING if it ran.
-            Delivery::Uncertain => Err(AppError::Runtime),
+            // The text may have been submitted, so a pending delivery must not paste after it.
+            Delivery::Uncertain => {
+                self.cancel_delivery(&task.id);
+                Err(AppError::Runtime)
+            }
         }
     }
 
@@ -155,17 +162,19 @@ impl Tasks {
         }
     }
 
-    /// On `Stop`: if input waits, pastes the next one and keeps the turn `WORKING`. Else returns `next` unchanged.
+    /// On `Stop`: if input waits, schedules the paste of the next one and keeps the turn `WORKING`. Else returns `next` unchanged.
     pub(crate) fn after_stop(&self, task: &TaskRecord, next: States) -> States {
         let clean =
             task.lifecycle == Lifecycle::Open && recovery_after_hook(task.recovery, next.runtime) == Recovery::None;
         if next.turn != Turn::Waiting || next.runtime != Runtime::Live || !clean {
             return next;
         }
-        match self.deliver_head(task) {
-            Delivery::Done(_) => States { turn: Turn::Working, ..next },
-            Delivery::Empty | Delivery::Storage | Delivery::Failed | Delivery::Uncertain => next,
+        if !matches!(self.store.next_input(&task.id), Ok(Some(_))) {
+            return next;
         }
+        // The turn stays WORKING while the paste waits, so a second send queues. A failed paste sets WAITING.
+        self.schedule(task, Kind::Stop);
+        States { turn: Turn::Working, ..next }
     }
 
     /// On `UserPromptSubmit`: removes the marker that matches the reported prompt and returns its source.

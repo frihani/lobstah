@@ -116,6 +116,7 @@ impl Tasks {
             }
             self.promote_from_prompt(task, &all, prompt, &self.clock.now())?;
             self.clear_idle_flag(task, self.consume_marker(task, prompt).as_deref());
+            self.cancel_delivery(&task.id);
         }
         // The reply is optional: a failed write never stops the turn change below.
         let reply = event.reply.as_deref().filter(|r| matches && event.name == "Stop" && !r.trim().is_empty());

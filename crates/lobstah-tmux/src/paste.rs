@@ -17,6 +17,10 @@ use crate::wait::wait_for_exit;
 /// Time limit of one tmux call.
 const CALL_LIMIT: Duration = Duration::from_secs(5);
 
+/// Pause between the paste and the Enter of a text paste. Claude's terminal UI can read an Enter that follows a
+/// bracketed paste at once as part of the paste. The text then sits in the input box unsent. Go sends it at once.
+pub const PASTE_SETTLE: Duration = Duration::from_millis(300);
+
 /// Longest line this layer sends, in bytes.
 const MAX_LINE_BYTES: usize = 4096;
 
@@ -130,6 +134,8 @@ pub fn send_line(binary: &str, socket: &str, name: &SessionName, text: &str) -> 
 enum Step {
     Load,
     Paste,
+    /// The pause between the paste and the Enter. Its result is ignored.
+    Settle,
     Delete,
     Enter,
 }
@@ -148,6 +154,7 @@ fn paste_flow(text: &str, step: &dyn Fn(Step) -> bool) -> Result<(), PasteError>
         let _ = step(Step::Delete);
         return Err(PasteError::MaybeSent);
     }
+    let _ = step(Step::Settle);
     if step(Step::Enter) { Ok(()) } else { Err(PasteError::MaybeSent) }
 }
 
@@ -165,6 +172,10 @@ pub fn paste_text(binary: &str, socket: &str, name: &SessionName, text: &str) ->
     paste_flow(text, &|step| match step {
         Step::Load => run(binary, &load_buffer_args(socket, &buffer), Some(text)),
         Step::Paste => run(binary, &paste_text_buffer_args(socket, &buffer, name), None),
+        Step::Settle => {
+            std::thread::sleep(PASTE_SETTLE);
+            true
+        }
         Step::Delete => run(binary, &delete_buffer_args(socket, &buffer), None),
         Step::Enter => run(binary, &enter_args(socket, name), None),
     })
@@ -299,14 +310,15 @@ mod tests {
     fn a_failed_enter_may_have_sent() {
         let (got, calls) = flow("a", &[Step::Enter]);
         assert_eq!(got, Err(PasteError::MaybeSent));
-        assert_eq!(calls, [Step::Load, Step::Paste, Step::Enter]);
+        assert_eq!(calls, [Step::Load, Step::Paste, Step::Settle, Step::Enter]);
     }
 
     #[test]
-    fn a_good_flow_runs_load_paste_enter() {
+    fn a_good_flow_runs_load_paste_settle_enter() {
         let (got, calls) = flow("a", &[]);
         assert_eq!(got, Ok(()));
-        assert_eq!(calls, [Step::Load, Step::Paste, Step::Enter]);
+        assert_eq!(calls, [Step::Load, Step::Paste, Step::Settle, Step::Enter]);
+        assert_eq!(PASTE_SETTLE, Duration::from_millis(300));
     }
 
     #[test]

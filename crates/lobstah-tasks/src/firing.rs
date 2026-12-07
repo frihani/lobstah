@@ -10,7 +10,7 @@
 //! A resume is ready at the own-session `SessionStart` hook: `after_start` pastes a queued reminder then, and no timer runs.
 //! No reminder text reaches a log or an error.
 
-use crate::deliver::Delivery;
+use crate::delayed::Kind;
 use crate::errors::AppError;
 use crate::ports::{Force, TaskRecord};
 use crate::reminders::{ReminderError, ReminderItem, ReminderRow};
@@ -184,7 +184,8 @@ impl Tasks {
         }
     }
 
-    /// On the own-session `SessionStart` of a resumed session: pastes the head of the queue if it is a reminder.
+    /// On the own-session `SessionStart` of a resumed session: schedules the paste of the head if it is a reminder.
+    /// The paste runs after the hook reply (see `delayed`).
     /// A resume never resends the first prompt (DECISIONS 25), so the queue holds the only prompt to send.
     pub(crate) fn after_start(&self, task: &TaskRecord, before: States, next: States) -> States {
         let clean =
@@ -197,10 +198,8 @@ impl Tasks {
             Ok(Some(head)) if head.source == "reminder" => {}
             _ => return next,
         }
-        match self.deliver_head(task) {
-            Delivery::Done(_) => States { turn: Turn::Working, ..next },
-            _ => next,
-        }
+        self.schedule(task, Kind::Start);
+        next
     }
 
     fn fire_log(&self, row: &ReminderRow, what: &str) {
