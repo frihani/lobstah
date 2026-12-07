@@ -376,7 +376,9 @@ fn dispatch(state: &State, request: &Request) -> Response {
         "interaction.outcome" => with(id, params, |p: OutcomeParams| Ok(outcome_response(tasks, &p))),
         "hook.event" => with(id, params, |p: HookParams| {
             let (task_id, runtime_id) = (TaskId::parse(&p.task_id).ok(), RuntimeId::parse(&p.runtime_id).ok());
-            tasks.hook_event(task_id.as_ref(), runtime_id.as_ref(), &hook_event_of(&p.event)?)?;
+            if !crate::telegram_display::handle(tasks, (task_id.as_ref(), runtime_id.as_ref()), &p.event)? {
+                tasks.hook_event(task_id.as_ref(), runtime_id.as_ref(), &hook_event_of(&p.event)?)?;
+            }
             Ok(json!({"output": {}}))
         }),
         other => Response::fail(id, ErrorCode::UnknownMethod, &format!("unknown method: {other}")),

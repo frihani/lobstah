@@ -6,6 +6,7 @@ use crate::folder::FolderPlan;
 use crate::notify::{NoNotifier, Notifier};
 use crate::ports::{Clock, IdSource, LaunchConfig, TaskStore, Tmux};
 use lobstah_core::ids::{ClaudeSessionId, RuntimeId, TaskId};
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 /// Refuses a directory that is empty, relative, or holds a NUL, newline or `#`. Existence is left to tmux.
@@ -50,6 +51,8 @@ pub struct Tasks {
     pub(crate) delayed: Mutex<Delayed>,
     /// Told when a topic should change. It never blocks.
     pub(crate) notifier: Arc<dyn Notifier>,
+    /// Per task id, the mark of the last displayed message of the turn. Memory only, a leaf lock.
+    pub(crate) shown: Mutex<BTreeMap<String, u64>>,
 }
 
 impl Tasks {
@@ -70,6 +73,7 @@ impl Tasks {
             changing: Mutex::new(()),
             delayed: Mutex::default(),
             notifier: Arc::new(NoNotifier),
+            shown: Mutex::default(),
         }
     }
 

@@ -128,6 +128,17 @@ impl Sandbox {
         if !self.ready.load(std::sync::atomic::Ordering::SeqCst) {
             return refuse("not ready: no daemon has answered daemon.ping");
         }
+        self.hook_stdout_offline(name, task_id, runtime_id, payload)
+    }
+
+    /// Like `hook_stdout`, with no check that a daemon answered. For a hook run while the daemon is down.
+    pub fn hook_stdout_offline(
+        &self,
+        name: &str,
+        task_id: &str,
+        runtime_id: &str,
+        payload: &Value,
+    ) -> Result<(Option<i32>, String), HarnessError> {
         let extra = [
             ("LOBSTAH_SOCKET", self.socket.to_string_lossy().into_owned()),
             ("LOBSTAH_TASK_ID", task_id.to_owned()),

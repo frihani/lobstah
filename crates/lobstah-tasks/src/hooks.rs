@@ -118,15 +118,20 @@ impl Tasks {
             self.promote_from_prompt(task, &all, prompt, &self.clock.now())?;
             self.clear_idle_flag(task, self.consume_marker(task, prompt).as_deref());
             self.cancel_delivery(&task.id);
+            self.clear_shown(&task.id);
         }
         if matches && matches!(event.name.as_str(), "UserPromptSubmit" | "Stop" | "StopFailure") {
             self.notifier.turn_ended(&task.id);
         }
         // The reply is optional: a failed write never stops the turn change below.
         let reply = event.reply.as_deref().filter(|r| matches && event.name == "Stop" && !r.trim().is_empty());
+        // A Stop takes the displayed mark even with no text, so the mark never leaks into the next turn.
+        let shown = matches && event.name == "Stop" && self.take_shown(&task.id, reply.unwrap_or_default());
         if let Some(reply) = reply {
             self.store.add_reply(&task.id, reply, &self.clock.now(), REPLIES_KEPT).ok();
-            self.mirror_reply(task, reply);
+            if !shown {
+                self.mirror_reply(task, reply);
+            }
         }
         if matches && event.name == "StopFailure" {
             // A queued input stays queued: nothing is delivered into an ERROR turn. A pending delay is cancelled.

@@ -111,6 +111,14 @@ fn slim(event: &Value) -> Value {
     let name = event.get("hook_event_name").cloned().unwrap_or(Value::Null);
     let session = event.get("session_id").cloned().unwrap_or(Value::Null);
     let text = |key: &str| event.get(key).and_then(Value::as_str);
+    if name.as_str() == Some("MessageDisplay") {
+        let keep = |key: &str| event.get(key).cloned().unwrap_or(Value::Null);
+        let delta = text("delta").map_or("", |d| bounded(d, REPLY_MAX));
+        return json!({
+            "hook_event_name": name, "session_id": session, "message_id": keep("message_id"),
+            "index": keep("index"), "final": keep("final"), "agent_id": keep("agent_id"), "delta": delta
+        });
+    }
     match (name.as_str(), text("prompt"), text("last_assistant_message")) {
         (Some("UserPromptSubmit"), Some(text), _) => {
             json!({"hook_event_name": name, "session_id": session, "prompt": bounded(text, PROMPT_MAX)})
@@ -193,6 +201,17 @@ mod tests {
 
     fn ok_reply() -> Response {
         Response::ok("1", json!({"output": {}}))
+    }
+
+    #[test]
+    fn a_message_display_keeps_its_flush_fields_and_cuts_the_delta() {
+        let long = "a".repeat(REPLY_MAX + 10);
+        let ev = json!({"hook_event_name": "MessageDisplay", "session_id": "s1", "message_id": "m1", "index": 2,
+            "final": true, "delta": long, "turn_id": "t", "cwd": "/x"});
+        let sent = slim(&ev);
+        assert_eq!((&sent["message_id"], &sent["index"], &sent["final"]), (&json!("m1"), &json!(2), &json!(true)));
+        assert_eq!(sent["delta"].as_str().map(str::len), Some(REPLY_MAX));
+        assert!(sent.get("cwd").is_none() && sent.get("turn_id").is_none());
     }
 
     #[test]

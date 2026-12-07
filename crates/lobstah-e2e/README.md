@@ -633,3 +633,15 @@ Old expectations changed because the daemon now makes the two new calls: `telegr
 
 Not covered: a real Telegram client showing the indicator or the menu, and a closed topic in the e2e. Only a `topic_archived` row sets `closed`. The archive action and the finished-topic sweep queue that row, and both act on DONE or ARCHIVED tasks. A reopen queues an active row that sets `closed` back to 0. No action closes the topic of an open, working task, so no case can be built without a made-up one. One short gap exists: a close row queued before a reopen runs first, so the indicator can start a few seconds late. The database unit test `only_open_unclosed_topics_of_working_or_starting_tasks_are_listed` covers the closed filter. The 5 s fade is Telegram's and is not tested. The `typing` word check for t5 does not read the database, so it cannot see an outbox row that was never sent. A hanging network call (2 s limit) is a unit-free case and is not tested.
 
+## Stage 42: displayed messages mirrored as the turn runs
+
+Run `make acceptance-stage42`. The file is `tests/telegram17.rs`. Each case runs a daemon in a sandbox with a fake Bot API on loopback. The token is made-up. The `MessageDisplay` events are sent by hand with the hook command.
+
+1. d1: two displayed messages, then a `Stop` with the second text, send exactly two messages in order. d1b: flushes out of order give one whole message, silent, in the topic.
+2. d2: a `Stop` with no displayed message sends its text once. d3: a displayed A then a `Stop` with B sends A then B.
+3. d4: an empty and a blank message send nothing. d4b: a flush with an `agent_id` sends nothing.
+4. d5: a displayed fake AWS key is `[redacted]` in the request body. d6: 9000 units split into 4096, 4096 and 808.
+5. d3b: a displayed `a\nb` then a `Stop` with `a\r\nb` sends one message. d7a: a task with no topic sends nothing, and the hook exits 0. d7b: a DONE task with a topic sends nothing for a displayed message. d8: with the daemon down the hook exits 0 with empty stdout.
+6. d9: the settings file holds `MessageDisplay` once, also after a second task is created.
+
+Not covered: a real Claude emitting `MessageDisplay`, so the real field values and flush timing are not checked. A daemon restart between a display and a `Stop` is not tested. The 200 message cap under a burst is not tested here. The assembly caps are unit tests only. A late repeated flush and a turn end dropping open messages are unit tests only. A turn started from Telegram is not told apart from one started at the terminal, so it has no case.

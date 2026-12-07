@@ -1,6 +1,6 @@
 //! Idle-session stop (SPEC 68.9 rules 3 to 7) and the stored activity time. Only `reminder.stop_idle` stops here.
 //!
-//! The activity time is the last own-session hook event or the last successful injection of `task.send`.
+//! The activity time is the last own-session hook event handled by `hook_event` (not `MessageDisplay`) or the last successful injection of `task.send`.
 //! The spec names the field but not the rule, so this is the smallest one. An empty or unreadable time is never a candidate.
 //! Lock order: the one `changing` lock, taken per task, then the store's own lock. The tmux client query runs under the lock.
 //! A task is stopped only after a second read under the lock. No title or prompt text reaches a log.

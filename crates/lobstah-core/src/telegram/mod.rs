@@ -8,6 +8,7 @@
 
 pub mod callback;
 mod command;
+pub mod display;
 mod errors;
 mod keys;
 pub mod menu;

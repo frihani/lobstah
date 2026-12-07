@@ -5,10 +5,65 @@ use crate::ports::TaskRecord;
 use crate::tasks::Tasks;
 use crate::turns::{TURN_TEXT_MAX, TurnState};
 use lobstah_core::derive;
+use lobstah_core::ids::{ClaudeSessionId, RuntimeId, TaskId};
 use lobstah_core::state::Turn;
+use lobstah_core::task::Lifecycle;
+use lobstah_core::telegram::display::{already_shown, text_mark};
 use lobstah_core::telegram::{error_key, loose_reply_key, reply_key};
 
 impl Tasks {
+    /// Hands one displayed assistant message to the notifier, so the topic gets it as the turn runs.
+    ///
+    /// Only the task's own session counts, and only while the task is open. Blank text is skipped.
+    /// The mark of the text is kept, so the `Stop` that follows does not send the same text again.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`AppError::NotFound`] when no task matches, or with the store error.
+    pub fn message_displayed(
+        &self,
+        ids: (Option<&TaskId>, Option<&RuntimeId>),
+        session: Option<&ClaudeSessionId>,
+        text: &str,
+        key: &str,
+    ) -> Result<(), crate::errors::AppError> {
+        let _changing = self.guard()?;
+        let all = self.store.list()?;
+        let task = [
+            all.iter().find(|t| ids.0.is_some_and(|id| t.id == *id)),
+            all.iter().find(|t| ids.1.is_some_and(|id| t.runtime_id.as_ref() == Some(id))),
+            all.iter().find(|t| session.is_some_and(|s| t.claude_session_id == *s)),
+        ]
+        .into_iter()
+        .flatten()
+        .next()
+        .ok_or(crate::errors::AppError::NotFound)?;
+        let own = session.is_some_and(|s| task.claude_session_id == *s);
+        if own && task.lifecycle == Lifecycle::Open && !text.trim().is_empty() {
+            self.shown
+                .lock()
+                .map_err(|_| crate::errors::AppError::Storage)?
+                .insert(task.id.to_string(), text_mark(text));
+            self.notifier.reply_completed(&task.id, text, key);
+        }
+        Ok(())
+    }
+
+    /// Takes the displayed mark of the task and says whether `Stop` text equals it.
+    pub(crate) fn take_shown(&self, id: &TaskId, final_text: &str) -> bool {
+        // no-mut: remove needs &mut
+        let mark = self.shown.lock().ok().and_then(|mut m| m.remove(id.as_str()));
+        already_shown(mark, final_text)
+    }
+
+    /// Forgets the displayed mark of the task: a new turn starts.
+    pub(crate) fn clear_shown(&self, id: &TaskId) {
+        // no-mut: remove needs &mut
+        if let Ok(mut m) = self.shown.lock() {
+            m.remove(id.as_str());
+        }
+    }
+
     /// Hands a completed reply of a `Stop` to the notifier. Call it before the turn record closes.
     ///
     /// The key holds the task id and the id of the turn the reply closes. A repeated `Stop` finds that turn
