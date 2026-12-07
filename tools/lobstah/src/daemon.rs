@@ -300,7 +300,12 @@ pub fn run(dirs: &Dirs, exe: &Path) -> Result<(), DaemonError> {
     ensure_state_dir(&dirs.state)?;
     let _lock = try_lock(&dirs.state.join(LOCK_NAME))?;
     // The store opens before the socket exists, so a refused file leaves nothing of ours behind.
+    let telegram = crate::telegram_thread::prepare(dirs);
     let tasks = build_tasks(dirs, &socket, exe)?;
+    let tasks = match &telegram {
+        Some(t) => tasks.with_notifier(t.notifier()),
+        None => tasks,
+    };
     // One boot check, before the socket serves. It reads tmux and never starts or kills a session.
     tasks.reconcile_boot();
     // Search is a side feature. An index failure logs one fixed line and the daemon runs without it.
@@ -323,7 +328,7 @@ pub fn run(dirs: &Dirs, exe: &Path) -> Result<(), DaemonError> {
         Some(s) => state.with_search(s),
         None => state,
     });
-    let poll = crate::telegram_thread::start(dirs, &stop);
+    let poll = telegram.map(|t| t.spawn(&stop)).unwrap_or_default();
     let served = serve(&listener, &state, &stop);
     stop.store(true, Ordering::Relaxed);
     crate::telegram_thread::finish(poll);

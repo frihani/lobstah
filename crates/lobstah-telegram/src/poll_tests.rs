@@ -306,7 +306,9 @@ fn an_over_cap_single_update_is_skipped_with_one_log_line() {
         r.logs.iter().filter(|l| l.as_str() == "telegram: update over the size cap skipped, offset 7").count(),
         1
     );
-    assert!(total(&r.events).is_zero());
+    // Stricter than T2: a skip is now followed by one backoff step, so a run of oversize updates cannot spin.
+    assert!(total(&r.events) >= Duration::from_millis(750));
+    assert!(total(&r.events) <= Duration::from_secs(1));
 }
 
 #[test]

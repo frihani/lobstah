@@ -1,0 +1,77 @@
+//! The `Notifier` port: how a use case tells the outside world that a task's topic should change.
+//! A use case never waits on it. The adapter writes rows and wakes its own thread.
+
+use std::sync::Arc;
+
+use crate::errors::AppError;
+use crate::tasks::Tasks;
+use lobstah_core::ids::TaskId;
+use lobstah_core::task::Lifecycle;
+use lobstah_core::telegram::Phase;
+
+/// Receives topic changes. Every method returns at once and never fails the use case.
+pub trait Notifier: Send + Sync {
+    /// The topic of task `id` should show `title` in `phase`. A task with no topic gets one. Calls are idempotent.
+    fn topic_changed(&self, id: &TaskId, title: &str, phase: Phase);
+
+    /// The task is about to be deleted. Its topic, if it has one, gets a farewell that outlives the task (SPEC 31.1).
+    /// The caller holds the task guard and has not yet removed the rows. Nothing creates a topic or deletes one.
+    fn task_deleted(&self, _id: &TaskId, _title: &str) {}
+
+    /// Queues `text` for the task's topic. Only the test RPC calls it. The default refuses.
+    fn queue_text(&self, _id: &TaskId, _text: &str, _alert: bool) -> bool {
+        false
+    }
+}
+
+/// The default. It does nothing, so a daemon without Telegram has no Telegram code on its path.
+pub struct NoNotifier;
+
+impl Notifier for NoNotifier {
+    fn topic_changed(&self, _id: &TaskId, _title: &str, _phase: Phase) {}
+}
+
+/// The phase a topic shows for a lifecycle state.
+pub(crate) const fn phase_of(lifecycle: Lifecycle) -> Phase {
+    match lifecycle {
+        Lifecycle::Open => Phase::Active,
+        Lifecycle::Done => Phase::Done,
+        Lifecycle::Archived => Phase::Archived,
+    }
+}
+
+impl Tasks {
+    /// Sets the notifier. The daemon calls it once at start.
+    #[must_use]
+    pub fn with_notifier(self, notifier: Arc<dyn Notifier>) -> Self {
+        Self { notifier, ..self }
+    }
+
+    /// Queues `text` for the task through the notifier. Returns false when the notifier refuses.
+    ///
+    /// # Errors
+    ///
+    /// Fails with the lookup error.
+    pub fn queue_notifier_text(&self, selector: &str, text: &str, alert: bool) -> Result<bool, AppError> {
+        let task = self.get_task(selector)?;
+        Ok(self.notifier.queue_text(&task.id, text, alert))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_lifecycle_has_its_phase() {
+        assert_eq!(phase_of(Lifecycle::Open), Phase::Active);
+        assert_eq!(phase_of(Lifecycle::Done), Phase::Done);
+        assert_eq!(phase_of(Lifecycle::Archived), Phase::Archived);
+    }
+
+    #[test]
+    fn the_default_notifier_refuses_text() {
+        let id = TaskId::from_bytes([1; 16]);
+        assert!(!NoNotifier.queue_text(&id, "x", false));
+    }
+}

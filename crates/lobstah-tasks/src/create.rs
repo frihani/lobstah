@@ -1,12 +1,14 @@
 //! Create, list, get and rename.
 
 use crate::errors::AppError;
+use crate::notify::phase_of;
 use crate::ports::{Created, NewTask, SessionSpec, TaskRecord};
 use crate::tasks::{Tasks, check_cwd, check_launch};
 use lobstah_core::ids::{ClaudeSessionId, RuntimeId, TaskId};
 use lobstah_core::naming::{self, Candidate, Selection};
 use lobstah_core::state::{Recovery, Runtime, Turn};
 use lobstah_core::task::Lifecycle;
+use lobstah_core::telegram::Phase;
 
 impl Tasks {
     /// Creates a task and starts its terminal session. The title is the last part of the directory until the first prompt gives a better one.
@@ -82,6 +84,7 @@ impl Tasks {
             let _ = self.tmux.kill_session(&tmux_session);
             return Err(e);
         }
+        self.notifier.topic_changed(&id, &record.title, Phase::Active);
         Ok(Created { task_id: id, runtime_id, tmux_session })
     }
 
@@ -132,6 +135,7 @@ impl Tasks {
         let now = self.clock.now();
         self.store.set_title(&task.id, &title, &now)?;
         self.rename_folder_of(&task, &title);
+        self.notifier.topic_changed(&task.id, &title, phase_of(task.lifecycle));
         Ok(TaskRecord { title, updated_at: now, ..task })
     }
 }

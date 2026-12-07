@@ -107,4 +107,37 @@ pub(super) const MIGRATIONS: &[&str] = &[
         id INTEGER PRIMARY KEY CHECK (id = 1),
         next_offset INTEGER NOT NULL
     ) STRICT;",
+    // One forum topic per task (TELEGRAM_PLAN slice T3). `closed` is written only after Telegram confirms.
+    // `recreate_ok_at` is the earliest time (Unix ms) a gone topic may be replaced: 0 for a first topic,
+    // -1 for a replacement until a send, an edit, a close or a reopen of it is confirmed.
+    "CREATE TABLE telegram_topics (
+        task_id TEXT PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
+        chat_id INTEGER NOT NULL,
+        thread_id INTEGER NOT NULL,
+        current_title TEXT NOT NULL,
+        closed INTEGER NOT NULL DEFAULT 0 CHECK (closed IN (0, 1)),
+        recreate_ok_at INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+    ) STRICT;",
+    // The Telegram outbox: redacted text only. Times are Unix milliseconds. `group_id` ties the chunks of one message.
+    // A `farewell` row outlives its task: `task_id` is NULL, it holds the chat and thread itself (`text` is the title)
+    // and `step` counts the calls done: 0 message, 1 relabel, 2 close (SPEC 31.1).
+    "CREATE TABLE telegram_outbox (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        task_id TEXT REFERENCES tasks(id) ON DELETE CASCADE,
+        chat_id INTEGER NOT NULL DEFAULT 0,
+        thread_id INTEGER NOT NULL DEFAULT 0,
+        step INTEGER NOT NULL DEFAULT 0 CHECK (step BETWEEN 0 AND 2),
+        group_id INTEGER NOT NULL DEFAULT 0,
+        kind TEXT NOT NULL CHECK (kind IN ('message', 'topic_active', 'topic_done', 'topic_archived', 'farewell')),
+        text TEXT NOT NULL,
+        event_key TEXT UNIQUE,
+        alert INTEGER NOT NULL DEFAULT 0 CHECK (alert IN (0, 1)),
+        state TEXT NOT NULL DEFAULT 'queued' CHECK (state IN ('queued', 'sent')),
+        attempts INTEGER NOT NULL DEFAULT 0,
+        next_try_at INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL
+    ) STRICT;
+    CREATE INDEX telegram_outbox_task ON telegram_outbox (task_id, state, id);",
 ];

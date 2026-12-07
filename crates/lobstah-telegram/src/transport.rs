@@ -56,6 +56,14 @@ fn map_error(e: &ureq::Error) -> TelegramError {
     }
 }
 
+/// A read error. A body over the cap is `TooLarge` for a 2xx reply and `BadResponse` for any other status.
+fn body_error(e: &ureq::Error, status: u16) -> TelegramError {
+    match map_error(e) {
+        TelegramError::TooLarge if !(200..300).contains(&status) => TelegramError::BadResponse,
+        other => other,
+    }
+}
+
 impl UreqTransport {
     pub fn new(token: Token, base: BaseUrl, total: Duration) -> Self {
         Self { token, base, agent: agent(total), total }
@@ -77,8 +85,12 @@ impl UreqTransport {
             .send(&payload[..])
             .map_err(|e| map_error(&e))?;
         let status = reply.status().as_u16();
-        let bytes =
-            reply.body_mut().with_config().limit(MAX_BODY_BYTES as u64).read_to_vec().map_err(|e| map_error(&e))?;
+        let bytes = reply
+            .body_mut()
+            .with_config()
+            .limit(MAX_BODY_BYTES as u64)
+            .read_to_vec()
+            .map_err(|e| body_error(&e, status))?;
         Envelope::from_body(status, &bytes, &self.token)
     }
 }

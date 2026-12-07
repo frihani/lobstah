@@ -3,7 +3,7 @@
 
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
@@ -124,7 +124,24 @@ fn wait(hold: Duration, stop: &AtomicBool) {
     }
 }
 
-fn serve(listener: &TcpListener, script: &Mutex<Vec<Reply>>, calls: &Mutex<Vec<Call>>, stop: &AtomicBool) {
+/// The answer for a send method with no script left: a growing topic id or message id, or `true`.
+fn default_body(method: &str, counter: &AtomicI64) -> Option<String> {
+    let n = counter.fetch_add(1, Ordering::SeqCst);
+    match method {
+        "createForumTopic" => Some(format!(r#"{{"ok":true,"result":{{"message_thread_id":{}}}}}"#, 1000 + n)),
+        "sendMessage" => Some(format!(r#"{{"ok":true,"result":{{"message_id":{}}}}}"#, 1 + n)),
+        "editForumTopic" | "closeForumTopic" | "reopenForumTopic" => Some(r#"{"ok":true,"result":true}"#.to_owned()),
+        _ => None,
+    }
+}
+
+fn serve(
+    listener: &TcpListener,
+    script: &Mutex<Vec<Reply>>,
+    calls: &Mutex<Vec<Call>>,
+    stop: &AtomicBool,
+    counter: &AtomicI64,
+) {
     while !stop.load(Ordering::SeqCst) {
         // no-mut: read and write need &mut
         let Ok((mut s, _)) = listener.accept() else {
@@ -135,13 +152,17 @@ fn serve(listener: &TcpListener, script: &Mutex<Vec<Reply>>, calls: &Mutex<Vec<C
         let _ = s.set_read_timeout(Some(Duration::from_secs(5)));
         let call = parse(&read_request(&mut s));
         let found = pick(script, &call.method);
+        let call_method = call.method.clone();
         calls.lock().unwrap_or_else(PoisonError::into_inner).push(call);
         match found {
             Some(r) => {
                 wait(r.hold, stop);
                 answer(&mut s, r.status, &r.body);
             }
-            None => answer(&mut s, 404, r#"{"ok":false,"error_code":404,"description":"Not Found"}"#),
+            None => match default_body(&call_method, counter) {
+                Some(body) => answer(&mut s, 200, &body),
+                None => answer(&mut s, 404, r#"{"ok":false,"error_code":404,"description":"Not Found"}"#),
+            },
         }
     }
 }
@@ -155,7 +176,8 @@ impl FakeBot {
         let stop = Arc::new(AtomicBool::new(false));
         let (c, st) = (Arc::clone(&calls), Arc::clone(&stop));
         let script = Mutex::new(script);
-        let handle = thread::spawn(move || serve(&listener, &script, &c, &st));
+        let counter = AtomicI64::new(0);
+        let handle = thread::spawn(move || serve(&listener, &script, &c, &st, &counter));
         Ok(Self { port, calls, stop, handle: Some(handle) })
     }
 

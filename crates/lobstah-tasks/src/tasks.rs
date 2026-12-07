@@ -3,9 +3,10 @@
 use crate::delayed::Delayed;
 use crate::errors::AppError;
 use crate::folder::FolderPlan;
+use crate::notify::{NoNotifier, Notifier};
 use crate::ports::{Clock, IdSource, LaunchConfig, TaskStore, Tmux};
 use lobstah_core::ids::{ClaudeSessionId, RuntimeId, TaskId};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 /// Refuses a directory that is empty, relative, or holds a NUL, newline or `#`. Existence is left to tmux.
 pub(crate) fn check_cwd(cwd: &str) -> Result<(), AppError> {
@@ -47,6 +48,8 @@ pub struct Tasks {
     pub(crate) changing: Mutex<()>,
     /// The delayed deliveries. Held for a moment only, never across a wait or a call to a port.
     pub(crate) delayed: Mutex<Delayed>,
+    /// Told when a topic should change. It never blocks.
+    pub(crate) notifier: Arc<dyn Notifier>,
 }
 
 impl Tasks {
@@ -57,7 +60,17 @@ impl Tasks {
         ids: Box<dyn IdSource>,
         launch: LaunchConfig,
     ) -> Self {
-        Self { store, tmux, clock, ids, launch, folders: None, changing: Mutex::new(()), delayed: Mutex::default() }
+        Self {
+            store,
+            tmux,
+            clock,
+            ids,
+            launch,
+            folders: None,
+            changing: Mutex::new(()),
+            delayed: Mutex::default(),
+            notifier: Arc::new(NoNotifier),
+        }
     }
 
     /// Turns on the planned folder path. The daemon calls it once at start.

@@ -79,6 +79,14 @@ struct RenameParams {
 }
 
 #[derive(Deserialize)]
+struct QueueParams {
+    selector: String,
+    text: String,
+    #[serde(default)]
+    alert: bool,
+}
+
+#[derive(Deserialize)]
 struct GetParams {
     selector: String,
 }
@@ -275,6 +283,14 @@ fn dispatch(state: &State, request: &Request) -> Response {
         "task.rename" => {
             with(id, params, |p: RenameParams| one_view(tasks, &tasks.rename_task(&p.selector, &p.title)?))
         }
+        // Test only: the notifier refuses unless the Telegram base is a loopback override.
+        "telegram.queue" => with(id, params, |p: QueueParams| {
+            if tasks.queue_notifier_text(&p.selector, &p.text, p.alert)? {
+                Ok(json!({"queued": true}))
+            } else {
+                Err(AppError::InvalidInput("the test queue is off"))
+            }
+        }),
         "task.complete" => with(id, params, |p: ForceParams| {
             let m = tasks.complete_task(&p.selector, force_of(p.force))?;
             Ok(

@@ -105,6 +105,13 @@ fn a_body_over_the_cap_is_refused() {
 }
 
 #[test]
+fn a_non_2xx_body_over_the_cap_is_a_bad_response() {
+    let big = vec![b' '; MAX_BODY_BYTES + 10];
+    let (got, _) = get_me(http("500 Internal Server Error", &big));
+    assert_eq!(got, Err(TelegramError::BadResponse));
+}
+
+#[test]
 fn a_closed_port_is_unreachable() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let base = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());

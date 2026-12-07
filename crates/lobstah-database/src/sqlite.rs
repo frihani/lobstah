@@ -344,17 +344,21 @@ mod rows;
 mod search;
 mod search_db;
 mod telegram;
+mod telegram_outbox;
 mod turns;
 pub use import::{HISTORY_TABLES, HistoryTable, Imported};
 use migrations::MIGRATIONS;
 use owner::{check_owner, check_owner_open, create_private};
 use rows::{COLUMNS, insert_row, row_to_task};
 pub use search_db::SearchDb;
+pub use telegram_outbox::{Enqueued, OUTBOX_CAP_PER_TASK, OutboxRow, TopicRow};
 
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tests_inputs;
+#[cfg(test)]
+mod tests_outbox;
 #[cfg(test)]
 mod tests_reminders;
 #[cfg(test)]

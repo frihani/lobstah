@@ -1,4 +1,4 @@
-.PHONY: acceptance acceptance-stage1 acceptance-stage2 acceptance-stage3 acceptance-stage4 acceptance-stage5 acceptance-stage6 acceptance-stage7 acceptance-stage8 acceptance-stage9 acceptance-stage10 acceptance-stage11 acceptance-stage12 acceptance-stage13 acceptance-stage14 acceptance-stage15 acceptance-stage16 acceptance-stage17 acceptance-stage18 acceptance-stage19 acceptance-stage20 acceptance-stage21 acceptance-stage22 acceptance-stage23 acceptance-stage24 acceptance-stage25 acceptance-stage26 acceptance-stage27 acceptance-stage28 fmt fmt-check lint test layers no-mut check vuln ci build install
+.PHONY: acceptance acceptance-stage1 acceptance-stage2 acceptance-stage3 acceptance-stage4 acceptance-stage5 acceptance-stage6 acceptance-stage7 acceptance-stage8 acceptance-stage9 acceptance-stage10 acceptance-stage11 acceptance-stage12 acceptance-stage13 acceptance-stage14 acceptance-stage15 acceptance-stage16 acceptance-stage17 acceptance-stage18 acceptance-stage19 acceptance-stage20 acceptance-stage21 acceptance-stage22 acceptance-stage23 acceptance-stage24 acceptance-stage25 acceptance-stage26 acceptance-stage27 acceptance-stage28 acceptance-stage29 fmt fmt-check lint test layers no-mut check vuln ci build install
 
 fmt:
 	cargo fmt --all
@@ -185,4 +185,9 @@ acceptance-stage28:
 	@test -n "$(LOBSTAH_BIN)" || { echo "acceptance-stage28: set LOBSTAH_BIN to the binary under test"; exit 1; }
 	@test -n "$(LOBSTAH_ACC_GO_BIN)" || { echo "acceptance-stage28: set LOBSTAH_ACC_GO_BIN to the original binary"; exit 1; }
 	cargo test --locked -p lobstah-e2e --test guards --test acceptance --test tasks --test settings --test resume --test recover --test setup --test create --test tmuxconf --test doctor --test title --test folders --test run --test keep --test runsend --test moves --test stopesc --test sync --test delete --test purge --test turns --test search --test search2 --test find --test reminders --test reminders2 --test input --test firing --test idle --test telegram --test telegram2 -- --test-threads=1
+
+acceptance-stage29:
+	@test -n "$(LOBSTAH_BIN)" || { echo "acceptance-stage29: set LOBSTAH_BIN to the binary under test"; exit 1; }
+	@test -n "$(LOBSTAH_ACC_GO_BIN)" || { echo "acceptance-stage29: set LOBSTAH_ACC_GO_BIN to the original binary"; exit 1; }
+	cargo test --locked -p lobstah-e2e --test guards --test acceptance --test tasks --test settings --test resume --test recover --test setup --test create --test tmuxconf --test doctor --test title --test folders --test run --test keep --test runsend --test moves --test stopesc --test sync --test delete --test purge --test turns --test search --test search2 --test find --test reminders --test reminders2 --test input --test firing --test idle --test telegram --test telegram2 --test telegram3 --test telegram3b -- --test-threads=1
 

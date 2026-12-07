@@ -1,6 +1,17 @@
-//! The sender allowlist for Telegram updates (SPEC 46). Pure: the adapter reads the update and passes the facts.
+//! The pure Telegram rules, with no network and no storage (`no_std`).
 //!
-//! Only ids and the update kind are read here. No text, no name and no chat title.
+//! 1. The sender allowlist for updates (SPEC 46): only ids and the update kind are read, never a text or a name.
+//! 2. Outgoing text: `Outgoing` redacts on construction, and `split` cuts it by UTF-16 units (SPEC 81.4).
+//! 3. Topic titles: `Title` redacts, adds the tick or wastebasket prefix and fits the name limit (SPEC 28).
+//! 4. Failure classes: `classify_failure` maps a Bot API failure to retry, gone topic, done, drop or stop.
+
+mod errors;
+mod outgoing;
+mod title;
+
+pub use errors::{Class, Failure, TOPIC_GONE_TEXTS, classify_failure};
+pub use outgoing::{MESSAGE_UNITS, Outgoing, split, utf16_len};
+pub use title::{DELETED_PREFIX, DONE_PREFIX, Phase, TITLE_UNITS, Title};
 
 /// The kind of one update. Anything the bot does not use is `Other`, a channel post included.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

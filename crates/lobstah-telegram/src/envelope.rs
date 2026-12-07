@@ -51,14 +51,18 @@ impl Envelope {
     ///
     /// # Errors
     ///
-    /// Fails with `TokenRejected` for 401 and 404, `TooLarge` for a body over the cap, and `BadResponse` for a body
+    /// Fails with `TokenRejected` for 401 and 404, `TooLarge` for a 2xx body over the cap, `BadResponse` for a non-2xx body over the cap, and `BadResponse` for a body
     /// that is not the expected JSON, or an `ok: true` reply with a failing status.
     pub fn from_body(status: u16, body: &[u8], token: &Token) -> Result<Self, TelegramError> {
         if matches!(status, 401 | 404) {
             return Err(TelegramError::TokenRejected);
         }
         if body.len() > MAX_BODY_BYTES {
-            return Err(TelegramError::TooLarge);
+            return Err(if (200..300).contains(&status) {
+                TelegramError::TooLarge
+            } else {
+                TelegramError::BadResponse
+            });
         }
         let raw: Raw = serde_json::from_slice(body).map_err(|_| TelegramError::BadResponse)?;
         if raw.ok && !(200..300).contains(&status) {

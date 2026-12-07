@@ -3,5 +3,8 @@
 pub mod sqlite;
 pub mod store;
 
-pub use sqlite::{HISTORY_TABLES, HistoryTable, Imported, SearchDb, SqliteStore, StoreError};
+pub use sqlite::{
+    Enqueued, HISTORY_TABLES, HistoryTable, Imported, OUTBOX_CAP_PER_TASK, OutboxRow, SearchDb, SqliteStore,
+    StoreError, TopicRow,
+};
 pub use store::MemoryStore;

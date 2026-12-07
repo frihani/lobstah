@@ -170,7 +170,7 @@ impl<T: BotTransport> Poller<'_, T> {
             return (offset, Some(backoff.next(self.pacer.jitter())));
         }
         (self.log)(&format!("telegram: update over the size cap skipped, offset {offset}"));
-        (next, None)
+        (next, Some(backoff.next(self.pacer.jitter())))
     }
 
     /// Returns the next offset and false when an offset could not be saved. The unsaved update is not handled.

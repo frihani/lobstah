@@ -7,8 +7,10 @@ mod base;
 mod client;
 mod envelope;
 mod error;
+mod outbox;
 mod poll;
 mod token;
+mod topics;
 mod transport;
 mod update;
 
@@ -18,13 +20,19 @@ pub use client::{
 };
 pub use envelope::{Envelope, MAX_BODY_BYTES, MAX_DESCRIPTION_CHARS};
 pub use error::TelegramError;
+pub use outbox::{
+    LoopState, MAX_AGE_MS, MAX_ATTEMPTS, OutboxRow, OutboxStore, Rest, RowKind, SendLoop, StoreFault, Topic, TopicStore,
+};
 pub use poll::{
     Allowed, BACKOFF_CAP, OffsetError, OffsetStore, Pacer, Poller, RETRY_AFTER_CAP, STOP_STEP, SystemPacer,
     UpdateHandler,
 };
 pub use token::{Token, TokenError, load_token};
+pub use topics::{MessageSent, SEND_TIMEOUT, TopicCreated};
 pub use transport::{CONNECT_TIMEOUT, GET_ME_TIMEOUT, GET_UPDATES_TIMEOUT, UreqTransport};
 
+#[cfg(test)]
+mod outbox_tests;
 #[cfg(test)]
 mod poll_tests;
 #[cfg(test)]

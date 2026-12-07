@@ -18,6 +18,7 @@ mod launch;
 mod lifecycle;
 mod moveplan;
 mod moves;
+mod notify;
 mod ports;
 mod purge;
 mod recover;
@@ -47,6 +48,7 @@ pub use keep::{FolderDisk, Kept, Probe};
 pub use launch::{HELP_VERSION, flag_name, owned_advice, owned_flag};
 pub use lifecycle::Deleted;
 pub use moves::{MoveFail, MoveReq, Parents};
+pub use notify::{NoNotifier, Notifier};
 pub use ports::{
     Attached, Clock, Created, Force, HookEvent, IdSource, Key, LaunchConfig, LiveSession, Moved, NewTask, RuntimeInfo,
     SessionSpec, TaskRecord, TaskStore, Tmux,

@@ -52,8 +52,15 @@ pub struct BotClient<T> {
     transport: T,
 }
 
+/// A shared transport: the poll thread and the send thread hold one `Arc`, so the token is loaded once.
+impl<T: BotTransport + ?Sized> BotTransport for std::sync::Arc<T> {
+    fn call(&self, method: &str, body: &Value, timeout: Duration) -> Result<Envelope, TelegramError> {
+        (**self).call(method, body, timeout)
+    }
+}
+
 /// The `result` of an `ok: true` reply, or the mapped error.
-fn result_of(env: Envelope) -> Result<Value, TelegramError> {
+pub(crate) fn result_of(env: Envelope) -> Result<Value, TelegramError> {
     if !env.ok {
         return Err(match env.error_code {
             Some(401 | 404) => TelegramError::TokenRejected,
@@ -70,6 +77,10 @@ fn result_of(env: Envelope) -> Result<Value, TelegramError> {
 impl<T: BotTransport> BotClient<T> {
     pub const fn new(transport: T) -> Self {
         Self { transport }
+    }
+
+    pub(crate) const fn transport(&self) -> &T {
+        &self.transport
     }
 
     /// Asks Telegram who the token belongs to.

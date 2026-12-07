@@ -388,3 +388,27 @@ The default sandbox sets `LOBSTAH_TELEGRAM_API_BASE` to `http://127.0.0.1:9`, a 
 5. t05: a 429 with `retry_after` 1 delays the next call by at least 1 s.
 6. t06: SIGTERM stops the daemon within 3 s while a long poll is open.
 7. t07: `enabled: false` makes no call. `enabled: true` without `poll: true` makes no call and logs that polling is off.
+
+## Stage 29: Telegram topics and the outbox
+
+Files: `tests/telegram3.rs` and `tests/telegram3b.rs`. Run: `make acceptance-stage29`. The fake Bot API answers `createForumTopic`, `editForumTopic`, `closeForumTopic`, `reopenForumTopic` and `sendMessage`, and scripts an error reply per method.
+The daemon accepts the test RPC that queues a text only with a loopback base, so each case uses the fake.
+
+1. A secret in a text reaches the fake redacted. The raw value is in no request body, no daemon log and no file but the database. Messages are silent.
+2. A 9000 character text arrives as three messages in order.
+3. A gone topic gives one new topic for two waiting rows, then the resend.
+4. A 429 and a 500 are retried. A 400 drops the chunk and the rest of its message.
+5. Rows queued before a restart go out after it.
+6. A full queue logs one warning with ids only.
+7. A slow send does not delay `list` or the RPC.
+8. Rename, complete, reopen and archive call `editForumTopic`, `closeForumTopic` and `reopenForumTopic` as built.
+9. Without `poll`, create, rename, done and reopen make no call and queue no row.
+10. A task title with a secret gives a redacted topic name.
+11. A reopen of an archived task whose topic is gone (the fake answers the reopen's `editForumTopic` with the gone error) gives one new `createForumTopic` and one `sendMessage` with the fixed text, and no `reopenForumTopic`.
+
+The second file, `telegram3b.rs`, covers delete and purge:
+
+12. `delete` sends "This task was deleted." to the topic, relabels it with the wastebasket prefix and closes it, in that order. It never calls `deleteForumTopic` and never creates a topic.
+13. `purge` of an archived empty task follows the same three calls.
+14. A task with no topic (its create failed) makes no `sendMessage` or `closeForumTopic` call on delete.
+15. With `poll` off, `delete` and `purge` call nothing, and the database holds no outbox row and no topic row.

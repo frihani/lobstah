@@ -171,6 +171,9 @@ fn error_mapping() {
     assert_eq!(me(500, r#"{"ok":true,"result":{"id":1}}"#), Err(TelegramError::BadResponse));
     let big = format!(r#"{{"ok":true,"result":{{"id":1}},"pad":"{}"}}"#, "a".repeat(MAX_BODY_BYTES));
     assert_eq!(me(200, &big), Err(TelegramError::TooLarge));
+    for status in [400, 429, 500, 503] {
+        assert_eq!(me(status, &big), Err(TelegramError::BadResponse), "{status}");
+    }
 }
 
 #[test]
