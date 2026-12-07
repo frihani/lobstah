@@ -7,6 +7,7 @@
 use lobstah_core::telegram::{Class, DONE_PREFIX, Outgoing, Phase, Title};
 
 use super::{Fail, OutboxRow, RECREATE_GAP_MS, RECREATED_TEXT, SendLoop, Topic};
+use crate::cards::parse_keyboard;
 use crate::client::BotTransport;
 use crate::error::TelegramError;
 
@@ -34,7 +35,26 @@ impl<T: BotTransport> SendLoop<'_, T> {
     /// A reply that has no task: it goes to the chat and thread the row holds.
     fn send_direct(&self, row: &OutboxRow) -> Result<(), Fail> {
         let text = Outgoing::new(&row.text);
-        self.client.send_message(row.chat_id, row.thread_id, &text, !row.alert).map(|_| ()).map_err(Fail::from)
+        let Some(card) = self.outbox.card_of(row.id).map_err(|_| Fail::Store)? else {
+            return self
+                .client
+                .send_message(row.chat_id, row.thread_id, &text, !row.alert)
+                .map(|_| ())
+                .map_err(Fail::from);
+        };
+        let Some(rows) = parse_keyboard(&card.keyboard) else {
+            (self.log)(&format!("telegram: row {} has a keyboard that does not parse, sent without it", row.id));
+            return self
+                .client
+                .send_message(row.chat_id, row.thread_id, &text, !row.alert)
+                .map(|_| ())
+                .map_err(Fail::from);
+        };
+        let sent = self.client.send_with_keyboard(row.chat_id, row.thread_id, &text, !row.alert, Some(&rows))?;
+        if self.outbox.card_sent(card.card_id, sent.message_id).is_err() {
+            (self.log)(&format!("telegram: card {} message id not saved", card.card_id));
+        }
+        Ok(())
     }
 
     pub(super) fn send_text(&self, row: &OutboxRow) -> Result<(), Fail> {

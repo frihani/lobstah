@@ -457,9 +457,19 @@ Run with `make acceptance-stage32`. The files are `tests/telegram6.rs` and `test
 6. `/run ls` gets the fixed refusal and nothing is typed.
 7. `/delete`, `/purge`, `/delete x`, `/DELETE` and `/clear` get the unknown reply. The task stays, and nothing is typed.
 8. `/done` in General and `/tasks` in a topic get a hint.
-9. Callbacks are not built. Not covered.
+9. Callbacks of a `/run` card are covered by `tests/telegram7.rs` (items 15 to 23). Other cards are not built.
 10. A command from another user or another chat, and `/done@otherbot`, get no reply and change nothing.
 11. A secret in `/rename`, `/delete` and `/run` is in no daemon log and no reply.
 12. `tests/telegram6b.rs` d01: `/done` on a WORKING turn is refused and the task stays OPEN and WORKING.
 13. d02 `/archive`, d03 `/reopen` after `/done`, d04 a command in a thread with no task. A refused `/rename` title is not reachable from Telegram: an empty title is the usage reply.
 14. d05 `/esc` on a WORKING turn replies `Interrupted.` and the turn is WAITING. The pane byte is not checked.
+15. `tests/telegram7.rs` r01: `/run` with four stored commands offers exactly 3 buttons, newest first. No callback data holds command text.
+16. r02: a tap clears the buttons before the pane gets input, types `! command` once and is answered `Running.`.
+17. r03: a second tap on the same button types nothing more and is answered `Already handled`.
+18. r04: seven forged taps are each answered `Already handled`. Then a real tap on the same card still runs.
+19. r05: a foreign user and a foreign chat get no answer and change nothing. The owner's tap in the same batch runs.
+20. r06: `/run` with no stored command replies `No recent command to run.` and sends no card.
+21. r07: a tap while the turn is WORKING types nothing, answers `Not run.` and replies the fixed topic line.
+22. r08: a second `/run` replaces the first card. A tap on the old message is `Already handled`. The new card works.
+23. r09: no request body or daemon file holds the secret of a stored command. The label shows `[redacted]`. The pane gets the exact command.
+Each case that waits for a stable send count does so before it scripts the card message id: the mirrored replies of stored commands also use `sendMessage`.

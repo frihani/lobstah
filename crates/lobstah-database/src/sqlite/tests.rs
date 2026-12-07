@@ -483,7 +483,7 @@ fn migration_eight_adds_the_reply_table_to_a_version_seven_database() {
     drop(conn);
     let store = SqliteStore::open(&dir.db()).unwrap();
     assert_eq!(store.schema_version().unwrap(), MIGRATIONS.len());
-    assert_eq!(MIGRATIONS.len(), 18);
+    assert_eq!(MIGRATIONS.len(), 19);
     store.insert(&task(1, "a")).unwrap();
     store.add_reply(&tid(1), "x", "t", 10).unwrap();
     assert_eq!(store.replies(&tid(1)).unwrap(), ["x"]);
@@ -497,7 +497,7 @@ fn migration_nine_adds_the_first_prompt_and_the_reply_delete_keeps_the_task() {
     conn.execute_batch(&format!("{old}\nPRAGMA application_id = {APPLICATION_ID}; PRAGMA user_version = 8;")).unwrap();
     drop(conn);
     let store = SqliteStore::open(&dir.db()).unwrap();
-    assert_eq!(store.schema_version().unwrap(), 18);
+    assert_eq!(store.schema_version().unwrap(), 19);
     store.insert(&task(1, "a")).unwrap();
     assert_eq!(store.first_prompt(&tid(1)).unwrap(), "");
     store.set_first_prompt(&tid(1), "first").unwrap();
@@ -585,7 +585,7 @@ fn migration_fifteen_adds_the_activity_column_empty_for_old_tasks() {
     .unwrap();
     drop(conn);
     let store = SqliteStore::open(&dir.db()).unwrap();
-    assert_eq!(store.schema_version().unwrap(), 18);
+    assert_eq!(store.schema_version().unwrap(), 19);
     let id = TaskId::parse("00000000-0000-4000-8000-000000000001").unwrap();
     assert_eq!(store.last_activity(&id).unwrap(), "", "an old task has no activity time");
     store.touch_activity(&id, "2030-01-02T03:04:05Z").unwrap();

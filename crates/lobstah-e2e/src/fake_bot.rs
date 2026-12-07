@@ -131,7 +131,11 @@ fn default_body(method: &str, counter: &AtomicI64) -> Option<String> {
     match method {
         "createForumTopic" => Some(format!(r#"{{"ok":true,"result":{{"message_thread_id":{}}}}}"#, 1000 + n)),
         "sendMessage" => Some(format!(r#"{{"ok":true,"result":{{"message_id":{}}}}}"#, 1 + n)),
-        "editForumTopic" | "closeForumTopic" | "reopenForumTopic" => Some(r#"{"ok":true,"result":true}"#.to_owned()),
+        "editForumTopic"
+        | "closeForumTopic"
+        | "reopenForumTopic"
+        | "answerCallbackQuery"
+        | "editMessageReplyMarkup" => Some(r#"{"ok":true,"result":true}"#.to_owned()),
         _ => None,
     }
 }

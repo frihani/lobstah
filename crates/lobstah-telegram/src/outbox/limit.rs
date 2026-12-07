@@ -59,6 +59,11 @@ impl LoopState {
     }
 }
 
+/// Ids only: "of task A" for a task row, "of thread 7" for a farewell row, which has no task.
+pub(super) fn who(row: &super::OutboxRow) -> String {
+    if row.task_id.is_empty() { format!("of thread {}", row.thread_id) } else { format!("of task {}", row.task_id) }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

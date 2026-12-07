@@ -5,6 +5,7 @@ use std::time::Duration;
 use lobstah_core::telegram::{Class, Failure, Outgoing, Title, classify_failure};
 use serde_json::{Value, json};
 
+use crate::cards::Button;
 use crate::client::{BotClient, BotTransport, result_of};
 use crate::error::TelegramError;
 
@@ -42,7 +43,7 @@ fn id_of(result: &Value, field: &str) -> Result<i64, TelegramError> {
 }
 
 impl<T: BotTransport> BotClient<T> {
-    fn call(&self, method: &str, body: &Value) -> Result<Value, TelegramError> {
+    pub(crate) fn call(&self, method: &str, body: &Value) -> Result<Value, TelegramError> {
         result_of(self.transport().call(method, body, SEND_TIMEOUT)?)
     }
 
@@ -90,10 +91,29 @@ impl<T: BotTransport> BotClient<T> {
         text: &Outgoing,
         silent: bool,
     ) -> Result<MessageSent, TelegramError> {
-        let mut body = json!({"chat_id": chat_id, "text": text.as_str(), "disable_notification": silent}); // no-mut: the thread key is added below
+        self.send_with_keyboard(chat_id, thread_id, text, silent, None)
+    }
+
+    /// Like `send_message`, with an optional inline keyboard (`reply_markup.inline_keyboard`).
+    ///
+    /// # Errors
+    ///
+    /// Same as `send_message`.
+    pub fn send_with_keyboard(
+        &self,
+        chat_id: i64,
+        thread_id: i64,
+        text: &Outgoing,
+        silent: bool,
+        keyboard: Option<&[Vec<Button>]>,
+    ) -> Result<MessageSent, TelegramError> {
+        let mut body = json!({"chat_id": chat_id, "text": text.as_str(), "disable_notification": silent}); // no-mut: keys are added below
         // Thread 0 means no thread: a reply in General omits the key.
         if thread_id > 0 {
             body["message_thread_id"] = json!(thread_id);
+        }
+        if let Some(rows) = keyboard {
+            body["reply_markup"] = crate::cards::keyboard_value(rows);
         }
         Ok(MessageSent { message_id: id_of(&self.call("sendMessage", &body)?, "message_id")? })
     }

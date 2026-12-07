@@ -61,6 +61,13 @@ impl OutboxStore for Db {
     fn set_step(&self, id: i64, step: u32) -> Result<(), StoreFault> {
         self.store.telegram_set_step(id, step).map_err(|_| StoreFault)
     }
+    fn card_of(&self, row_id: i64) -> Result<Option<lobstah_telegram::CardSend>, StoreFault> {
+        let found = self.store.telegram_row_card(row_id).map_err(|_| StoreFault)?;
+        Ok(found.map(|c| lobstah_telegram::CardSend { card_id: c.card_id, keyboard: c.keyboard }))
+    }
+    fn card_sent(&self, card_id: i64, message_id: i64) -> Result<(), StoreFault> {
+        self.store.telegram_card_set_message(card_id, message_id).map_err(|_| StoreFault)
+    }
 }
 
 impl TopicStore for Db {
@@ -167,6 +174,18 @@ impl Notify {
                 (self.log)(&format!("telegram: reply write failed for thread {thread_id}"));
                 false
             }
+        }
+    }
+
+    /// Queues a fixed line with a keyboard for a thread of the chat. The labels are already redacted.
+    pub fn card(&self, thread_id: i64, text: &str, keyboard: &str, card_id: i64) -> bool {
+        let line = Outgoing::new(text);
+        match self.store.telegram_enqueue_card(self.chat_id, thread_id, &line, keyboard, card_id, now_ms()) {
+            Ok(()) => {
+                let _ = self.wake.send(());
+                true
+            }
+            Err(_) => false,
         }
     }
 

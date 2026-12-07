@@ -220,7 +220,7 @@ fn c06_run_with_text_is_refused_and_nothing_is_typed() {
     rig_with(|r| {
         let before = pane(r);
         ask(r, TOPIC, "/run ls", "There is no free-text shell. Use /run and tap a button.");
-        ask(r, TOPIC, "/run", "The run menu is not built yet.");
+        ask(r, TOPIC, "/run", "No recent command to run.");
         assert_eq!(pane(r), before);
     });
 }

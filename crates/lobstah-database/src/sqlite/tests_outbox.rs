@@ -66,7 +66,7 @@ fn migrations_seventeen_and_eighteen_apply_to_a_version_sixteen_database() {
     conn.execute_batch(&format!("{old}\nPRAGMA application_id = {APPLICATION_ID}; PRAGMA user_version = 16;")).unwrap();
     drop(conn);
     let store = SqliteStore::open(&path).unwrap();
-    assert_eq!(store.schema_version().unwrap(), 18);
+    assert_eq!(store.schema_version().unwrap(), 19);
     let t = task(2);
     store.insert_provisional(&t).unwrap();
     let id = t.id.as_str();
@@ -250,4 +250,62 @@ fn a_thread_finds_its_task_and_a_direct_reply_has_no_task() {
     assert_eq!((rows[0].kind.as_str(), rows[0].text.as_str()), ("message", "fixed"));
     store.delete(&t.id).unwrap();
     assert_eq!(store.telegram_heads_due(10).unwrap().len(), 1);
+}
+
+#[test]
+fn a_card_is_taken_once_and_only_for_its_own_message() {
+    let s = scratch("cards-take");
+    let (store, task) = open(&s);
+    let id = store.telegram_card_create(&task, "run", 5, 7, "[\"a\",\"b\"]", 1).unwrap();
+    assert_eq!(store.telegram_card(id).unwrap().unwrap().message_id, None);
+    store.telegram_card_set_message(id, 90).unwrap();
+    for (chat, thread, msg) in [(6, 7, 90), (5, 8, 90), (5, 7, 91)] {
+        assert_eq!(store.telegram_card_take(id, chat, thread, msg).unwrap(), None);
+    }
+    assert_eq!(store.telegram_card(id).unwrap().unwrap().state, "open");
+    let taken = store.telegram_card_take(id, 5, 7, 90).unwrap().unwrap();
+    assert_eq!((taken.payload.as_str(), taken.state.as_str()), ("[\"a\",\"b\"]", "used"));
+    assert_eq!(store.telegram_card_take(id, 5, 7, 90).unwrap(), None);
+    assert_eq!(store.telegram_card_take(id + 1, 5, 7, 90).unwrap(), None);
+}
+
+#[test]
+fn an_unsent_card_cannot_be_taken() {
+    let s = scratch("cards-unsent");
+    let (store, task) = open(&s);
+    let id = store.telegram_card_create(&task, "run", 5, 7, "[]", 1).unwrap();
+    assert_eq!(store.telegram_card_take(id, 5, 7, 0).unwrap(), None);
+}
+
+#[test]
+fn the_newest_open_card_and_the_cancel() {
+    let s = scratch("cards-cancel");
+    let (store, task) = open(&s);
+    assert_eq!(store.telegram_card_latest_open(&task, "run").unwrap(), None);
+    let a = store.telegram_card_create(&task, "run", 5, 7, "[]", 1).unwrap();
+    let b = store.telegram_card_create(&task, "run", 5, 7, "[]", 2).unwrap();
+    let other = store.telegram_card_create(&task, "reopen", 5, 7, "x", 3).unwrap();
+    assert_eq!(store.telegram_card_latest_open(&task, "run").unwrap().unwrap().id, b);
+    let gone = store.telegram_card_cancel_open(&task, "run").unwrap();
+    assert_eq!(gone.iter().map(|c| c.id).collect::<Vec<_>>().len(), 2);
+    assert_eq!(store.telegram_card(a).unwrap().unwrap().state, "cancelled");
+    assert_eq!(store.telegram_card(other).unwrap().unwrap().state, "open");
+    assert_eq!(store.telegram_card_latest_open(&task, "run").unwrap(), None);
+    store.telegram_card_set_message(a, 1).unwrap();
+    assert_eq!(store.telegram_card_take(a, 5, 7, 1).unwrap(), None);
+}
+
+#[test]
+fn a_card_row_keeps_its_keyboard_and_a_delete_removes_the_card() {
+    let s = scratch("cards-row");
+    let (store, task) = open(&s);
+    let id = store.telegram_card_create(&task, "run", 5, 7, "[]", 1).unwrap();
+    store.telegram_enqueue_card(5, 7, &Outgoing::new("Tap."), "[[{\"text\":\"a\"}]]", id, 2).unwrap();
+    let row = store.telegram_heads_due(10).unwrap().remove(0);
+    let got = store.telegram_row_card(row.id).unwrap().unwrap();
+    assert_eq!((got.card_id, got.keyboard.as_str()), (id, "[[{\"text\":\"a\"}]]"));
+    store.telegram_enqueue_direct(5, 7, &Outgoing::new("plain"), 3).unwrap();
+    assert_eq!(store.telegram_row_card(row.id + 1).unwrap(), None);
+    store.delete(&TaskId::from_bytes([1; 16])).unwrap();
+    assert_eq!(store.telegram_card(id).unwrap(), None);
 }

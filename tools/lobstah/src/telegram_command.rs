@@ -11,7 +11,6 @@ use crate::telegram_handler::{GENERAL, Handler, NO_TASK, To};
 
 pub const UNKNOWN: &str = "Unknown command. Send /help in General for the list.";
 pub const NO_SHELL: &str = "There is no free-text shell. Use /run and tap a button.";
-pub const RUN_NOT_BUILT: &str = "The run menu is not built yet.";
 pub const TOPIC_ONLY: &str = "That command works in a task topic only.";
 pub const GENERAL_ONLY: &str = "That command works in General only.";
 pub const NEW_USAGE: &str = "Usage: /new followed by the first prompt.";
@@ -44,10 +43,9 @@ const LIST_TITLE: usize = 40;
 
 /// Every fixed line, for the tests.
 #[cfg(test)]
-const ALL: [&str; 29] = [
+const ALL: [&str; 28] = [
     UNKNOWN,
     NO_SHELL,
-    RUN_NOT_BUILT,
     TOPIC_ONLY,
     GENERAL_ONLY,
     NEW_USAGE,
@@ -101,6 +99,9 @@ impl Handler {
             Ok(None) => return self.say(to, NO_TASK),
             Err(_) => return (self.log)("telegram: the topic lookup failed"),
         };
+        if name == Name::Run {
+            return self.run_menu(to, thread, &id);
+        }
         let tasks = self.state.tasks();
         let line = match name {
             Name::Status => self.status_line(&id),
@@ -128,7 +129,7 @@ impl Handler {
                 Err(AppError::InvalidInput(_)) => RENAME_REFUSED.to_owned(),
                 Err(_) => FAILED.to_owned(),
             },
-            _ => RUN_NOT_BUILT.to_owned(),
+            _ => return,
         };
         self.say(to, &line);
     }

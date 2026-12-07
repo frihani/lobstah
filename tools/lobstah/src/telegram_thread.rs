@@ -82,8 +82,8 @@ impl Telegram {
         let log = log_sink();
         let transport = Arc::new(UreqTransport::new(self.token, self.base, GET_UPDATES_TIMEOUT));
         let mut handles = Vec::new(); // no-mut: filled below
-        let (poll_stop, poll_transport, me_transport) =
-            (Arc::clone(stop), Arc::clone(&transport), Arc::clone(&transport));
+        let (poll_stop, poll_transport, me_transport, wire_transport) =
+            (Arc::clone(stop), Arc::clone(&transport), Arc::clone(&transport), Arc::clone(&transport));
         let (allowed, backoff_base, offsets) = (self.allowed, self.backoff_base, self.offsets);
         let (handler_notify, handler_store, cwd) = (Arc::clone(&self.notify), Arc::clone(&self.store), self.cwd);
         let poll = std::thread::Builder::new().name("telegram-poll".to_owned()).spawn(move || {
@@ -96,6 +96,7 @@ impl Telegram {
                 chat_id: allowed.chat_id,
                 cwd,
                 log: log_sink(),
+                wire: Box::new(BotClient::new(wire_transport)),
                 me: Box::new(move || {
                     BotClient::new(Arc::clone(&me_transport)).get_me().ok().and_then(|me| me.username)
                 }),

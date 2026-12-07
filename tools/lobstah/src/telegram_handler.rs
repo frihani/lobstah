@@ -75,6 +75,8 @@ pub struct Handler {
     /// The working directory of a new task: `workspace.tasks` of the config. `None` when it is not set.
     pub cwd: Option<String>,
     pub log: Log,
+    /// The direct calls of a card: the callback answer and the clearing of buttons.
+    pub wire: Box<dyn crate::telegram_card::CardWire>,
     /// Asks `getMe` for the bot username. It runs at most once per command with an `@suffix`, until one call succeeds.
     pub me: Box<dyn Fn() -> Option<String> + Send + Sync>,
     /// The cached answer of `me`. Only a success is kept. After a failure the `@suffix` counts as another bot this time.
@@ -195,6 +197,9 @@ impl UpdateHandler for Handler {
     }
 
     fn incoming(&self, update: &Incoming) {
+        if let Some(tap) = update.callback() {
+            return self.callback(tap);
+        }
         let text = update.text().unwrap_or_default();
         if update.message.content == Content::Text {
             match parse_command(text, self.username(text).as_deref()) {

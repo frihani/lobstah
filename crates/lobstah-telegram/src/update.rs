@@ -99,6 +99,18 @@ pub struct Incoming {
     pub facts: UpdateFacts,
     pub message: MessageFacts,
     text: Option<String>,
+    callback: Option<CallbackFacts>,
+}
+
+/// What a button tap carries. `data` is kept only when it fits the Bot API bound of 64 bytes.
+#[derive(Clone, PartialEq, Eq)]
+pub struct CallbackFacts {
+    pub query_id: String,
+    pub data: Option<String>,
+    pub chat_id: i64,
+    pub message_id: i64,
+    /// The topic of the message. `None` for General.
+    pub thread_id: Option<i64>,
 }
 
 impl Incoming {
@@ -107,11 +119,24 @@ impl Incoming {
     pub fn text(&self) -> Option<&str> {
         self.text.as_deref()
     }
+
+    /// The tap, for a callback query that names a message.
+    #[must_use]
+    pub const fn callback(&self) -> Option<&CallbackFacts> {
+        self.callback.as_ref()
+    }
 }
 
 impl std::fmt::Debug for Incoming {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "Incoming({:?}, {:?}, text {})", self.facts, self.message, self.text.is_some())
+        write!(
+            f,
+            "Incoming({:?}, {:?}, text {}, callback {})",
+            self.facts,
+            self.message,
+            self.text.is_some(),
+            self.callback.is_some()
+        )
     }
 }
 
@@ -135,13 +160,57 @@ pub fn incoming(value: &Value) -> Option<Incoming> {
             None => (Content::Unsupported, thread_of(m), None),
         },
     };
-    Some(Incoming { facts, message: MessageFacts { kind: facts.kind, content, thread_id }, text })
+    let callback = callback_of(value, facts.kind);
+    Some(Incoming { facts, message: MessageFacts { kind: facts.kind, content, thread_id }, text, callback })
+}
+
+/// The longest callback data the Bot API sends.
+const DATA_MAX: usize = lobstah_core::telegram::callback::DATA_MAX;
+
+fn callback_of(value: &Value, kind: Kind) -> Option<CallbackFacts> {
+    if kind != Kind::CallbackQuery {
+        return None;
+    }
+    let q = value.get("callback_query")?.as_object()?;
+    let m = q.get("message")?.as_object()?;
+    Some(CallbackFacts {
+        query_id: q.get("id")?.as_str()?.to_owned(),
+        data: q.get("data").and_then(Value::as_str).filter(|d| d.len() <= DATA_MAX).map(str::to_owned),
+        chat_id: m.get("chat")?.get("id")?.as_i64()?,
+        message_id: m.get("message_id")?.as_i64()?,
+        thread_id: thread_of(m),
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_callback_keeps_the_query_data_and_message_ids() {
+        let m = json!({"message_id": 90, "message_thread_id": 7, "is_topic_message": true, "chat": {"id": 22}});
+        let v =
+            json!({"update_id": 6, "callback_query": {"id": "q1", "data": "r:1:0", "from": {"id": 11}, "message": m}});
+        let c = incoming(&v).unwrap();
+        let cb = c.callback().unwrap();
+        assert_eq!(
+            (cb.query_id.as_str(), cb.data.as_deref(), cb.chat_id, cb.message_id, cb.thread_id),
+            ("q1", Some("r:1:0"), 22, 90, Some(7))
+        );
+        assert!(c.text().is_none());
+    }
+
+    #[test]
+    fn long_data_a_missing_message_and_a_plain_message_give_no_usable_tap() {
+        let m = json!({"message_id": 90, "chat": {"id": 22}});
+        let long = json!({"update_id": 1, "callback_query": {"id": "q", "data": "x".repeat(65), "from": {"id": 11}, "message": m}});
+        assert_eq!(incoming(&long).unwrap().callback().unwrap().data, None);
+        let none = json!({"update_id": 2, "callback_query": {"id": "q", "data": "r:1:0", "from": {"id": 11}}});
+        assert!(incoming(&none).unwrap().callback().is_none());
+        let text = json!({"update_id": 3, "message": {"text": "x", "from": {"id": 11}, "chat": {"id": 22}}});
+        assert!(incoming(&text).unwrap().callback().is_none());
+    }
 
     #[test]
     fn a_message_keeps_ids_only() {

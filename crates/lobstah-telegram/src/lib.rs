@@ -4,6 +4,7 @@
 //! No error text holds a URL, a token or a response body.
 
 mod base;
+mod cards;
 mod client;
 mod envelope;
 mod error;
@@ -15,6 +16,7 @@ mod transport;
 mod update;
 
 pub use base::{API_BASE_ENV, BaseUrl, BaseUrlError, DEFAULT_BASE};
+pub use cards::{Button, CardSend, keyboard_json, parse_keyboard};
 pub use client::{
     ALLOWED_UPDATES, Batch, BotClient, BotTransport, LONG_POLL_SECS, Me, UPDATES_LIMIT, UPDATES_LIMIT_ONE,
 };
@@ -30,7 +32,7 @@ pub use poll::{
 pub use token::{Token, TokenError, load_token};
 pub use topics::{MessageSent, SEND_TIMEOUT, TopicCreated};
 pub use transport::{CONNECT_TIMEOUT, GET_ME_TIMEOUT, GET_UPDATES_TIMEOUT, UreqTransport};
-pub use update::{Incoming, incoming};
+pub use update::{CallbackFacts, Incoming, incoming};
 
 #[cfg(test)]
 mod outbox_tests;

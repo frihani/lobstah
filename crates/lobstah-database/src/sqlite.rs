@@ -344,6 +344,7 @@ mod rows;
 mod search;
 mod search_db;
 mod telegram;
+mod telegram_cards;
 mod telegram_outbox;
 mod turns;
 pub use import::{HISTORY_TABLES, HistoryTable, Imported};
@@ -351,6 +352,7 @@ use migrations::MIGRATIONS;
 use owner::{check_owner, check_owner_open, create_private};
 use rows::{COLUMNS, insert_row, row_to_task};
 pub use search_db::SearchDb;
+pub use telegram_cards::{CardRow, RowCard};
 pub use telegram_outbox::{Enqueued, OUTBOX_CAP_PER_TASK, OutboxRow, TopicRow};
 
 #[cfg(test)]

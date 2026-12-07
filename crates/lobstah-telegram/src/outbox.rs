@@ -14,6 +14,7 @@ mod limit;
 mod topic;
 
 pub use limit::LoopState;
+use limit::who;
 
 use crate::client::{BotClient, BotTransport};
 use crate::error::TelegramError;
@@ -136,6 +137,22 @@ pub trait OutboxStore {
     fn set_step(&self, _id: i64, _step: u32) -> Result<(), StoreFault> {
         Ok(())
     }
+    /// The card of a direct row. The default: none.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the store cannot be read.
+    fn card_of(&self, _row_id: i64) -> Result<Option<crate::cards::CardSend>, StoreFault> {
+        Ok(None)
+    }
+    /// Stores the message id of a sent card.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the id cannot be written.
+    fn card_sent(&self, _card_id: i64, _message_id: i64) -> Result<(), StoreFault> {
+        Ok(())
+    }
 }
 
 pub trait TopicStore {
@@ -193,11 +210,6 @@ impl From<TelegramError> for Fail {
     fn from(e: TelegramError) -> Self {
         Self::Telegram(e)
     }
-}
-
-/// Ids only: "of task A" for a task row, "of thread 7" for a farewell row, which has no task.
-fn who(row: &OutboxRow) -> String {
-    if row.task_id.is_empty() { format!("of thread {}", row.thread_id) } else { format!("of task {}", row.task_id) }
 }
 
 #[derive(PartialEq, Eq)]

@@ -140,4 +140,20 @@ pub(super) const MIGRATIONS: &[&str] = &[
         created_at INTEGER NOT NULL
     ) STRICT;
     CREATE INDEX telegram_outbox_task ON telegram_outbox (task_id, state, id);",
+    // Telegram inline-button cards (TELEGRAM_PLAN slice T6). `payload` stays local: for `run` it lists the offered command
+    // lines as stored. An outbox row may carry a keyboard (redacted labels and callback data) and the card it belongs to.
+    "CREATE TABLE telegram_cards (
+        id INTEGER PRIMARY KEY,
+        task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL CHECK (kind IN ('run', 'reopen')),
+        chat_id INTEGER NOT NULL,
+        thread_id INTEGER NOT NULL,
+        message_id INTEGER,
+        payload TEXT NOT NULL,
+        state TEXT NOT NULL DEFAULT 'open' CHECK (state IN ('open', 'used', 'cancelled')),
+        created_at INTEGER NOT NULL
+    ) STRICT;
+    CREATE INDEX telegram_cards_task ON telegram_cards (task_id, kind, state);
+    ALTER TABLE telegram_outbox ADD COLUMN keyboard TEXT;
+    ALTER TABLE telegram_outbox ADD COLUMN card_id INTEGER REFERENCES telegram_cards(id) ON DELETE SET NULL;",
 ];
