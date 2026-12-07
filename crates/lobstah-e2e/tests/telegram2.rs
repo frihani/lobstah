@@ -1,6 +1,6 @@
 //! Stage 28: the Telegram long poll, the stored offset and the allowlist, against a fake Bot API on loopback.
 //! The token and the message texts are made-up values. Every case points the daemon at the fake, so nothing leaves the machine.
-//! The handler is a stub: an accepted update is logged by id and nothing else happens.
+//! The updates are service messages, which the handler drops after the id-only `accepted` line (T4a).
 //! Each test skips when `LOBSTAH_BIN` is unset or `LOBSTAH_ACC_ORIGINAL=1`.
 
 #![expect(clippy::unwrap_used, reason = "tests may unwrap")]
@@ -34,7 +34,8 @@ fn rig(fake: &FakeBot, config: &str, backoff_ms: u64) -> Option<Sandbox> {
 }
 
 fn msg(id: i64, user: i64, chat: i64) -> Value {
-    json!({"update_id": id, "message": {"message_id": 1, "text": TEXT, "from": {"id": user, "is_bot": false}, "chat": {"id": chat}}})
+    // A service message: the handler drops it quietly, so these stub-era cases still see only the id-only log lines.
+    json!({"update_id": id, "message": {"message_id": 1, "forum_topic_edited": {"name": TEXT}, "from": {"id": user, "is_bot": false}, "chat": {"id": chat}}})
 }
 
 fn batch(updates: &[Value]) -> String {

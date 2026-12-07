@@ -111,6 +111,11 @@ pub struct State {
 }
 
 impl State {
+    /// The use cases, for the Telegram handler.
+    pub(crate) const fn tasks(&self) -> &Tasks {
+        &self.tasks
+    }
+
     pub fn new(tasks: Tasks, socket: &Path) -> Self {
         let info = Info {
             version: env!("CARGO_PKG_VERSION").to_owned(),
@@ -328,7 +333,7 @@ pub fn run(dirs: &Dirs, exe: &Path) -> Result<(), DaemonError> {
         Some(s) => state.with_search(s),
         None => state,
     });
-    let poll = telegram.map(|t| t.spawn(&stop)).unwrap_or_default();
+    let poll = telegram.map(|t| t.spawn(&stop, Arc::clone(&state))).unwrap_or_default();
     let served = serve(&listener, &state, &stop);
     stop.store(true, Ordering::Relaxed);
     crate::telegram_thread::finish(poll);

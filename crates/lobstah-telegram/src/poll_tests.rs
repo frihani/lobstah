@@ -64,11 +64,16 @@ impl OffsetStore for Flaky<'_> {
 struct Seen<'a> {
     store: &'a Mem,
     log: RefCell<Vec<(i64, i64)>>,
+    /// The ids of the updates that reached `incoming`.
+    reached: RefCell<Vec<i64>>,
 }
 
 impl UpdateHandler for Seen<'_> {
     fn accepted(&self, id: i64) {
         self.log.borrow_mut().push((id, self.store.0.get()));
+    }
+    fn incoming(&self, update: &Incoming) {
+        self.reached.borrow_mut().push(update.facts.update_id);
     }
 }
 
@@ -108,6 +113,7 @@ struct Run {
     offsets: Vec<i64>,
     limits: Vec<i64>,
     handled: Vec<(i64, i64)>,
+    reached: Vec<i64>,
     events: Vec<Option<Duration>>,
     logs: Vec<String>,
     stored: i64,
@@ -124,7 +130,7 @@ fn run_with(start: i64, replies: Vec<Result<Envelope, TelegramError>>, early_sto
     let client = BotClient::new(&script);
     let store = Mem(Cell::new(start));
     let flaky = Flaky { inner: &store, writes: Cell::new(0), fail_at };
-    let seen = Seen { store: &store, log: RefCell::default() };
+    let seen = Seen { store: &store, log: RefCell::default(), reached: RefCell::default() };
     let clock = Clock { stop_after_first: early_stop.then_some(stop), ..Clock::default() };
     let logs = RefCell::new(Vec::new());
     let log = |l: &str| logs.borrow_mut().push(l.to_owned());
@@ -143,6 +149,7 @@ fn run_with(start: i64, replies: Vec<Result<Envelope, TelegramError>>, early_sto
         offsets: script.offsets.into_inner(),
         limits: script.limits.into_inner(),
         handled: seen.log.into_inner(),
+        reached: seen.reached.into_inner(),
         events: clock.events.into_inner(),
         logs: logs.into_inner(),
         stored: store.0.get(),
@@ -222,7 +229,7 @@ fn an_unreadable_store_stops_the_loop() {
         stop: Box::leak(Box::new(AtomicBool::new(false))),
     };
     let client = BotClient::new(&script);
-    let seen = Seen { store: &Mem(Cell::new(0)), log: RefCell::default() };
+    let seen = Seen { store: &Mem(Cell::new(0)), log: RefCell::default(), reached: RefCell::default() };
     let logs = RefCell::new(Vec::new());
     let log = |l: &str| logs.borrow_mut().push(l.to_owned());
     let poller = Poller {
@@ -256,6 +263,7 @@ fn a_dropped_update_advances_the_offset_and_skips_the_handler() {
     let float = json!({"update_id": 3, "message": {"from": {"id": 1.5}, "chat": {"id": 22}}});
     let r = run(0, vec![ok(&json!([msg(1, 99, 22), msg(2, 11, 22), float]))], false);
     assert_eq!(r.handled, vec![(2, 3)]);
+    assert_eq!(r.reached, vec![2]);
     assert_eq!(r.stored, 4);
     assert_eq!(r.logs.iter().filter(|l| l.contains("dropped")).count(), 2);
 }
@@ -325,4 +333,26 @@ fn an_over_cap_update_at_offset_zero_backs_off_and_is_not_skipped() {
 fn a_429_wait_is_capped() {
     let r = run(0, vec![api(429, Some(u64::MAX))], false);
     assert_eq!(total(&r.events), RETRY_AFTER_CAP);
+}
+
+struct Bodies(RefCell<Vec<Value>>);
+
+impl BotTransport for &Bodies {
+    fn call(&self, method: &str, body: &Value, _: Duration) -> Result<Envelope, TelegramError> {
+        assert_eq!(method, "sendMessage");
+        self.0.borrow_mut().push(body.clone());
+        Ok(ok(&json!({"message_id": 5})))
+    }
+}
+
+#[test]
+fn a_general_reply_has_no_thread_id_and_a_topic_reply_has_one() {
+    let seen = Bodies(RefCell::new(Vec::new()));
+    let client = BotClient::new(&seen);
+    let text = lobstah_core::telegram::Outgoing::new("fixed");
+    client.send_message(22, 0, &text, true).unwrap();
+    client.send_message(22, 7, &text, true).unwrap();
+    let bodies = seen.0.borrow();
+    assert!(bodies[0].get("message_thread_id").is_none());
+    assert_eq!(bodies[1]["message_thread_id"], 7);
 }

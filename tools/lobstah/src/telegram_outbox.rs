@@ -140,9 +140,31 @@ pub struct Notify {
     pub log: Log,
     /// True only for a loopback base: the test RPC may queue text.
     pub allow_text: bool,
+    /// The receipt text of SPEC 23.1.
+    pub ack_text: String,
+    pub chat_id: i64,
 }
 
 impl Notify {
+    /// Queues a fixed line for the topic of the task. Returns false when the write failed.
+    pub fn say(&self, id: &TaskId, text: &str) -> bool {
+        self.queue(id, RowKind::Message, &split(&Outgoing::new(text), MESSAGE_UNITS), false)
+    }
+
+    /// Queues a fixed line for a thread of the chat. The row has no task. Returns false when the write failed.
+    pub fn reply(&self, thread_id: i64, text: &str) -> bool {
+        match self.store.telegram_enqueue_direct(self.chat_id, thread_id, &Outgoing::new(text), now_ms()) {
+            Ok(()) => {
+                let _ = self.wake.send(());
+                true
+            }
+            Err(_) => {
+                (self.log)(&format!("telegram: reply write failed for thread {thread_id}"));
+                false
+            }
+        }
+    }
+
     fn queue(&self, task: &TaskId, kind: RowKind, chunks: &[Outgoing], alert: bool) -> bool {
         match self.store.telegram_enqueue(task.as_str(), kind.as_str(), chunks, None, alert, now_ms()) {
             Ok(done) => {
@@ -173,6 +195,14 @@ impl Notifier for Notify {
             Ok(false) => {}
             Err(_) => (self.log)(&format!("telegram: farewell write failed for task {id}")),
         }
+    }
+
+    fn input_delivered(&self, id: &TaskId) {
+        self.queue(id, RowKind::Message, &split(&Outgoing::new(&self.ack_text), MESSAGE_UNITS), false);
+    }
+
+    fn input_failed(&self, id: &TaskId, lost: bool) {
+        self.say(id, if lost { crate::telegram_handler::PASTE_LOST } else { crate::telegram_handler::PASTE_FAILED });
     }
 
     fn queue_text(&self, id: &TaskId, text: &str, alert: bool) -> bool {

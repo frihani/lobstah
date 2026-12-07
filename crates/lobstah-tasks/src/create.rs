@@ -10,6 +10,13 @@ use lobstah_core::state::{Recovery, Runtime, Turn};
 use lobstah_core::task::Lifecycle;
 use lobstah_core::telegram::Phase;
 
+/// Whether the first prompt of a new task is stored.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FirstPrompt {
+    Queued,
+    NotQueued,
+}
+
 impl Tasks {
     /// Creates a task and starts its terminal session. The title is the last part of the directory until the first prompt gives a better one.
     ///
@@ -19,6 +26,41 @@ impl Tasks {
     /// NUL, newline or `#`, or a launch argument with `#` or a flag Lobstah owns, [`AppError::Runtime`] when the session does not start, and [`AppError::Storage`] when the task is not saved. A session
     /// that was started is then killed by its exact name.
     pub fn create_task(&self, input: &NewTask) -> Result<Created, AppError> {
+        let _changing = self.guard()?;
+        self.create_locked(input)
+    }
+
+    /// Creates a task and queues its first prompt under one guard, so no hook runs between the two.
+    /// It never pastes: the settled start delivery sends the prompt (see `delayed`). The text stays queued if the session never starts.
+    /// When the task exists but the row is not written, the turn is ERROR and the task stays OPEN.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`AppError::InvalidInput`] for a bad source or text, and as `create_task`. Nothing exists after an error.
+    pub fn create_with_prompt(
+        &self,
+        input: &NewTask,
+        text: &str,
+        source: &str,
+    ) -> Result<(Created, FirstPrompt), AppError> {
+        if !lobstah_core::input::source_ok(source) {
+            return Err(AppError::InvalidInput("the source must be desktop, telegram, reminder or recovery"));
+        }
+        if !lobstah_core::input::text_ok(text, crate::turns::TURN_TEXT_MAX) {
+            return Err(AppError::InvalidInput("the text is empty, too long or has a control character"));
+        }
+        let _changing = self.guard()?;
+        let made = self.create_locked(input)?;
+        let now = self.clock.now();
+        let queued = self.store.queue_input(&made.task_id, text, source, &now, lobstah_core::input::QUEUE_MAX);
+        if matches!(queued, Ok(Some(_))) {
+            return Ok((made, FirstPrompt::Queued));
+        }
+        self.store.set_states(&made.task_id, Runtime::Starting, Turn::Error, &now).ok();
+        Ok((made, FirstPrompt::NotQueued))
+    }
+
+    fn create_locked(&self, input: &NewTask) -> Result<Created, AppError> {
         let cwd = input.cwd.as_str();
         check_cwd(cwd)?;
         let launch_args: Vec<&str> = input.launch_args.iter().map(String::as_str).collect();
@@ -27,7 +69,6 @@ impl Tasks {
         }
         check_launch(&launch_args)?;
         check_launch(&[&self.launch.exe, &self.launch.claude_path, &self.launch.settings_path])?;
-        let _changing = self.guard()?;
         let existing = self.store.list()?;
         let id = (0..8)
             .map(|_| TaskId::from_bytes(self.ids.uuid_bytes()))

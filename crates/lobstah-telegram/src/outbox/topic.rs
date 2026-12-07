@@ -31,7 +31,16 @@ pub(super) enum Born {
 }
 
 impl<T: BotTransport> SendLoop<'_, T> {
+    /// A reply that has no task: it goes to the chat and thread the row holds.
+    fn send_direct(&self, row: &OutboxRow) -> Result<(), Fail> {
+        let text = Outgoing::new(&row.text);
+        self.client.send_message(row.chat_id, row.thread_id, &text, !row.alert).map(|_| ()).map_err(Fail::from)
+    }
+
     pub(super) fn send_text(&self, row: &OutboxRow) -> Result<(), Fail> {
+        if row.task_id.is_empty() {
+            return self.send_direct(row);
+        }
         let task = row.task_id.as_str();
         let (topic, made) = match self.topics.topic(task).map_err(|_| Fail::Store)? {
             Some(t) => (t, false),

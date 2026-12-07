@@ -43,6 +43,7 @@ pub(super) fn send_response(tasks: &Tasks, id: &str, params: &Value) -> Response
             let why = format!("the paste failed. The input stays queued ({pending} pending)");
             Response::fail(id, ErrorCode::Internal, &why)
         }
+        Ok(Sent::Lost) => Response::fail(id, ErrorCode::Internal, "the paste failed and the input was lost"),
         Ok(Sent::Refused(route)) => {
             let (code, why) = refusal(route);
             Response::fail(id, code, &why)

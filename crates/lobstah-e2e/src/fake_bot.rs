@@ -52,6 +52,7 @@ impl Reply {
 pub struct FakeBot {
     port: u16,
     calls: Arc<Mutex<Vec<Call>>>,
+    script: Arc<Mutex<Vec<Reply>>>,
     stop: Arc<AtomicBool>,
     handle: Option<JoinHandle<()>>,
 }
@@ -175,15 +176,22 @@ impl FakeBot {
         let calls = Arc::new(Mutex::new(Vec::new()));
         let stop = Arc::new(AtomicBool::new(false));
         let (c, st) = (Arc::clone(&calls), Arc::clone(&stop));
-        let script = Mutex::new(script);
+        let script = Arc::new(Mutex::new(script));
+        let served = Arc::clone(&script);
         let counter = AtomicI64::new(0);
-        let handle = thread::spawn(move || serve(&listener, &script, &c, &st, &counter));
-        Ok(Self { port, calls, stop, handle: Some(handle) })
+        let handle = thread::spawn(move || serve(&listener, &served, &c, &st, &counter));
+        Ok(Self { port, calls, script, stop, handle: Some(handle) })
     }
 
     /// The base URL for `LOBSTAH_TELEGRAM_API_BASE`.
     pub fn base(&self) -> String {
         format!("http://127.0.0.1:{}", self.port)
+    }
+
+    /// Puts a reply before the rest of the script, so the next call of its method gets it. A test uses it to send
+    /// an update batch after the daemon is ready.
+    pub fn push_front(&self, reply: Reply) {
+        self.script.lock().unwrap_or_else(PoisonError::into_inner).insert(0, reply);
     }
 
     pub fn calls(&self) -> Vec<Call> {

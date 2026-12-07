@@ -352,3 +352,51 @@ fn recording_a_marker_removes_the_expired_markers_of_the_task() {
     assert_eq!(left.len(), 1);
     assert_eq!(left[0].text, "fresh");
 }
+
+struct Receipts(Mutex<usize>);
+
+impl crate::Notifier for Receipts {
+    fn topic_changed(&self, _id: &lobstah_core::ids::TaskId, _title: &str, _phase: lobstah_core::telegram::Phase) {}
+
+    fn input_delivered(&self, _id: &lobstah_core::ids::TaskId) {
+        *self.0.lock().unwrap() += 1;
+    }
+}
+
+fn with_receipts(app: Tasks) -> (Tasks, Arc<Receipts>) {
+    let r = Arc::new(Receipts(Mutex::new(0)));
+    (app.with_notifier(Arc::clone(&r) as Arc<dyn crate::Notifier>), r)
+}
+
+fn count(r: &Receipts) -> usize {
+    *r.0.lock().unwrap()
+}
+
+#[test]
+fn a_telegram_injection_gets_one_receipt_and_other_sources_get_none() {
+    let (mem, _tmux, app) = ready();
+    let (app, r) = with_receipts(app);
+    assert_eq!(app.send_input(&id(&mem), "one", "desktop").unwrap(), Sent::Injected);
+    assert_eq!(count(&r), 0);
+    hook(&app, &mem, "Stop", None);
+    assert_eq!(app.send_input(&id(&mem), "two", "telegram").unwrap(), Sent::Injected);
+    assert_eq!(count(&r), 1);
+    hook(&app, &mem, "Stop", None);
+    for source in ["reminder", "recovery"] {
+        assert_eq!(app.send_input(&id(&mem), "x", source).unwrap(), Sent::Injected);
+        hook(&app, &mem, "Stop", None);
+    }
+    assert_eq!(count(&r), 1);
+}
+
+#[test]
+fn a_queued_telegram_input_gets_its_receipt_when_the_queue_drains() {
+    let (mem, tmux, app) = ready();
+    let (app, r) = with_receipts(app);
+    working(&app, &mem);
+    assert!(matches!(app.send_input(&id(&mem), "later", "telegram").unwrap(), Sent::Queued { .. }));
+    assert_eq!(count(&r), 0);
+    hook(&app, &mem, "Stop", None);
+    assert_eq!(pasted(&tmux, &mem), ["later"]);
+    assert_eq!(count(&r), 1);
+}

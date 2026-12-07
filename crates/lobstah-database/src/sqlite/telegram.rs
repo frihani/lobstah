@@ -34,3 +34,37 @@ impl SqliteStore {
         .map_err(|_| AppError::Storage)
     }
 }
+
+use lobstah_core::telegram::Outgoing;
+use rusqlite::params;
+
+impl SqliteStore {
+    /// The task whose topic has this chat and thread id.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`AppError::Storage`].
+    pub fn telegram_task_of_thread(&self, chat_id: i64, thread_id: i64) -> Result<Option<String>, AppError> {
+        let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
+        let sql = "SELECT task_id FROM telegram_topics WHERE chat_id = ?1 AND thread_id = ?2";
+        conn.query_row(sql, params![chat_id, thread_id], |r| r.get(0)).optional().map_err(|_| AppError::Storage)
+    }
+
+    /// Queues one silent-by-default reply for a chat and thread. The row has no task, so a delete removes nothing.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`AppError::Storage`].
+    pub fn telegram_enqueue_direct(
+        &self,
+        chat_id: i64,
+        thread_id: i64,
+        text: &Outgoing,
+        now_ms: i64,
+    ) -> Result<(), AppError> {
+        let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
+        let sql = "INSERT INTO telegram_outbox (task_id, kind, text, chat_id, thread_id, created_at)
+                   VALUES (NULL, 'message', ?1, ?2, ?3, ?4)";
+        conn.execute(sql, params![text.as_str(), chat_id, thread_id, now_ms]).map(|_| ()).map_err(|_| AppError::Storage)
+    }
+}

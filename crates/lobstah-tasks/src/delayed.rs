@@ -6,6 +6,8 @@
 //!
 //! A task has at most one pending delivery. A second schedule for the same task changes the kind and starts nothing.
 //! A delivery that never runs claims nothing: the row stays queued for the next `Stop` or session start.
+//! A failed paste of a `telegram` head, at start or at `Stop`, tells the user through `Notifier::input_failed`.
+//! The requeued row is tried again at the next `send` to the task or the next `Stop`.
 
 use crate::deliver::Delivery;
 use crate::ports::TaskRecord;
@@ -88,12 +90,21 @@ impl Tasks {
             Kind::Start => matches!(task.turn, Turn::New | Turn::Waiting),
             Kind::Stop => task.turn == Turn::Working,
         };
-        let head_ok = match (kind, self.store.next_input(&task.id)) {
-            (Kind::Start, Ok(Some(head))) => head.source == "reminder",
-            (Kind::Stop, Ok(Some(_))) => true,
+        let head = self.store.next_input(&task.id).ok().flatten();
+        let head_ok = match (kind, &head) {
+            (Kind::Start, Some(head)) => starts_with(&head.source),
+            (Kind::Stop, Some(_)) => true,
             _ => false,
         };
-        let delivered = live && turn_ok && head_ok && matches!(self.deliver_head(task), Delivery::Done(_));
+        let outcome = if live && turn_ok && head_ok { Some(self.deliver_head(task)) } else { None };
+        let delivered = matches!(outcome, Some(Delivery::Done(_)));
+        if head.is_some_and(|h| h.source == "telegram") {
+            match outcome {
+                Some(Delivery::Failed) => self.notifier.input_failed(&task.id, false),
+                Some(Delivery::Lost) => self.notifier.input_failed(&task.id, true),
+                _ => {}
+            }
+        }
         let now = self.clock.now();
         if delivered && kind == Kind::Start {
             self.store.set_states(&task.id, task.runtime, Turn::Working, &now).ok();
@@ -102,4 +113,9 @@ impl Tasks {
             self.close_turn_record(task, None, &now);
         }
     }
+}
+
+/// The sources whose queued head the settled start delivery pastes. A desktop row keeps waiting.
+pub(crate) fn starts_with(source: &str) -> bool {
+    matches!(source, "reminder" | "telegram")
 }

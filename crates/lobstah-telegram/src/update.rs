@@ -1,6 +1,7 @@
-//! The update envelope. Only the ids the allowlist needs are kept. The text of a message is never read or held.
+//! The update envelope. `facts` keeps only the ids the allowlist needs. `incoming` adds the content kind, the topic and
+//! the text of a text message. The allowlist runs on `facts` before anything reads an `Incoming`.
 
-use lobstah_core::telegram::{Kind, UpdateFacts};
+use lobstah_core::telegram::{Content, Kind, MessageFacts, UpdateFacts};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -67,6 +68,76 @@ pub fn facts(value: &Value) -> Option<UpdateFacts> {
     })
 }
 
+/// Keys of a service message. Such a message is dropped quietly.
+const SERVICE_KEYS: [&str; 17] = [
+    "forum_topic_created",
+    "forum_topic_edited",
+    "forum_topic_closed",
+    "forum_topic_reopened",
+    "general_forum_topic_hidden",
+    "general_forum_topic_unhidden",
+    "pinned_message",
+    "new_chat_members",
+    "left_chat_member",
+    "new_chat_title",
+    "new_chat_photo",
+    "delete_chat_photo",
+    "group_chat_created",
+    "supergroup_chat_created",
+    "message_auto_delete_timer_changed",
+    "migrate_to_chat_id",
+    "migrate_from_chat_id",
+];
+
+/// The topic id of the General topic in a forum chat.
+const GENERAL_THREAD: i64 = 1;
+
+/// One update with what the router and the use cases need. The text is held only for a `Content::Text` message.
+/// `Debug` shows no text.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Incoming {
+    pub facts: UpdateFacts,
+    pub message: MessageFacts,
+    text: Option<String>,
+}
+
+impl Incoming {
+    /// The text of the message. It goes only to the task use cases, never to a log, an error or the outbox.
+    #[must_use]
+    pub fn text(&self) -> Option<&str> {
+        self.text.as_deref()
+    }
+}
+
+impl std::fmt::Debug for Incoming {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Incoming({:?}, {:?}, text {})", self.facts, self.message, self.text.is_some())
+    }
+}
+
+/// The topic of a message. General is told apart as the Bot API gives it: a message is in a topic only when
+/// `is_topic_message` is true and `message_thread_id` is not 1. A reply in General carries a thread id but no flag.
+fn thread_of(m: &serde_json::Map<String, Value>) -> Option<i64> {
+    let in_topic = m.get("is_topic_message").and_then(Value::as_bool) == Some(true);
+    let id = m.get("message_thread_id").and_then(Value::as_i64)?;
+    (in_topic && id != GENERAL_THREAD).then_some(id)
+}
+
+/// The facts of one update plus its content and topic, or `None` when it has no numeric `update_id`.
+pub fn incoming(value: &Value) -> Option<Incoming> {
+    let facts = facts(value)?;
+    let m = value.get("message").and_then(Value::as_object).filter(|_| facts.kind == Kind::Message);
+    let (content, thread_id, text) = match m {
+        None => (Content::Unsupported, None, None),
+        Some(m) if SERVICE_KEYS.iter().any(|k| m.contains_key(*k)) => (Content::Service, thread_of(m), None),
+        Some(m) => match m.get("text").and_then(Value::as_str) {
+            Some(t) => (Content::Text, thread_of(m), Some(t.to_owned())),
+            None => (Content::Unsupported, thread_of(m), None),
+        },
+    };
+    Some(Incoming { facts, message: MessageFacts { kind: facts.kind, content, thread_id }, text })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -126,5 +197,71 @@ mod tests {
     fn a_bot_sender_is_marked() {
         let v = json!({"update_id": 1, "message": {"from": {"id": 11, "is_bot": true}, "chat": {"id": 22}}});
         assert!(facts(&v).unwrap().sender_is_bot);
+    }
+
+    fn inc(m: &Value) -> Incoming {
+        incoming(&json!({"update_id": 1, "message": m})).unwrap()
+    }
+
+    fn base(extra: &Value) -> Value {
+        let mut m = json!({"from": {"id": 11}, "chat": {"id": 22}}); // no-mut: the extra keys are added below
+        for (k, v) in extra.as_object().unwrap() {
+            m[k] = v.clone();
+        }
+        m
+    }
+
+    #[test]
+    fn text_thread_and_general() {
+        let general = inc(&base(&json!({"text": "hi"})));
+        assert_eq!(
+            (general.message.content, general.message.thread_id, general.text()),
+            (Content::Text, None, Some("hi"))
+        );
+        let topic = inc(&base(&json!({"text": "hi", "message_thread_id": 7, "is_topic_message": true})));
+        assert_eq!((topic.message.content, topic.message.thread_id), (Content::Text, Some(7)));
+        let one = inc(&base(&json!({"text": "hi", "message_thread_id": 1, "is_topic_message": true})));
+        assert_eq!(one.message.thread_id, None);
+        let reply_in_general = inc(&base(&json!({"text": "hi", "message_thread_id": 55})));
+        assert_eq!(reply_in_general.message.thread_id, None);
+    }
+
+    #[test]
+    fn unsupported_kinds_have_no_text() {
+        for extra in [
+            json!({"caption": "c", "photo": [{"file_id": "x"}]}),
+            json!({"document": {"file_id": "x"}}),
+            json!({"sticker": {"file_id": "x"}}),
+            json!({"voice": {"file_id": "x"}}),
+            json!({}),
+        ] {
+            let i = inc(&base(&extra));
+            assert_eq!((i.message.content, i.text()), (Content::Unsupported, None));
+        }
+    }
+
+    #[test]
+    fn service_messages_are_service() {
+        for key in SERVICE_KEYS {
+            let i = inc(&base(&json!({ key: {"name": "t"}, "message_thread_id": 7, "is_topic_message": true})));
+            assert_eq!((i.message.content, i.text()), (Content::Service, None), "{key}");
+        }
+    }
+
+    #[test]
+    fn a_long_text_and_emoji_are_kept_whole() {
+        let long = "x".repeat(4096);
+        assert_eq!(inc(&base(&json!({"text": long}))).text().map(str::len), Some(4096));
+        let emoji = "\u{1f99e} caf\u{e9}";
+        assert_eq!(inc(&base(&json!({"text": emoji}))).text(), Some(emoji));
+    }
+
+    #[test]
+    fn debug_shows_no_text() {
+        let i = inc(&base(&json!({"text": "SECRET"})));
+        assert!(!format!("{i:?}").contains("SECRET"));
+        let c =
+            incoming(&json!({"update_id": 2, "callback_query": {"from": {"id": 11}, "message": {"chat": {"id": 22}}}}));
+        assert_eq!(c.unwrap().message.content, Content::Unsupported);
     }
 }

@@ -246,3 +246,6 @@ fn a_start_then_a_stop_schedule_keep_one_entry_and_the_later_kind() {
     let r = row(&mem, 0);
     assert_eq!((r.lifecycle, r.turn, pending(&app, &mem)), (lobstah_core::task::Lifecycle::Open, Turn::Working, 0));
 }
+
+#[path = "first_prompt.rs"]
+mod first_prompt;

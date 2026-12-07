@@ -1,11 +1,11 @@
-//! The Telegram poll thread: the start rules, the database offset and the stub handler.
+//! The Telegram poll thread: the start rules, the database offset and the wiring of the handler.
 //!
-//! An accepted update is consumed and not acted on in this slice. No log line holds a token, a URL or message text.
+//! No log line holds a token, a URL or message text.
 
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
-use std::sync::mpsc::{Receiver, Sender};
+use std::sync::mpsc::Receiver;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -13,20 +13,23 @@ use lobstah_database::SqliteStore;
 use lobstah_tasks::Notifier;
 use lobstah_telegram::{
     API_BASE_ENV, Allowed, BaseUrl, BotClient, GET_UPDATES_TIMEOUT, LoopState, OffsetError, OffsetStore, Poller,
-    SendLoop, SystemPacer, Token, UpdateHandler, UreqTransport, load_token,
+    SendLoop, SystemPacer, Token, UreqTransport, load_token,
 };
 
 use crate::telegram_outbox::{ChannelRest, Db, Notify};
 
-use crate::daemon::{DB_NAME, log_sink};
+use crate::daemon::{DB_NAME, State, log_sink};
 use crate::doctor_telegram::{TOKEN_FILE_ENV, token_path};
 use crate::folders;
 use crate::paths::Dirs;
+use crate::telegram_handler::Handler;
 
 /// The first backoff step in milliseconds. Only a loopback base honors it, and the e2e sandbox always uses one.
 /// A value that does not parse means one second.
 pub const BACKOFF_ENV: &str = "LOBSTAH_TELEGRAM_BACKOFF_MS";
 const JOIN_LIMIT: Duration = Duration::from_secs(2);
+/// The receipt text when `telegram.ack_text` is not set (SPEC 23.1).
+const ACK_DEFAULT: &str = "\u{1f99e} Ok";
 
 struct DbOffset(SqliteStore);
 
@@ -37,15 +40,6 @@ impl OffsetStore for DbOffset {
 
     fn store(&self, next: i64) -> Result<(), OffsetError> {
         self.0.set_telegram_offset(next).map_err(|_| OffsetError)
-    }
-}
-
-/// The stub. It logs the update id and does nothing else.
-struct Stub<'a>(&'a dyn Fn(&str));
-
-impl UpdateHandler for Stub<'_> {
-    fn accepted(&self, update_id: i64) {
-        (self.0)(&format!("telegram: update {update_id} accepted"));
     }
 }
 
@@ -72,35 +66,39 @@ pub struct Telegram {
     backoff_base: Duration,
     store: Arc<SqliteStore>,
     offsets: DbOffset,
-    wake: Sender<()>,
+    notify: Arc<Notify>,
+    cwd: Option<String>,
     woken: Receiver<()>,
 }
 
 impl Telegram {
     /// The notifier for the use cases. Its rows reach the send thread through the wake channel.
     pub fn notifier(&self) -> Arc<dyn Notifier> {
-        Arc::new(Notify {
-            store: Arc::clone(&self.store),
-            wake: self.wake.clone(),
-            log: log_sink(),
-            allow_text: !self.base.is_default(),
-        })
+        Arc::clone(&self.notify) as Arc<dyn Notifier>
     }
 
     /// Starts the poll thread and the send thread. They share one transport, so the token has one owner.
-    pub fn spawn(self, stop: &Arc<AtomicBool>) -> Vec<JoinHandle<()>> {
+    pub fn spawn(self, stop: &Arc<AtomicBool>, state: Arc<State>) -> Vec<JoinHandle<()>> {
         let log = log_sink();
         let transport = Arc::new(UreqTransport::new(self.token, self.base, GET_UPDATES_TIMEOUT));
         let mut handles = Vec::new(); // no-mut: filled below
         let (poll_stop, poll_transport) = (Arc::clone(stop), Arc::clone(&transport));
         let (allowed, backoff_base, offsets) = (self.allowed, self.backoff_base, self.offsets);
+        let handler = Handler {
+            state,
+            notify: Arc::clone(&self.notify),
+            store: Arc::clone(&self.store),
+            chat_id: allowed.chat_id,
+            cwd: self.cwd,
+            log: log_sink(),
+        };
         let poll = std::thread::Builder::new().name("telegram-poll".to_owned()).spawn(move || {
             let client = BotClient::new(poll_transport);
             let log = log_sink();
             let poller = Poller {
                 client: &client,
                 store: &offsets,
-                handler: &Stub(&*log),
+                handler: &handler,
                 pacer: &SystemPacer::default(),
                 log: &*log,
                 stop: &poll_stop,
@@ -171,7 +169,21 @@ pub fn prepare(dirs: &Dirs) -> Option<Telegram> {
     let backoff_base = backoff_base(env(BACKOFF_ENV).as_deref(), &base);
     let (wake, woken) = std::sync::mpsc::channel();
     let allowed = Allowed { user_id: t.user_id, chat_id: t.chat_id };
-    Some(Telegram { token, base, allowed, backoff_base, store: Arc::new(store), offsets: DbOffset(offs), wake, woken })
+    let cwd = match folders::load(&dirs.config, env("HOME").as_deref()) {
+        folders::Loaded::Plan(plan) => Some(plan.root),
+        _ => None,
+    };
+    let store = Arc::new(store);
+    let ack_text = t.ack_text.clone().unwrap_or_else(|| ACK_DEFAULT.to_owned());
+    let notify = Arc::new(Notify {
+        store: Arc::clone(&store),
+        wake,
+        log: log_sink(),
+        allow_text: !base.is_default(),
+        ack_text,
+        chat_id: t.chat_id,
+    });
+    Some(Telegram { token, base, allowed, backoff_base, store, offsets: DbOffset(offs), notify, cwd, woken })
 }
 
 /// Waits up to two seconds in all for the threads. A thread inside a long poll is left to the process exit.

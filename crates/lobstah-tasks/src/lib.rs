@@ -32,6 +32,7 @@ mod tests;
 mod turns;
 
 pub use commands::{DEFAULT_OFFER, MAX_OFFER, REPLIES_KEPT};
+pub use create::FirstPrompt;
 pub use delayed::{START_SETTLE, STOP_SETTLE, Scheduled};
 pub use deliver::Sent;
 pub use errors::{AppError, PasteError};

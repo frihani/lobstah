@@ -412,3 +412,23 @@ The second file, `telegram3b.rs`, covers delete and purge:
 13. `purge` of an archived empty task follows the same three calls.
 14. A task with no topic (its create failed) makes no `sendMessage` or `closeForumTopic` call on delete.
 15. With `poll` off, `delete` and `purge` call nothing, and the database holds no outbox row and no topic row.
+
+## Stage 30: incoming Telegram text
+
+Run with `make acceptance-stage30`. The files are `tests/telegram4.rs` (cases 1 to 10) and `tests/telegram4b.rs` (case 11); both include `tests/telegram4/shared.rs`. The fake Bot API gets update batches through `FakeBot::push_front`. The secret text appears only in the pane record `claude-input-<name>.log` and in the SQLite files.
+
+1. A text in General creates one task, one `createForumTopic` call and one paste in the fake Claude pane.
+2. A topic text for a waiting task is pasted once. The silent receipt `sendMessage` arrives after the paste.
+3. A topic text for a working task is queued. The queue notice arrives. The receipt arrives only after the Stop hook drains the queue.
+4. A topic text for a done task gets the reopen line. Nothing is pasted or queued.
+5. A text with U+0007 gets the refusal line. Nothing is queued.
+6. A text in a thread with no task gets "This topic has no task."
+7. A photo gets "Lobstah reads text messages only for now."
+8. A desktop send gets no receipt.
+9. After a daemon restart the same update is not handled again.
+10. The text is in no daemon log line and in no request body sent to the fake.
+11. A text from a foreign user or chat is dropped. No task is made, nothing is queued for a working task, nothing is pasted, and the fake gets no call but `getUpdates`.
+
+Stage 28 (`telegram2.rs`) now sends service messages instead of text messages, so its cases still see only the id-only lines.
+
+Stage 30 additions: c01 also checks that the pane is empty right after the `SessionStart` hook returns. c11 sends text from a foreign user and from a foreign chat, in General and in a task topic. It checks that nothing is created, queued, pasted or sent, and that the log has the id-only drop lines.

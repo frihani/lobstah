@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use crate::envelope::Envelope;
 use crate::error::TelegramError;
 use crate::transport::{GET_ME_TIMEOUT, GET_UPDATES_TIMEOUT};
-use crate::update;
+use crate::update::{self, Incoming};
 
 /// The long-poll wait, in seconds, that `getUpdates` carries.
 pub const LONG_POLL_SECS: u64 = 25;
@@ -45,6 +45,8 @@ pub struct Me {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Batch {
     pub updates: Vec<UpdateFacts>,
+    /// One entry per update, in the same order.
+    pub incoming: Vec<Incoming>,
     pub skipped: usize,
 }
 
@@ -105,8 +107,9 @@ impl<T: BotTransport> BotClient<T> {
             json!({"offset": offset, "timeout": timeout_secs, "limit": limit, "allowed_updates": ALLOWED_UPDATES});
         let result = result_of(self.transport.call("getUpdates", &body, GET_UPDATES_TIMEOUT)?)?;
         let Value::Array(items) = result else { return Err(TelegramError::BadResponse) };
-        let updates: Vec<UpdateFacts> = items.iter().filter_map(update::facts).collect();
+        let incoming: Vec<Incoming> = items.iter().filter_map(update::incoming).collect();
+        let updates: Vec<UpdateFacts> = incoming.iter().map(|i| i.facts).collect();
         let skipped = items.len().saturating_sub(updates.len());
-        Ok(Batch { updates, skipped })
+        Ok(Batch { updates, incoming, skipped })
     }
 }

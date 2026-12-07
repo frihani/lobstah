@@ -184,7 +184,8 @@ impl Tasks {
         }
     }
 
-    /// On the own-session `SessionStart` of a resumed session: schedules the paste of the head if it is a reminder.
+    /// On the own-session `SessionStart`: schedules the paste of the head if it is a reminder or a Telegram prompt.
+    /// A Telegram row never sets `stop_when_idle`: the first prompt is a normal prompt, and `clear_idle_flag` clears the flag when it submits.
     /// The paste runs after the hook reply (see `delayed`).
     /// A resume never resends the first prompt (DECISIONS 25), so the queue holds the only prompt to send.
     pub(crate) fn after_start(&self, task: &TaskRecord, before: States, next: States) -> States {
@@ -195,7 +196,7 @@ impl Tasks {
             return next;
         }
         match self.store.next_input(&task.id) {
-            Ok(Some(head)) if head.source == "reminder" => {}
+            Ok(Some(head)) if crate::delayed::starts_with(&head.source) => {}
             _ => return next,
         }
         self.schedule(task, Kind::Start);

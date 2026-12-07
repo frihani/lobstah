@@ -30,6 +30,7 @@ pub use poll::{
 pub use token::{Token, TokenError, load_token};
 pub use topics::{MessageSent, SEND_TIMEOUT, TopicCreated};
 pub use transport::{CONNECT_TIMEOUT, GET_ME_TIMEOUT, GET_UPDATES_TIMEOUT, UreqTransport};
+pub use update::{Incoming, incoming};
 
 #[cfg(test)]
 mod outbox_tests;

@@ -11,6 +11,7 @@ use lobstah_core::telegram::{Verdict, classify};
 
 use crate::client::{Batch, BotClient, BotTransport, LONG_POLL_SECS, UPDATES_LIMIT, UPDATES_LIMIT_ONE};
 use crate::error::TelegramError;
+use crate::update::Incoming;
 
 /// The longest wait after a failure.
 pub const BACKOFF_CAP: Duration = Duration::from_secs(60);
@@ -40,6 +41,8 @@ pub trait OffsetStore {
 /// Gets each accepted update, in order, after its offset is stored.
 pub trait UpdateHandler {
     fn accepted(&self, update_id: i64);
+    /// The content of an accepted update, called right after `accepted`. The default does nothing.
+    fn incoming(&self, _update: &Incoming) {}
 }
 
 /// The clock and the jitter source, so a test needs no real time.
@@ -117,7 +120,7 @@ impl<T: BotTransport> Poller<'_, T> {
         while !self.stop.load(Ordering::Relaxed) {
             let wait = match self.fetch(offset) {
                 Ok(batch) => {
-                    let (next, saved) = self.handle_batch(&batch.updates, offset);
+                    let (next, saved) = self.handle_batch(&batch, offset);
                     offset = next;
                     self.after_batch(saved, batch.skipped, &backoff)
                 }
@@ -174,9 +177,9 @@ impl<T: BotTransport> Poller<'_, T> {
     }
 
     /// Returns the next offset and false when an offset could not be saved. The unsaved update is not handled.
-    fn handle_batch(&self, updates: &[lobstah_core::telegram::UpdateFacts], from: i64) -> (i64, bool) {
+    fn handle_batch(&self, batch: &Batch, from: i64) -> (i64, bool) {
         let mut next = from; // no-mut: moves forward with each update
-        for f in updates {
+        for (f, inc) in batch.updates.iter().zip(&batch.incoming) {
             let after = f.update_id.saturating_add(1);
             if self.store.store(after).is_err() {
                 (self.log)("telegram: the offset could not be saved, update not handled");
@@ -184,7 +187,10 @@ impl<T: BotTransport> Poller<'_, T> {
             }
             next = next.max(after);
             match classify(f, self.allowed.user_id, self.allowed.chat_id) {
-                Verdict::Accept => self.handler.accepted(f.update_id),
+                Verdict::Accept => {
+                    self.handler.accepted(f.update_id);
+                    self.handler.incoming(inc);
+                }
                 Verdict::Drop(why) => {
                     let sender = f.sender_id.map_or_else(|| "none".to_owned(), |s| s.to_string());
                     (self.log)(&format!("telegram: update {} dropped: {}, sender {sender}", f.update_id, why.as_str()));

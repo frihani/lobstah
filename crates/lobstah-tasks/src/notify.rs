@@ -18,6 +18,14 @@ pub trait Notifier: Send + Sync {
     /// The caller holds the task guard and has not yet removed the rows. Nothing creates a topic or deletes one.
     fn task_deleted(&self, _id: &TaskId, _title: &str) {}
 
+    /// An input with source `telegram` reached Claude. The task's topic gets the receipt (SPEC 23.1).
+    fn input_delivered(&self, _id: &TaskId) {}
+
+    /// A delayed paste of an input with source `telegram` failed before any text reached Claude.
+    /// `lost` is false when the row is queued again: the next `send` to the task or the next `Stop` tries it again.
+    /// `lost` is true when the requeue write failed too: the input is gone.
+    fn input_failed(&self, _id: &TaskId, _lost: bool) {}
+
     /// Queues `text` for the task's topic. Only the test RPC calls it. The default refuses.
     fn queue_text(&self, _id: &TaskId, _text: &str, _alert: bool) -> bool {
         false

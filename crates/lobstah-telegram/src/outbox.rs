@@ -328,7 +328,9 @@ impl<T: BotTransport> SendLoop<'_, T> {
     }
 
     fn failed(&self, row: &OutboxRow, e: &TelegramError) -> Flow {
-        match e.class() {
+        // A reply with no task has no topic to wait for: a gone thread drops it.
+        let class = if row.task_id.is_empty() && e.class() == Class::TopicGone { Class::Drop } else { e.class() };
+        match class {
             Class::Stop => {
                 (self.log)("telegram: token rejected by Telegram, sending stopped");
                 return Flow::Stop;
@@ -347,6 +349,7 @@ impl<T: BotTransport> SendLoop<'_, T> {
     /// A drop of one chunk drops the rest of its message.
     fn drop_message(&self, row: &OutboxRow) {
         let done = match row.kind {
+            RowKind::Message if row.task_id.is_empty() => self.outbox.drop_row(row.id),
             RowKind::Message => self.outbox.drop_group(&row.task_id, row.group_id),
             RowKind::Topic(_) | RowKind::Farewell => self.outbox.drop_row(row.id),
         };

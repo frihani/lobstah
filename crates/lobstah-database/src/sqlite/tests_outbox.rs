@@ -225,3 +225,29 @@ fn the_task_title_is_readable_for_a_topic_without_a_row() {
     assert_eq!(store.telegram_task_title(&a).unwrap(), Some(("t".to_owned(), "OPEN".to_owned())));
     assert_eq!(store.telegram_task_title("none").unwrap(), None);
 }
+
+#[test]
+fn a_thread_finds_its_task_and_a_direct_reply_has_no_task() {
+    let dir = scratch("thread");
+    let store = SqliteStore::open(&dir.0.join("t.db")).unwrap();
+    let t = task(7);
+    store.insert_provisional(&t).unwrap();
+    let topic = TopicRow {
+        chat_id: 22,
+        thread_id: 501,
+        title: "t".to_owned(),
+        closed: false,
+        created_at: 1,
+        recreate_ok_at: 0,
+    };
+    store.telegram_save_topic(t.id.as_str(), &topic, 1).unwrap();
+    assert_eq!(store.telegram_task_of_thread(22, 501).unwrap().as_deref(), Some(t.id.as_str()));
+    assert_eq!(store.telegram_task_of_thread(22, 502).unwrap(), None);
+    assert_eq!(store.telegram_task_of_thread(23, 501).unwrap(), None);
+    store.telegram_enqueue_direct(22, 501, &Outgoing::new("fixed"), 5).unwrap();
+    let rows = store.telegram_heads_due(10).unwrap();
+    assert_eq!((rows.len(), rows[0].task_id.as_str(), rows[0].chat_id, rows[0].thread_id), (1, "", 22, 501));
+    assert_eq!((rows[0].kind.as_str(), rows[0].text.as_str()), ("message", "fixed"));
+    store.delete(&t.id).unwrap();
+    assert_eq!(store.telegram_heads_due(10).unwrap().len(), 1);
+}

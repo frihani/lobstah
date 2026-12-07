@@ -33,6 +33,8 @@ pub enum Sent {
     QueuedWithError { pending: usize },
     /// The paste failed before any text could reach the pane. The text stays queued, and `pending` counts it.
     PasteFailed { pending: usize },
+    /// The paste failed before any text reached the pane and the requeue write failed, so the input is lost.
+    Lost,
     /// The route is not built or not allowed. Nothing was stored.
     Refused(Route),
 }
@@ -46,6 +48,8 @@ pub(crate) enum Delivery {
     Done(i64),
     /// The paste failed before any text could reach the pane. The row is queued again, or lost if that write failed.
     Failed,
+    /// As `Failed`, and the write that queues the row again failed too: the input is lost.
+    Lost,
     /// The paste or Enter step failed after the text may have reached the pane. The row stays `DELIVERED`.
     Uncertain,
 }
@@ -106,6 +110,7 @@ impl Tasks {
             Delivery::Empty => Ok(Sent::Queued { pending: self.store.pending_inputs(&task.id)? }),
             Delivery::Storage => Err(AppError::Storage),
             Delivery::Failed => Ok(Sent::PasteFailed { pending: self.store.pending_inputs(&task.id)? }),
+            Delivery::Lost => Ok(Sent::Lost),
             // The turn stays WAITING: if Enter failed the text sits in the input box and Claude is idle. A prompt hook sets WORKING if it ran.
             // The text may have been submitted, so a pending delivery must not paste after it.
             Delivery::Uncertain => {
@@ -134,12 +139,9 @@ impl Tasks {
         match self.tmux.paste_text(&task.tmux_session, &next.text) {
             Ok(()) => {}
             Err(PasteError::NothingSent(_)) => {
-                let back = self.store.requeue_input(&task.id, next.id);
-                self.input_log(
-                    task,
-                    if matches!(back, Ok(true)) { "paste failed" } else { "paste failed, input lost" },
-                );
-                return Delivery::Failed;
+                let kept = matches!(self.store.requeue_input(&task.id, next.id), Ok(true));
+                self.input_log(task, if kept { "paste failed" } else { "paste failed, input lost" });
+                return if kept { Delivery::Failed } else { Delivery::Lost };
             }
             Err(PasteError::MaybeSent) => {
                 self.input_log(task, "paste uncertain");
@@ -150,6 +152,9 @@ impl Tasks {
             self.input_log(task, "marker write failed");
         }
         self.drop_expired_markers(task, &now);
+        if next.source == "telegram" {
+            self.notifier.input_delivered(&task.id);
+        }
         Delivery::Done(next.id)
     }
 

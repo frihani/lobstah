@@ -76,7 +76,9 @@ impl<T: BotTransport> BotClient<T> {
         self.call("reopenForumTopic", &json!({"chat_id": chat_id, "message_thread_id": thread_id})).map(|_| ())
     }
 
-    /// Sends plain text into a topic. `silent` sets `disable_notification`.
+    /// Sends plain text into a topic. A `thread_id` of 0 sends it to General, with no thread id.
+    ///
+    /// `silent` sets `disable_notification`.
     ///
     /// # Errors
     ///
@@ -88,12 +90,11 @@ impl<T: BotTransport> BotClient<T> {
         text: &Outgoing,
         silent: bool,
     ) -> Result<MessageSent, TelegramError> {
-        let body = json!({
-            "chat_id": chat_id,
-            "message_thread_id": thread_id,
-            "text": text.as_str(),
-            "disable_notification": silent,
-        });
+        let mut body = json!({"chat_id": chat_id, "text": text.as_str(), "disable_notification": silent}); // no-mut: the thread key is added below
+        // Thread 0 means no thread: a reply in General omits the key.
+        if thread_id > 0 {
+            body["message_thread_id"] = json!(thread_id);
+        }
         Ok(MessageSent { message_id: id_of(&self.call("sendMessage", &body)?, "message_id")? })
     }
 }
