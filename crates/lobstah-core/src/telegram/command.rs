@@ -37,6 +37,19 @@ pub enum Command<'a> {
     Known(Name, &'a str),
 }
 
+/// True for slash text that a task topic sends to Claude as typed: no name Lobstah owns, and not `/delete` or `/purge`.
+/// A `/run` with text is a known name, so it never passes. Another bot's command never passes.
+#[must_use]
+pub fn passes_to_claude(text: &str, bot_username: Option<&str>) -> bool {
+    if parse_command(text, bot_username) != Command::Unknown {
+        return false;
+    }
+    let head = text.split_whitespace().next().unwrap_or_default();
+    let word = head.strip_prefix('/').unwrap_or(head);
+    let name = word.split_once('@').map_or(word, |(n, _)| n);
+    !(name.eq_ignore_ascii_case("delete") || name.eq_ignore_ascii_case("purge"))
+}
+
 const NAMES: [(&str, Name); 11] = [
     ("tasks", Name::Tasks),
     ("new", Name::New),
@@ -126,6 +139,28 @@ mod tests {
         assert_eq!(parse_command("/done@x", None), Command::OtherBot);
         assert_eq!(parse_command("/done@", Some("")), Command::OtherBot);
         assert_eq!(parse_command("/done", None), Command::Known(Name::Done, ""));
+    }
+
+    #[test]
+    fn ownership_table() {
+        let cases = [
+            ("/clear", true),
+            ("/compact now", true),
+            ("/usr/bin/ls", true),
+            ("/", true),
+            ("/clear@lobstahbot", true),
+            ("/delete", false),
+            ("/PURGE x", false),
+            ("/delete@LobstahBot", false),
+            ("/run ls", false),
+            ("/status", false),
+            ("/done", false),
+            ("/clear@otherbot", false),
+            ("hello", false),
+        ];
+        for (text, want) in cases {
+            assert_eq!(passes_to_claude(text, BOT), want, "{text}");
+        }
     }
 
     #[test]

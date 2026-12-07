@@ -312,6 +312,29 @@ impl SqliteStore {
         storage(conn.execute(sql, args)).map(|_| ())
     }
 
+    /// Binds a task to an existing thread with an empty title, so the next title sync renames it. A thread that
+    /// already has a task, or a task that already has a topic, gets no row. Returns whether a row was written.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`AppError::Storage`].
+    pub fn telegram_adopt_topic(
+        &self,
+        task_id: &str,
+        chat_id: i64,
+        thread_id: i64,
+        now_ms: i64,
+    ) -> Result<bool, AppError> {
+        let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
+        let sql = "INSERT INTO telegram_topics
+                   (task_id, chat_id, thread_id, current_title, closed, recreate_ok_at, created_at, updated_at)
+                   SELECT ?1, ?2, ?3, '', 0, 0, ?4, ?4
+                   WHERE NOT EXISTS (SELECT 1 FROM telegram_topics WHERE chat_id = ?2 AND thread_id = ?3)
+                   ON CONFLICT(task_id) DO NOTHING";
+        let n = storage(conn.execute(sql, params![task_id, chat_id, thread_id, now_ms]))?;
+        Ok(n > 0)
+    }
+
     /// Removes the topic row of a task. It does not touch Telegram.
     ///
     /// # Errors

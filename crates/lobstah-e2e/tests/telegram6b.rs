@@ -144,7 +144,7 @@ fn ask(r: &Rig, thread: i64, text: &str, want: &str) {
     poll(want, || (count(r.fake, thread, want) > before).then_some(()));
 }
 
-const NO_TASK: &str = "This topic has no task.";
+const TOPIC_ONLY: &str = "That command works in a task topic only.";
 
 fn working(r: &Rig) {
     hook(r.sb, &r.t, &json!({"hook_event_name": "UserPromptSubmit", "session_id": r.t.sid, "prompt": "go"}));
@@ -186,8 +186,8 @@ fn d03_reopen_after_done_makes_the_task_open_again() {
 #[test]
 fn d04_a_known_command_in_a_thread_with_no_task_gets_the_no_task_line() {
     rig_with(|r| {
-        ask(r, 777, "/status", NO_TASK);
-        ask(r, 777, "/done", NO_TASK);
+        ask(r, 777, "/status", TOPIC_ONLY);
+        ask(r, 777, "/done", TOPIC_ONLY);
         assert!(is(r, "lifecycle", "OPEN"));
     });
 }

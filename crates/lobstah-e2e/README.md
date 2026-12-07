@@ -510,3 +510,23 @@ Run `make acceptance-stage34`. The file is `tests/telegram9.rs`. The rig is the 
 Changed in o2: the last fake Claude argv block holds `--resume` and the stored session id, and not the text.
 Changed expectation: `tests/telegram4.rs` c04 now waits for `This task is marked done.` in place of the terminal-only line.
 Not covered: a closed topic, a deleted topic, a full queue, a failed queue write and a failed resume. Unit tests cover the full queue in `reopen_with_input`, and the reply for a failed queue write and a failed resume. A closed or deleted topic is not built.
+
+## Stage 35: unlinked threads and slash text for Claude
+
+Run `make acceptance-stage35`. The file is `tests/telegram10.rs`. It has its own rig. Owner decisions 30 and 31.
+
+1. u1: a text in an unknown topic makes a `telegram` task. The thread is its topic: no `createForumTopic`. The text is pasted once after the start. The receipt goes to that thread.
+2. u2: a second text in the same thread goes to the same task. The task count stays 1.
+3. u3: `/tasks` in an unknown thread answers in that thread and makes no task.
+4. u4: `/new hello` in an unknown thread makes a task that takes over the thread.
+5. u5: the taken-over topic gets one `editForumTopic` for that thread with the task title.
+6. u6: `/clear` in a task topic reaches the fake Claude once, as typed.
+7. u7: `/delete`, `/purge` and `/run ls` in a task topic get today's lines and send nothing. Then `/clear` is pasted.
+8. u8: a foreign user or chat in an unknown thread makes no task and gets no answer.
+
+Changed expectations (owner decisions 30 and 31):
+
+- `tests/telegram4.rs` c06: a text in a thread with no task now makes a task and no `createForumTopic` is sent. It no longer expects `This topic has no task.`
+- `tests/telegram4.rs` c10: the second text in thread 999 now makes a task. The test waits for that task in place of the no-task line.
+- `tests/telegram6.rs` c07: `/clear` leaves the unknown-reply loop, because it now goes to Claude. The test is renamed.
+- `tests/telegram6b.rs` d04: `/status` and `/done` in a thread with no task get `That command works in a task topic only.`

@@ -235,6 +235,15 @@ impl Notifier for Notify {
         self.queue(id, RowKind::Topic(phase), &[Outgoing::new(title)], false);
     }
 
+    fn topic_adopted(&self, id: &TaskId, thread: i64, title: &str, phase: Phase) {
+        match self.store.telegram_adopt_topic(id.as_str(), self.chat_id, thread, now_ms()) {
+            Ok(true) => {}
+            Ok(false) => (self.log)(&format!("telegram: thread {thread} was not bound, task {id} gets its own topic")),
+            Err(_) => (self.log)(&format!("telegram: bind failed, task {id} gets its own topic")),
+        }
+        self.topic_changed(id, title, phase);
+    }
+
     fn task_deleted(&self, id: &TaskId, title: &str) {
         match self.store.telegram_queue_farewell(id.as_str(), &Outgoing::new(title), now_ms()) {
             Ok(true) => {

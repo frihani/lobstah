@@ -15,7 +15,7 @@ pub mod permission;
 mod route;
 mod title;
 
-pub use command::{Command, Name, parse_command};
+pub use command::{Command, Name, parse_command, passes_to_claude};
 pub use errors::{Class, Failure, TOPIC_GONE_TEXTS, classify_failure};
 pub use keys::{error_key, loose_reply_key, reply_key};
 pub use outgoing::{MESSAGE_UNITS, Outgoing, split, utf16_len};

@@ -106,15 +106,19 @@ fn c05_a_control_character_gets_the_refusal_line_and_nothing_is_queued() {
 }
 
 #[test]
-fn c06_a_text_in_a_thread_with_no_task_gets_the_fixed_line() {
+fn c06_a_text_in_a_thread_with_no_task_makes_a_task_that_takes_over_the_thread() {
     rig!(fake, sb, d, {
         let _ = &d;
         wait_for_poll(&fake);
         updates(&fake, &[text_in(751, Some(999), SECRET)]);
-        wait_text(&fake, 999, NO_TASK);
-        assert_eq!(sent(&fake).len(), 1);
+        poll("the task", || {
+            let r = sb.rpc("task.list", &json!({"all": true})).unwrap();
+            r["tasks"].as_array()?.iter().find(|t| t["origin"] == "telegram").map(|_| ())
+        });
+        std::thread::sleep(Duration::from_millis(500));
+        assert_eq!(count(&fake, 999, NO_TASK), 0);
         assert!(of(&fake, "createForumTopic").is_empty());
-        assert!(sb.rpc("task.list", &json!({"all": true})).unwrap()["tasks"].as_array().unwrap().is_empty());
+        assert_eq!(sb.rpc("task.list", &json!({"all": true})).unwrap()["tasks"].as_array().unwrap().len(), 1);
     });
 }
 
@@ -173,7 +177,10 @@ fn c10_the_text_is_in_no_log_line_and_no_outbox_request() {
         let _ = &d;
         let t = started(&sb, &fake, "w7", 1);
         updates(&fake, &[text_in(781, Some(501), SECRET), text_in(782, Some(999), SECRET)]);
-        wait_text(&fake, 999, NO_TASK);
+        poll("the new task", || {
+            let r = sb.rpc("task.list", &json!({"all": true})).unwrap();
+            r["tasks"].as_array()?.iter().find(|t| t["origin"] == "telegram").map(|_| ())
+        });
         wait_pane(&sb, &t, SECRET);
         wait_text(&fake, 501, ACK);
         assert!(!log(&sb).contains(SECRET) && !log(&sb).contains(TOKEN));

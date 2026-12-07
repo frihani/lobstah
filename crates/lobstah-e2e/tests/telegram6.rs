@@ -226,10 +226,10 @@ fn c06_run_with_text_is_refused_and_nothing_is_typed() {
 }
 
 #[test]
-fn c07_delete_purge_and_other_slash_text_get_the_unknown_reply_and_change_nothing() {
+fn c07_delete_and_purge_get_the_unknown_reply_and_change_nothing() {
     rig_with(|r| {
         let before = pane(r);
-        for text in ["/delete", "/purge", "/delete x", "/clear", "/DELETE"] {
+        for text in ["/delete", "/purge", "/delete x", "/DELETE"] {
             let n = count(r.fake, TOPIC, UNKNOWN);
             say(r, Some(TOPIC), text);
             poll(text, || (count(r.fake, TOPIC, UNKNOWN) > n).then_some(()));

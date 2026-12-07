@@ -46,6 +46,7 @@ pub mod telegram_outbox;
 pub mod telegram_permission;
 pub mod telegram_reopen;
 pub mod telegram_thread;
+pub mod telegram_unlinked;
 #[cfg(test)]
 pub(crate) mod testdir;
 pub mod timefmt;

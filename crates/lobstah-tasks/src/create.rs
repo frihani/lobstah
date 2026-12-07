@@ -27,7 +27,7 @@ impl Tasks {
     /// that was started is then killed by its exact name.
     pub fn create_task(&self, input: &NewTask) -> Result<Created, AppError> {
         let _changing = self.guard()?;
-        self.create_locked(input)
+        self.create_locked(input, None)
     }
 
     /// Creates a task and queues its first prompt under one guard, so no hook runs between the two.
@@ -43,6 +43,32 @@ impl Tasks {
         text: &str,
         source: &str,
     ) -> Result<(Created, FirstPrompt), AppError> {
+        self.create_prompted(input, text, source, None)
+    }
+
+    /// As `create_with_prompt`, but the task takes over the existing topic `thread` of the chat, so no topic is created.
+    /// The notifier binds the thread inside the guard, before any topic row is queued.
+    ///
+    /// # Errors
+    ///
+    /// As `create_with_prompt`.
+    pub fn create_adopting(
+        &self,
+        input: &NewTask,
+        text: &str,
+        source: &str,
+        thread: i64,
+    ) -> Result<(Created, FirstPrompt), AppError> {
+        self.create_prompted(input, text, source, Some(thread))
+    }
+
+    fn create_prompted(
+        &self,
+        input: &NewTask,
+        text: &str,
+        source: &str,
+        adopt: Option<i64>,
+    ) -> Result<(Created, FirstPrompt), AppError> {
         if !lobstah_core::input::source_ok(source) {
             return Err(AppError::InvalidInput("the source must be desktop, telegram, reminder or recovery"));
         }
@@ -50,7 +76,7 @@ impl Tasks {
             return Err(AppError::InvalidInput("the text is empty, too long or has a control character"));
         }
         let _changing = self.guard()?;
-        let made = self.create_locked(input)?;
+        let made = self.create_locked(input, adopt)?;
         let now = self.clock.now();
         let queued = self.store.queue_input(&made.task_id, text, source, &now, lobstah_core::input::QUEUE_MAX);
         if matches!(queued, Ok(Some(_))) {
@@ -60,7 +86,7 @@ impl Tasks {
         Ok((made, FirstPrompt::NotQueued))
     }
 
-    fn create_locked(&self, input: &NewTask) -> Result<Created, AppError> {
+    fn create_locked(&self, input: &NewTask, adopt: Option<i64>) -> Result<Created, AppError> {
         let cwd = input.cwd.as_str();
         check_cwd(cwd)?;
         let launch_args: Vec<&str> = input.launch_args.iter().map(String::as_str).collect();
@@ -125,7 +151,10 @@ impl Tasks {
             let _ = self.tmux.kill_session(&tmux_session);
             return Err(e);
         }
-        self.notifier.topic_changed(&id, &record.title, Phase::Active);
+        match adopt {
+            Some(thread) => self.notifier.topic_adopted(&id, thread, &record.title, Phase::Active),
+            None => self.notifier.topic_changed(&id, &record.title, Phase::Active),
+        }
         Ok(Created { task_id: id, runtime_id, tmux_session })
     }
 

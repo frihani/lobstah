@@ -14,7 +14,6 @@ use lobstah_tasks::{AppError, FirstPrompt, Log, NewTask, Sent};
 use lobstah_telegram::{Incoming, UpdateHandler};
 
 use crate::daemon::State;
-use crate::telegram_command::UNKNOWN;
 use crate::telegram_outbox::Notify;
 
 /// The thread id Telegram gives the General topic. A reply there names it.
@@ -114,13 +113,22 @@ impl Handler {
     /// Makes the task and queues the text as its first prompt. It never waits: the settled start path pastes it and queues the receipt.
     /// A failure at request time gets one fixed line. A session that never reports `SessionStart` is left to `sync` and recovery.
     pub(crate) fn new_task(&self, text: &str) {
-        let general = To::Thread(GENERAL);
+        self.new_task_in(text, None);
+    }
+
+    /// As `new_task`. With `adopt` the task takes over that existing topic, and every reply goes to it.
+    pub(crate) fn new_task_in(&self, text: &str, adopt: Option<i64>) {
+        let general = To::Thread(adopt.unwrap_or(GENERAL));
         let Some(cwd) = self.cwd.clone() else {
             (self.log)("telegram: no task made: workspace.tasks is not set");
             return self.say(&general, START_FAILED);
         };
         let input = NewTask { origin: "telegram".to_owned(), cwd, launch_args: Vec::new() };
-        match self.state.tasks().create_with_prompt(&input, text, "telegram") {
+        let made = match adopt {
+            Some(thread) => self.state.tasks().create_adopting(&input, text, "telegram", thread),
+            None => self.state.tasks().create_with_prompt(&input, text, "telegram"),
+        };
+        match made {
             Ok((_, FirstPrompt::Queued)) => {}
             Ok((made, FirstPrompt::NotQueued)) => {
                 (self.log)(&format!("telegram: task {} has no queued prompt", made.task_id));
@@ -138,13 +146,13 @@ impl Handler {
         let to = To::Thread(thread);
         match self.store.telegram_task_of_thread(self.chat_id, thread) {
             Ok(Some(id)) => self.deliver(&id, text, &to),
-            Ok(None) => self.say(&to, NO_TASK),
+            Ok(None) => self.new_task_in(text, Some(thread)),
             Err(_) => (self.log)("telegram: the topic lookup failed"),
         }
     }
 
     /// Sends the text with source `telegram`. An injection gets its receipt from the use case, so it says nothing here.
-    fn deliver(&self, selector: &str, text: &str, to: &To<'_>) {
+    pub(crate) fn deliver(&self, selector: &str, text: &str, to: &To<'_>) {
         let line = match self.state.tasks().send_input(selector, text, "telegram") {
             Ok(Sent::Injected) => return,
             Ok(Sent::Queued { .. } | Sent::QueuedWithError { .. }) => QUEUED.to_owned(),
@@ -164,7 +172,7 @@ impl Handler {
 
 impl Handler {
     /// The bot username, asked from `getMe` only when the command word of `text` has an `@`.
-    fn username(&self, text: &str) -> Option<String> {
+    pub(crate) fn username(&self, text: &str) -> Option<String> {
         let word = text.split_whitespace().next().unwrap_or_default();
         if !word.starts_with('/') || !word.contains('@') {
             return None;
@@ -197,7 +205,7 @@ impl UpdateHandler for Handler {
             match parse_command(text, self.username(text).as_deref()) {
                 Command::NotACommand => {}
                 Command::OtherBot => return,
-                Command::Unknown => return self.say(&To::Thread(update.message.thread_id.unwrap_or(GENERAL)), UNKNOWN),
+                Command::Unknown => return self.unknown_slash(update.message.thread_id, text),
                 Command::Known(name, args) => return self.command(update.message.thread_id, name, args),
             }
         }

@@ -1,8 +1,8 @@
 //! Slash commands from Telegram (SPEC 28 to 31). Each command calls the same use case as the CLI.
 //!
 //! One command gets at most one fixed reply. No reply holds the argument, a title or a command line.
-//! A slash text that is not a known command is never sent to Claude: the spec lists no pass through.
-//! `/delete`, `/purge`, a free-text `/run` and permission changes have no arm here.
+//! `/delete`, `/purge`, a free-text `/run` and permission changes have no arm here and never go to Claude.
+//! Other slash text in a task topic goes to Claude as typed (`telegram_unlinked`, decision 31).
 
 use lobstah_core::telegram::{Name, Outgoing};
 use lobstah_tasks::{AppError, EscOutcome, Force, TaskRecord};
@@ -78,15 +78,17 @@ impl Handler {
     /// Runs one known command. `thread` is `None` for General.
     pub(crate) fn command(&self, thread: Option<i64>, name: Name, args: &str) {
         let to = To::Thread(thread.unwrap_or(GENERAL));
-        match (thread, name.topic_only()) {
-            (Some(_), false) => return self.say(&to, GENERAL_ONLY),
-            (None, true) => return self.say(&to, TOPIC_ONLY),
+        let Some(unlinked) = self.unlinked(thread) else { return };
+        let outside = thread.is_none() || unlinked;
+        match (outside, name.topic_only()) {
+            (false, false) => return self.say(&to, GENERAL_ONLY),
+            (true, true) => return self.say(&to, TOPIC_ONLY),
             _ => {}
         }
         match name {
             Name::Tasks => self.list_open(&to),
             Name::New if args.is_empty() => self.say(&to, NEW_USAGE),
-            Name::New => self.new_task(args),
+            Name::New => self.new_task_in(args, thread.filter(|_| unlinked)),
             Name::Help => self.say(&to, HELP),
             Name::Run if !args.is_empty() => self.say(&to, NO_SHELL),
             _ => self.topic_command(&to, thread.unwrap_or(GENERAL), name, args),
