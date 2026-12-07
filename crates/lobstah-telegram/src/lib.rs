@@ -5,6 +5,7 @@
 
 mod base;
 mod cards;
+mod chat;
 mod client;
 mod envelope;
 mod error;

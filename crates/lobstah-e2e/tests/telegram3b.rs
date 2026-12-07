@@ -81,7 +81,10 @@ fn db_dump(sb: &Sandbox) -> String {
 
 /// The topic calls after the creation, in order, with their request bodies.
 fn since_create(fake: &FakeBot) -> Vec<Call> {
-    fake.calls().into_iter().filter(|c| c.method != "getUpdates" && c.method != "createForumTopic").collect()
+    fake.calls()
+        .into_iter()
+        .filter(|c| c.method != "getUpdates" && c.method != "setMyCommands" && c.method != "createForumTopic")
+        .collect()
 }
 
 fn assert_farewell(fake: &FakeBot, from: usize) {

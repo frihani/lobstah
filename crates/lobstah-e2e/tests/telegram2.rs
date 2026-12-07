@@ -112,7 +112,7 @@ fn t01_accepted_updates_reach_the_stub_in_order() {
     let l = log(&sb);
     assert!(l.find("update 101 accepted").unwrap() < l.find("update 102 accepted").unwrap(), "{l}");
     let calls = fake.calls();
-    assert!(calls.iter().all(|c| c.method == "getUpdates"), "{calls:?}");
+    assert!(calls.iter().all(|c| c.method == "getUpdates" || c.method == "setMyCommands"), "{calls:?}");
     wait_for("the next poll", Duration::from_secs(5), || offsets(&fake.calls()).contains(&103));
     assert_eq!(offsets(&fake.calls())[0], 0);
 }
@@ -138,7 +138,10 @@ fn t02_other_senders_and_kinds_are_dropped_with_id_only_lines_and_no_reply() {
     for id in 201..=204 {
         assert!(!l.contains(&format!("update {id} accepted")), "{l}");
     }
-    assert!(fake.calls().iter().all(|c| c.method == "getUpdates"), "a method other than getUpdates was called");
+    assert!(
+        fake.calls().iter().all(|c| c.method == "getUpdates" || c.method == "setMyCommands"),
+        "a method other than getUpdates was called"
+    );
     let token_file = sb.root().join("c").join("token");
     assert!(!l.contains(TEXT) && !l.contains(TOKEN), "{l}");
     assert_eq!(files_with(sb.root(), TOKEN, &token_file), Vec::<PathBuf>::new());
@@ -194,8 +197,9 @@ fn t05_a_429_delays_the_next_call_by_retry_after() {
     let fake = FakeBot::start(script(vec![Reply::new("getUpdates", 429, limited).times(1)])).unwrap();
     let Some(sb) = rig(&fake, POLLING, 50) else { return };
     let _d = common::started(&sb);
-    wait_for("two calls", Duration::from_secs(10), || fake.calls().len() >= 2);
-    let calls = fake.calls();
+    let polls = || fake.calls().into_iter().filter(|c| c.method == "getUpdates").collect::<Vec<_>>();
+    wait_for("two calls", Duration::from_secs(10), || polls().len() >= 2);
+    let calls = polls();
     assert!(
         calls[1].at.duration_since(calls[0].at) >= Duration::from_secs(1),
         "{:?}",

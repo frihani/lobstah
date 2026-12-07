@@ -247,13 +247,16 @@ fn a_slow_send_does_not_delay_list_or_the_rpc() {
     });
 }
 
+/// Calls that are not topic or message work: the poll, the menu and the typing indicator.
+const QUIET: [&str; 3] = ["getUpdates", "setMyCommands", "sendChatAction"];
+
 #[test]
 fn rename_complete_reopen_and_archive_call_the_right_topic_methods() {
     with_rig!(fake, sb, POLLING, 50, vec![poll_idle()], {
         let id = new_task(&sb, "alpha");
         let calls = |n: usize| {
             wait_for("calls", Duration::from_secs(10), || {
-                fake.calls().iter().filter(|c| c.method != "getUpdates").count() >= n
+                fake.calls().iter().filter(|c| !QUIET.contains(&c.method.as_str())).count() >= n
             })
         };
         calls(1);
@@ -267,7 +270,7 @@ fn rename_complete_reopen_and_archive_call_the_right_topic_methods() {
         calls(6);
         sb.rpc("task.reopen", &json!({"selector": id})).unwrap();
         calls(8);
-        let all: Vec<Call> = fake.calls().into_iter().filter(|c| c.method != "getUpdates").collect();
+        let all: Vec<Call> = fake.calls().into_iter().filter(|c| !QUIET.contains(&c.method.as_str())).collect();
         let methods: Vec<&str> = all.iter().map(|c| c.method.as_str()).collect();
         let want = [
             "createForumTopic",

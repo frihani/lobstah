@@ -144,9 +144,9 @@ fn a_polling_daemon_stops_the_step_before_any_prompt() {
     assert!(out.stdout.contains("The Telegram settings are unchanged."), "{}", out.stdout);
     assert!(!out.stdout.contains("Change it?") && !out.stdout.contains("Bot token"), "{}", out.stdout);
     assert_eq!(fs::read_to_string(&config).unwrap(), before);
-    // The daemon itself calls getMe and getUpdates, so these calls cannot be told apart from setup's here.
+    // The daemon itself calls getMe, getUpdates and setMyCommands, so these calls cannot be told apart from setup's here.
     let calls: Vec<String> = fake.calls().into_iter().map(|c| c.method).collect();
-    assert!(calls.iter().all(|m| m == "getMe" || m == "getUpdates"), "{calls:?}");
+    assert!(calls.iter().all(|m| m == "getMe" || m == "getUpdates" || m == "setMyCommands"), "{calls:?}");
 }
 
 #[test]

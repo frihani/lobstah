@@ -142,6 +142,8 @@ fn default_body(method: &str, counter: &AtomicI64) -> Option<String> {
         | "closeForumTopic"
         | "reopenForumTopic"
         | "answerCallbackQuery"
+        | "sendChatAction"
+        | "setMyCommands"
         | "editMessageReplyMarkup" => Some(r#"{"ok":true,"result":true}"#.to_owned()),
         _ => None,
     }

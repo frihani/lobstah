@@ -50,7 +50,7 @@ pub fn passes_to_claude(text: &str, bot_username: Option<&str>) -> bool {
     !(name.eq_ignore_ascii_case("delete") || name.eq_ignore_ascii_case("purge"))
 }
 
-const NAMES: [(&str, Name); 11] = [
+pub(crate) const NAMES: [(&str, Name); 11] = [
     ("tasks", Name::Tasks),
     ("new", Name::New),
     ("help", Name::Help),

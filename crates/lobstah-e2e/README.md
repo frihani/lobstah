@@ -614,3 +614,22 @@ Run `make acceptance-stage40`. The target is `acceptance-stage40`. The file is `
 13. `a_polling_daemon_stops_the_step_before_any_prompt`: a started daemon polls the fake bot. Setup prints the daemon lines and no prompt. The config is byte for byte the same. The daemon makes its own `getMe` and `getUpdates` calls, so the case asserts only that no other method is called. The decision, including zero ids and a failing token file, is a unit test with a fake ping.
 
 u10 also asserts that stderr holds no `Telegram` text. No old expectation changed. Not covered: a real `/start` from a human, a real Telegram server, and a 409 from `getUpdates` (a unit test covers the text). In the polling case setup makes no Bot API call. The daemon makes its own `getMe` and `getUpdates` calls, so the case cannot tell them apart from calls by setup. There is no scan of a daemon log. The secret is checked only in stdout, stderr, the config and the token file. The topic mode lines are not tested. The flow-style block, the nested key, the quoted key, CRLF, tabs and the missing block are unit tests in `setup_telegram_config.rs`. The write order (token file, then config) is not tested.
+
+## Stage 41: typing indicator and command menu
+
+Run `make acceptance-stage41`. The target is `acceptance-stage41`. The file is `tests/telegram16.rs`. Each case runs a daemon in a sandbox with a fake Bot API on loopback. The token is made-up.
+
+1. t1: a task with a topic whose turn is WORKING gets `sendChatAction` with action `typing`, chat id 22 and the topic thread id. Two calls arrive and their gap is between 3 s and 8 s.
+2. t2: after a `Stop` hook the count of `sendChatAction` calls stays the same for 6 s.
+3. t3: a task whose topic does not exist yet gets none. Twenty scripted `createForumTopic` failures keep the topic away. The test checks that no call got past them. A task completed with `task.complete` stops getting them.
+4. t4_m4: with `telegram.poll` false the fake bot gets no call at all, so no `sendChatAction` and no `setMyCommands`.
+5. t5: a fake 500 for `sendChatAction` does not stop a `Stop` reply from reaching the topic. No sent message holds the word `typing`.
+6. t5 (429): a 429 with `retry_after` 7 delays the next call by at least 6.7 s, measured from the recorded call times. The `Stop` reply arrives within 4 s.
+7. m1: one `setMyCommands` per scope (`all_private_chats`, then `default`). Both carry the 16 expected names, none from the never list. There is no `deleteMyCommands`.
+8. m2: a second daemon start sends the same two calls again. The code does not read the menu first, as Go does not.
+9. m3: a 500 for `setMyCommands` logs one fixed line, makes no second call, and a `/help` update is still answered.
+
+Old expectations changed because the daemon now makes the two new calls: `telegram2.rs` (`t01`, `t02`: `setMyCommands` is allowed beside `getUpdates`; `t05` looks at `getUpdates` calls only), `telegram3.rs` (`rename_complete_reopen_and_archive...` and `telegram3b.rs` `since_create`: the two new methods are not counted), `telegram4b.rs` (`c11`: the call count ignores the two new methods), `telegram15.rs` (`a_polling_daemon_stops_the_step_before_any_prompt` allows `setMyCommands`). No assertion about a message, card or topic changed.
+
+Not covered: a real Telegram client showing the indicator or the menu, and a closed topic in the e2e. Only a `topic_archived` row sets `closed`. The archive action and the finished-topic sweep queue that row, and both act on DONE or ARCHIVED tasks. A reopen queues an active row that sets `closed` back to 0. No action closes the topic of an open, working task, so no case can be built without a made-up one. One short gap exists: a close row queued before a reopen runs first, so the indicator can start a few seconds late. The database unit test `only_open_unclosed_topics_of_working_or_starting_tasks_are_listed` covers the closed filter. The 5 s fade is Telegram's and is not tested. The `typing` word check for t5 does not read the database, so it cannot see an outbox row that was never sent. A hanging network call (2 s limit) is a unit-free case and is not tested.
+

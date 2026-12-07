@@ -126,13 +126,24 @@ impl TopicStore for Db {
 }
 
 /// Real time. A wake on the channel ends a rest early.
-pub struct ChannelRest(pub Receiver<()>);
+pub struct ChannelRest(pub Receiver<()>, pub Option<crate::telegram_typing::Typing>);
 
 impl Rest for ChannelRest {
     fn now_ms(&self) -> i64 {
         now_ms()
     }
     fn rest(&self, d: Duration) -> bool {
+        let woke = self.wait(d);
+        // The sweep runs only after a quiet step, so a wake and its real rows never wait for it.
+        if !woke && let Some(typing) = &self.1 {
+            typing.tick(now_ms());
+        }
+        woke
+    }
+}
+
+impl ChannelRest {
+    fn wait(&self, d: Duration) -> bool {
         match self.0.recv_timeout(d) {
             Ok(()) => {
                 while self.0.try_recv().is_ok() {}

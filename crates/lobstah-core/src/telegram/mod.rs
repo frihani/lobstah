@@ -10,6 +10,7 @@ pub mod callback;
 mod command;
 mod errors;
 mod keys;
+pub mod menu;
 pub mod nudge;
 mod outgoing;
 pub mod permission;
@@ -18,6 +19,7 @@ pub mod plan;
 pub mod question;
 mod route;
 mod title;
+pub mod typing;
 
 pub use command::{Command, Name, parse_command, passes_to_claude};
 pub use errors::{Class, Failure, TOPIC_GONE_TEXTS, classify_failure};

@@ -309,3 +309,57 @@ fn a_card_row_keeps_its_keyboard_and_a_delete_removes_the_card() {
     store.delete(&TaskId::from_bytes([1; 16])).unwrap();
     assert_eq!(store.telegram_card(id).unwrap(), None);
 }
+
+#[test]
+fn only_open_unclosed_topics_of_working_or_starting_tasks_are_listed() {
+    let s = scratch("working");
+    let (store, task) = open(&s);
+    assert_eq!(store.telegram_topics_working(5).unwrap(), []);
+    let topic =
+        TopicRow { chat_id: 5, thread_id: 7, title: "t".to_owned(), closed: false, created_at: 1, recreate_ok_at: 0 };
+    store.telegram_save_topic(&task, &topic, 1).unwrap();
+    let set = |sql: &str| store.conn.lock().unwrap().execute(sql, []).unwrap();
+    assert_eq!(store.telegram_topics_working(5).unwrap(), [(5, 7)], "starting");
+    set("UPDATE tasks SET runtime = 'LIVE', turn = 'WAITING'");
+    assert_eq!(store.telegram_topics_working(5).unwrap(), [], "live and waiting");
+    set("UPDATE tasks SET turn = 'WORKING'");
+    assert_eq!(store.telegram_topics_working(5).unwrap(), [(5, 7)], "working");
+    assert_eq!(store.telegram_topics_working(0).unwrap(), [], "limit");
+    set("UPDATE tasks SET runtime = 'INTERRUPTED'");
+    assert_eq!(store.telegram_topics_working(5).unwrap(), [], "interrupted");
+    set("UPDATE tasks SET runtime = 'LIVE', lifecycle = 'DONE'");
+    assert_eq!(store.telegram_topics_working(5).unwrap(), [], "done");
+    set("UPDATE tasks SET lifecycle = 'OPEN'");
+    set("UPDATE telegram_topics SET closed = 1");
+    assert_eq!(store.telegram_topics_working(5).unwrap(), [], "closed");
+}
+
+#[test]
+fn the_sql_and_shows_activity_agree() {
+    use lobstah_core::state::{Runtime, Turn};
+    use lobstah_core::task::Lifecycle;
+    use lobstah_core::telegram::typing::shows_activity;
+    let s = scratch("agree");
+    let (store, task) = open(&s);
+    let topic =
+        TopicRow { chat_id: 5, thread_id: 7, title: "t".to_owned(), closed: false, created_at: 1, recreate_ok_at: 0 };
+    store.telegram_save_topic(&task, &topic, 1).unwrap();
+    let lifecycles = [Lifecycle::Open, Lifecycle::Done, Lifecycle::Archived];
+    let runtimes = [Runtime::Starting, Runtime::Live, Runtime::Paused, Runtime::Interrupted, Runtime::None];
+    let turns = [Turn::New, Turn::Working, Turn::Waiting, Turn::Question, Turn::Permission, Turn::Error];
+    for l in lifecycles {
+        for r in runtimes {
+            for t in turns {
+                let sql = format!(
+                    "UPDATE tasks SET lifecycle = '{}', runtime = '{}', turn = '{}'",
+                    l.as_str(),
+                    r.as_str(),
+                    t.as_str()
+                );
+                store.conn.lock().unwrap().execute(&sql, []).unwrap();
+                let listed = !store.telegram_topics_working(5).unwrap().is_empty();
+                assert_eq!(listed, shows_activity(l, r, t), "{l:?} {r:?} {t:?}");
+            }
+        }
+    }
+}

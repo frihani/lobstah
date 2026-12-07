@@ -46,12 +46,14 @@ pub mod sync_cmd;
 pub mod telegram_card;
 pub mod telegram_command;
 pub mod telegram_handler;
+pub mod telegram_menu;
 pub mod telegram_mirror;
 pub mod telegram_outbox;
 pub mod telegram_permission;
 mod telegram_photo;
 pub mod telegram_reopen;
 pub mod telegram_thread;
+pub mod telegram_typing;
 pub mod telegram_unlinked;
 #[cfg(test)]
 pub(crate) mod testdir;

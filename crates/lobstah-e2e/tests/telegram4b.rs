@@ -30,7 +30,12 @@ fn c11_a_text_from_a_foreign_user_or_chat_is_dropped_before_anything_reads_it() 
         let other = "FOREIGN-TEXT-NEVER-READ";
         let tasks =
             |sb: &Sandbox| sb.rpc("task.list", &json!({"all": true})).unwrap()["tasks"].as_array().unwrap().clone();
-        let calls = |f: &FakeBot| f.calls().iter().filter(|c| c.method != "getUpdates").count();
+        let calls = |f: &FakeBot| {
+            f.calls()
+                .iter()
+                .filter(|c| !["getUpdates", "setMyCommands", "sendChatAction"].contains(&c.method.as_str()))
+                .count()
+        };
         let (n_tasks, n_calls) = (tasks(&sb).len(), calls(&fake));
         updates(
             &fake,

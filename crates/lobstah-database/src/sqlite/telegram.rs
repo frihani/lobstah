@@ -5,6 +5,25 @@ use lobstah_tasks::AppError;
 use rusqlite::OptionalExtension;
 
 impl SqliteStore {
+    /// Chat id and thread id of the open topics whose task shows the typing indicator, at most `limit`, by task id.
+    /// The SQL repeats `lobstah_core::telegram::typing::shows_activity`. Test `the_sql_and_shows_activity_agree` keeps them equal.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`AppError::Storage`].
+    pub fn telegram_topics_working(&self, limit: usize) -> Result<Vec<(i64, i64)>, AppError> {
+        let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
+        let sql = "SELECT tt.chat_id, tt.thread_id FROM tasks t JOIN telegram_topics tt ON tt.task_id = t.id
+                   WHERE t.lifecycle = 'OPEN' AND tt.closed = 0
+                     AND (t.runtime = 'STARTING' OR (t.runtime = 'LIVE' AND t.turn = 'WORKING'))
+                   ORDER BY t.id LIMIT ?1";
+        let mut stmt = conn.prepare(sql).map_err(|_| AppError::Storage)?; // no-mut: query_map needs &mut
+        let rows = stmt
+            .query_map([i64::try_from(limit).unwrap_or(i64::MAX)], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))
+            .map_err(|_| AppError::Storage)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(|_| AppError::Storage)
+    }
+
     /// The stored next offset, or 0 when none is stored yet.
     ///
     /// # Errors
