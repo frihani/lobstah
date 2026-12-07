@@ -94,6 +94,7 @@ impl Tasks {
                     self.input_log(&task, "turn write failed");
                 }
                 if first == id {
+                    self.stamp_activity(&task);
                     Ok(Sent::Injected)
                 } else {
                     Ok(Sent::Queued { pending: self.store.pending_inputs(&task.id)? })

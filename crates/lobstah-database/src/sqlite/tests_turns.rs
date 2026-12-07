@@ -79,8 +79,8 @@ fn the_turn_migration_adds_one_table_and_leaves_every_existing_row_unchanged() {
     let store = SqliteStore::open(&path).unwrap();
     assert_eq!(store.schema_version().unwrap(), MIGRATIONS.len());
     let conn = store.conn.lock().unwrap();
-    // Entry 14 adds `stop_when_idle` (0) at the end of each task row.
-    let grown: Vec<String> = before.0.iter().map(|r| format!("{r}|Integer(0)")).collect();
+    // Entry 14 adds `stop_when_idle` (0) and entry 15 adds `last_activity_at` (empty) at the end of each task row.
+    let grown: Vec<String> = before.0.iter().map(|r| format!("{r}|Integer(0)|Text([])")).collect();
     assert_eq!((dump(&conn, "tasks"), dump(&conn, "task_replies")), (grown, before.1));
     assert!(dump(&conn, "turns").is_empty());
 }

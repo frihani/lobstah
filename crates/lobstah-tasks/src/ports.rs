@@ -92,7 +92,7 @@ pub struct LaunchConfig {
 }
 
 /// The port for task storage. Adapters implement it.
-pub trait TaskStore: Send + Sync + crate::reminders::ReminderStore + crate::inputs::InputStore {
+pub trait TaskStore: Send + Sync + crate::idle::StoreParts {
     /// Adds a task.
     ///
     /// # Errors

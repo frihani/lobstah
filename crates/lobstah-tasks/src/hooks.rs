@@ -105,6 +105,9 @@ impl Tasks {
         .next()
         .ok_or(AppError::NotFound)?;
         let matches = session.is_some_and(|s| task.claude_session_id == *s);
+        if matches {
+            self.stamp_activity(task);
+        }
         // Only the task's own session names it, as only its own session moves the turn.
         let prompt = event.prompt.as_deref().filter(|_| matches && event.name == "UserPromptSubmit");
         if let Some(prompt) = prompt {

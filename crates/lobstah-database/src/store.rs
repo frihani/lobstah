@@ -6,10 +6,11 @@ use lobstah_core::ids::TaskId;
 use lobstah_core::state::{Runtime, Turn};
 use lobstah_core::task::Lifecycle;
 use lobstah_tasks::{
-    AppError, InputStore, MarkerRow, MemoryInputs, MemoryReminders, MemoryTurns, QueuedInput, RuntimeInfo, TaskRecord,
-    TaskStore, TurnRow,
+    AppError, InputStore, MarkerRow, MemoryActivity, MemoryInputs, MemoryReminders, MemoryTurns, QueuedInput,
+    RuntimeInfo, TaskRecord, TaskStore, TurnRow,
 };
 
+mod activity;
 mod reminders;
 
 /// Keeps tasks in memory. State is lost when the process ends.
@@ -24,6 +25,7 @@ pub struct MemoryStore {
     turns: MemoryTurns,
     reminders: MemoryReminders,
     inputs: MemoryInputs,
+    activity: MemoryActivity,
 }
 
 impl MemoryStore {

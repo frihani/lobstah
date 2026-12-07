@@ -4,6 +4,7 @@ mod esc;
 mod exits;
 mod firing;
 mod folders;
+mod idle;
 mod input;
 mod lifecycle;
 mod moves;
@@ -45,6 +46,10 @@ struct Mem {
     turns: Arc<MemoryTurns>,
     reminders: Arc<MemoryReminders>,
     inputs: Arc<MemoryInputs>,
+    activity: Arc<MemoryActivity>,
+    fail_activity: bool,
+    /// `set_states` fails for this task only.
+    fail_states_for: Option<TaskId>,
     /// Runs once right after the due list is read, as another actor would between the list and the fire.
     after_due: Arc<Mutex<Option<DueHook>>>,
     fail_claim: Arc<std::sync::atomic::AtomicBool>,
@@ -258,7 +263,7 @@ impl TaskStore for Mem {
     }
 
     fn set_states(&self, id: &TaskId, runtime: Runtime, turn: Turn, at: &str) -> Result<(), AppError> {
-        if self.fail_set_states {
+        if self.fail_set_states || self.fail_states_for.as_ref() == Some(id) {
             return Err(AppError::Storage);
         }
         std::thread::sleep(self.states_delay);
@@ -356,6 +361,16 @@ impl TaskStore for Mem {
         self.reminders.remove_task(id)?;
         self.inputs.remove_task(id)?;
         if rows.len() == before { Err(AppError::NotFound) } else { Ok(()) }
+    }
+}
+
+impl ActivityStore for Mem {
+    fn touch_activity(&self, id: &TaskId, at: &str) -> Result<(), AppError> {
+        if self.fail_activity { Err(AppError::Storage) } else { self.activity.touch_activity(id, at) }
+    }
+
+    fn last_activity(&self, id: &TaskId) -> Result<String, AppError> {
+        self.activity.last_activity(id)
     }
 }
 

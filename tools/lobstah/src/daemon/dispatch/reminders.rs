@@ -1,9 +1,10 @@
-//! The `reminder.create`, `reminder.list`, `reminder.cancel` and `reminder.fire_due` methods (SPEC 68.11, 68.12).
+//! The `reminder.create`, `reminder.list`, `reminder.cancel`, `reminder.fire_due` and `reminder.stop_idle` methods (SPEC 68.11, 68.12).
 //! No prompt text and no id text is logged.
 
 use super::*;
 use lobstah_core::reminder;
-use lobstah_tasks::{NewReminder, ReminderError, ReminderItem};
+use lobstah_tasks::{IdleConfig, NewReminder, ReminderError, ReminderItem, idle_secs};
+use lobstah_tmux::TmuxClient;
 
 #[derive(Deserialize)]
 struct CreateParams {
@@ -127,5 +128,32 @@ pub(super) fn fire_due_response(tasks: &Tasks, id: &str, params: &Value) -> Resp
             }
         }
         Ok(out)
+    })
+}
+
+/// The idle stop (SPEC 68.9, 68.11). The threshold comes from the daemon's own environment, never from the caller.
+/// `LOBSTAH_IDLE_STOP_SECS` is for the e2e harness. The client query runs on the daemon's tmux socket.
+pub(super) fn stop_idle_response(tasks: &Tasks, id: &str, params: &Value) -> Response {
+    with_params(id, params, |p: FireParams| {
+        let socket = crate::daemon::Settings::resolve(|name| std::env::var(name).ok()).tmux_socket;
+        let probe = TmuxClient::new("tmux", &socket);
+        let secs = idle_secs(std::env::var("LOBSTAH_IDLE_STOP_SECS").ok().as_deref());
+        let cfg = IdleConfig { secs, clients: &probe };
+        let stopped = tasks.stop_idle(&crate::timefmt::now_rfc3339(), p.dry_run, &cfg)?;
+        let items: Vec<Value> = stopped
+            .iter()
+            .map(|s| {
+                let t = &s.task;
+                if p.dry_run {
+                    return json!({"task_id": t.id.as_str(), "title": t.title});
+                }
+                let mut out = json!({"task_id": t.id.as_str(), "title": t.title, "lifecycle": t.lifecycle.as_str(), "turn": t.turn.as_str()}); // no-mut: the flag is added below
+                if s.already_stopped {
+                    out["already_stopped"] = json!(true);
+                }
+                out
+            })
+            .collect();
+        Ok(if items.is_empty() { json!({}) } else { json!({"stopped": items}) })
     })
 }

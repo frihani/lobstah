@@ -1,8 +1,8 @@
-//! `lobstah maintain` (SPEC 68.13). Only the `reminders` phase is built. A person runs it: no timer starts it.
+//! `lobstah maintain` (SPEC 68.13). The `reminders` and `idle-sessions` phases are built. A person runs it: no timer starts it.
 //!
 //! The spec does not define `--phase` or `--json`. `--phase <name>` runs one phase, `--json` prints one object
-//! `{"dry_run", "phases": {"reminders": <reminder.fire_due result>}}`. The other six phases print nothing in a
-//! full run. Chosen alone with `--phase`, one prints `<name>: not built`. JSON escapes control characters.
+//! `{"dry_run", "phases": {"reminders": <reminder.fire_due result>, "idle-sessions": <reminder.stop_idle result>}}`.
+//! The other five phases print nothing in a full run. Chosen alone with `--phase`, one prints `<name>: not built`. JSON escapes control characters.
 //! Text output: the finding lines, the summary line, then `skipped` on a dry run (the spec's outcome word).
 
 use std::error::Error;
@@ -42,6 +42,7 @@ struct Plan {
     /// The phase named with `--phase`, if any.
     only: Option<String>,
     reminders: bool,
+    idle: bool,
 }
 
 fn plan(args: &MaintainArgs) -> Result<Plan, Failure> {
@@ -51,7 +52,8 @@ fn plan(args: &MaintainArgs) -> Result<Plan, Failure> {
         return Err(format!("maintain: unknown phase {shown}. Phases: {}", PHASES.join(", ")).into());
     }
     let reminders = only.as_deref().is_none_or(|p| p == "reminders");
-    Ok(Plan { dry_run: args.dry_run, json: args.json, only, reminders })
+    let idle = only.as_deref().is_none_or(|p| p == "idle-sessions");
+    Ok(Plan { dry_run: args.dry_run, json: args.json, only, reminders, idle })
 }
 
 fn titles(list: &Value, key: &str) -> Vec<Value> {
@@ -91,25 +93,58 @@ fn reminder_lines(got: &Value, dry_run: bool) -> Vec<String> {
     lines
 }
 
+/// The finding lines and the summary of the idle-sessions phase (SPEC 68.13). Titles are cleaned.
+fn idle_lines(got: &Value, dry_run: bool) -> Vec<String> {
+    let stopped = titles(got, "stopped");
+    let mut lines: Vec<String> = stopped // no-mut: the summary is appended
+        .iter()
+        .map(|v| {
+            let title = clean(v["title"].as_str().unwrap_or_default(), Highlight::Off);
+            format!("{title}: idle after a reminder, session stopped; the task is still open")
+        })
+        .collect();
+    lines.push(if stopped.is_empty() {
+        "no idle reminder sessions".to_owned()
+    } else {
+        format!("{} idle reminder session(s) stopped", stopped.len())
+    });
+    if dry_run {
+        lines.push("skipped".to_owned());
+    }
+    lines
+}
+
 fn run_plan(
     call: &dyn Fn(&str, &Value) -> Result<Value, Failure>,
     plan: &Plan,
     out: &mut impl Write,
 ) -> Result<(), Failure> {
-    let got = if plan.reminders {
-        Some(call("reminder.fire_due", &json!({"dry_run": plan.dry_run})).map_err(safe_error)?)
-    } else {
-        None
+    let ask = |on: bool, method: &str| -> Result<Option<Value>, Failure> {
+        if on { Ok(Some(call(method, &json!({"dry_run": plan.dry_run})).map_err(safe_error)?)) } else { Ok(None) }
     };
+    let got = ask(plan.reminders, "reminder.fire_due")?;
+    let idle = ask(plan.idle, "reminder.stop_idle")?;
     if plan.json {
-        let phases = got.map_or_else(|| json!({}), |g| json!({"reminders": g}));
+        let mut phases = json!({}); // no-mut: the phases that ran are added
+        for (name, found) in [("reminders", &got), ("idle-sessions", &idle)] {
+            if let Some(found) = found {
+                phases[name] = found.clone();
+            }
+        }
         let all = json!({"dry_run": plan.dry_run, "phases": phases});
         return Ok(output::line(out, &serde_json::to_string_pretty(&all)?)?);
     }
+    if got.is_none() && idle.is_none() {
+        if let Some(name) = &plan.only {
+            output::line(out, &format!("{name}: not built"))?;
+        }
+        return Ok(());
+    }
     if let Some(got) = got {
         reminder_lines(&got, plan.dry_run).iter().try_for_each(|l| output::line(out, l))?;
-    } else if let Some(name) = &plan.only {
-        output::line(out, &format!("{name}: not built"))?;
+    }
+    if let Some(idle) = idle {
+        idle_lines(&idle, plan.dry_run).iter().try_for_each(|l| output::line(out, l))?;
     }
     Ok(())
 }
@@ -139,6 +174,11 @@ mod tests {
     fn the_plan_runs_reminders_by_default_and_by_name_and_refuses_an_unknown_phase() {
         assert!(plan(&args(None)).unwrap().reminders);
         assert!(plan(&args(Some("reminders"))).unwrap().reminders);
+        assert_eq!((plan(&args(None)).unwrap().idle, plan(&args(Some("reminders"))).unwrap().idle), (true, false));
+        assert_eq!(
+            (plan(&args(Some("idle-sessions"))).unwrap().idle, plan(&args(Some("idle-sessions"))).unwrap().reminders),
+            (true, false)
+        );
         let other = plan(&MaintainArgs { dry_run: true, json: true, ..args(Some("links")) }).unwrap();
         assert_eq!(
             (other.reminders, other.only.as_deref(), other.dry_run, other.json),
@@ -180,7 +220,7 @@ mod tests {
     }
 
     #[test]
-    fn a_full_run_calls_only_the_reminder_method_and_a_named_other_phase_calls_nothing() {
+    fn a_full_run_calls_the_reminder_and_idle_methods_and_a_named_other_phase_calls_nothing() {
         let calls = std::cell::RefCell::new(Vec::new());
         let call = |m: &str, p: &Value| -> Result<Value, Failure> {
             calls.borrow_mut().push((m.to_owned(), p.clone()));
@@ -188,11 +228,52 @@ mod tests {
         };
         let mut out = Vec::new(); // no-mut: set below
         run_plan(&call, &plan(&MaintainArgs { dry_run: true, ..args(None) }).unwrap(), &mut out).unwrap();
-        assert_eq!(String::from_utf8(out).unwrap(), "no reminders due\nskipped\n");
-        assert_eq!(*calls.borrow(), [("reminder.fire_due".to_owned(), json!({"dry_run": true}))]);
+        let want = "no reminders due\nskipped\nno idle reminder sessions\nskipped\n";
+        assert_eq!(String::from_utf8(out).unwrap(), want);
+        assert_eq!(
+            *calls.borrow(),
+            [
+                ("reminder.fire_due".to_owned(), json!({"dry_run": true})),
+                ("reminder.stop_idle".to_owned(), json!({"dry_run": true}))
+            ]
+        );
         let mut out = Vec::new(); // no-mut: set below
         run_plan(&call, &plan(&args(Some("idle-sessions"))).unwrap(), &mut out).unwrap();
-        assert_eq!(String::from_utf8(out).unwrap(), "idle-sessions: not built\n");
-        assert_eq!(calls.borrow().len(), 1);
+        assert_eq!(String::from_utf8(out).unwrap(), "no idle reminder sessions\n");
+        assert_eq!(calls.borrow().len(), 3);
+        let mut out = Vec::new(); // no-mut: set below
+        run_plan(&call, &plan(&args(Some("links"))).unwrap(), &mut out).unwrap();
+        assert_eq!(String::from_utf8(out).unwrap(), "links: not built\n");
+        assert_eq!(calls.borrow().len(), 3);
+    }
+
+    #[test]
+    fn the_idle_lines_use_the_texts_of_the_spec_and_clean_titles() {
+        let got = json!({"stopped": [{"title": "A\u{1b}[31mB"}, {"title": "C"}]});
+        assert_eq!(
+            idle_lines(&got, false),
+            [
+                "A [31mB: idle after a reminder, session stopped; the task is still open",
+                "C: idle after a reminder, session stopped; the task is still open",
+                "2 idle reminder session(s) stopped"
+            ]
+        );
+        assert_eq!(idle_lines(&json!({}), true), ["no idle reminder sessions", "skipped"]);
+    }
+
+    #[test]
+    fn json_holds_each_phase_that_ran() {
+        let call = |m: &str, _: &Value| -> Result<Value, Failure> {
+            Ok(if m == "reminder.stop_idle" { json!({"stopped": [{"task_id": "t", "title": "T"}]}) } else { json!({}) })
+        };
+        let mut out = Vec::new(); // no-mut: set below
+        run_plan(&call, &plan(&MaintainArgs { json: true, ..args(Some("idle-sessions")) }).unwrap(), &mut out).unwrap();
+        let got: Value = serde_json::from_slice(&out).unwrap();
+        assert_eq!(got["phases"], json!({"idle-sessions": {"stopped": [{"task_id": "t", "title": "T"}]}}));
+        let mut out = Vec::new(); // no-mut: set below
+        run_plan(&call, &plan(&MaintainArgs { json: true, ..args(None) }).unwrap(), &mut out).unwrap();
+        let got: Value = serde_json::from_slice(&out).unwrap();
+        assert_eq!(got["phases"]["reminders"], json!({}));
+        assert!(got["phases"]["idle-sessions"]["stopped"].is_array());
     }
 }

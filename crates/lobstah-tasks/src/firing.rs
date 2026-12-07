@@ -144,9 +144,15 @@ impl Tasks {
         }
     }
 
-    /// Sets the idle-stop flag, then arms the next occurrence of a repeating reminder.
+    /// Stamps the activity time, sets the idle-stop flag, then arms the next occurrence of a repeating reminder.
+    /// The stamp comes first, so the flag never exists with an activity time older than the firing.
+    /// A failed stamp leaves the flag off.
     fn after_fired(&self, row: &ReminderRow, task: &TaskRecord, now: &str) {
-        if self.store.set_stop_when_idle(&task.id, !row.keep_open).is_err() {
+        let stamped = row.keep_open || self.store.touch_activity(&task.id, &self.clock.now()).is_ok();
+        if !stamped {
+            self.fire_log(row, "activity stamp failed, stop flag left off");
+        }
+        if self.store.set_stop_when_idle(&task.id, stamped && !row.keep_open).is_err() {
             self.fire_log(row, "stop flag write failed");
         }
         if !row.recur.is_empty() && self.next_occurrence(row, now).is_err() {

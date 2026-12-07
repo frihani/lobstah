@@ -39,8 +39,17 @@ impl<'a> Daemon<'a> {
 
     /// Like `start`, with another binary run in this sandbox.
     pub fn start_with(sandbox: &'a Sandbox, bin: &std::path::Path) -> Result<Self, HarnessError> {
+        Self::start_env(sandbox, bin, &[])
+    }
+
+    /// Like `start`, with `LOBSTAH_IDLE_STOP_SECS` set to `secs`. Only the daemon reads it (the idle stop threshold).
+    pub fn start_idle_secs(sandbox: &'a Sandbox, secs: u64) -> Result<Self, HarnessError> {
+        Self::start_env(sandbox, &sandbox.bin, &[("LOBSTAH_IDLE_STOP_SECS", secs.to_string())])
+    }
+
+    fn start_env(sandbox: &'a Sandbox, bin: &std::path::Path, extra: &[(&str, String)]) -> Result<Self, HarnessError> {
         let (out, err) = sandbox.log_files("daemon")?;
-        let child = sandbox.spawn_with(bin, &["daemon"], &[], Stdio::null(), Stdio::from(out), Stdio::from(err))?;
+        let child = sandbox.spawn_with(bin, &["daemon"], extra, Stdio::null(), Stdio::from(out), Stdio::from(err))?;
         let pid = child.id();
         let daemon = Self { sandbox, child: Mutex::new(Some(child)), pid };
         let start = Instant::now();

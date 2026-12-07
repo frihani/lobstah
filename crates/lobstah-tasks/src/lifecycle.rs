@@ -156,7 +156,12 @@ impl Tasks {
     pub fn stop_report(&self, selector: &str) -> Result<(TaskRecord, bool), AppError> {
         let _changing = self.guard()?;
         let task = self.get_task(selector)?;
-        self.stop_locked(task)
+        let stopped = self.stop_locked(task)?;
+        // A stale idle flag must not stop a session the person resumes later.
+        if self.store.set_stop_when_idle(&stopped.0.id, false).is_err() {
+            self.idle_log(&stopped.0, "stop flag clear failed");
+        }
+        Ok(stopped)
     }
 
     /// The stop step on a task already read. The caller holds the lock.

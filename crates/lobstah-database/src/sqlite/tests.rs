@@ -483,7 +483,7 @@ fn migration_eight_adds_the_reply_table_to_a_version_seven_database() {
     drop(conn);
     let store = SqliteStore::open(&dir.db()).unwrap();
     assert_eq!(store.schema_version().unwrap(), MIGRATIONS.len());
-    assert_eq!(MIGRATIONS.len(), 14);
+    assert_eq!(MIGRATIONS.len(), 15);
     store.insert(&task(1, "a")).unwrap();
     store.add_reply(&tid(1), "x", "t", 10).unwrap();
     assert_eq!(store.replies(&tid(1)).unwrap(), ["x"]);
@@ -497,7 +497,7 @@ fn migration_nine_adds_the_first_prompt_and_the_reply_delete_keeps_the_task() {
     conn.execute_batch(&format!("{old}\nPRAGMA application_id = {APPLICATION_ID}; PRAGMA user_version = 8;")).unwrap();
     drop(conn);
     let store = SqliteStore::open(&dir.db()).unwrap();
-    assert_eq!(store.schema_version().unwrap(), 14);
+    assert_eq!(store.schema_version().unwrap(), 15);
     store.insert(&task(1, "a")).unwrap();
     assert_eq!(store.first_prompt(&tid(1)).unwrap(), "");
     store.set_first_prompt(&tid(1), "first").unwrap();
@@ -569,4 +569,26 @@ fn migration_ten_and_adoption_use_the_import_table_and_the_empty_path() {
     assert!(store.adopt_candidates().unwrap().is_empty());
     assert_eq!(store.adopt_path(&tid(1), "/r/other"), Err(AppError::NotFound));
     assert_eq!(store.is_adopted(&tid(3)), Err(AppError::NotFound));
+}
+
+#[test]
+fn migration_fifteen_adds_the_activity_column_empty_for_old_tasks() {
+    use lobstah_tasks::ActivityStore;
+    let dir = scratch();
+    let old = MIGRATIONS.iter().take(14).copied().collect::<Vec<_>>().join("\n");
+    let conn = Connection::open(dir.db()).unwrap();
+    conn.execute_batch(&format!("{old}\nPRAGMA application_id = {APPLICATION_ID}; PRAGMA user_version = 14;")).unwrap();
+    conn.execute_batch(
+        "INSERT INTO tasks (id, short_id, title, slug, origin, cwd, lifecycle, runtime, turn, claude_session_id, \
+         tmux_session, created_at, updated_at) VALUES ('00000000-0000-4000-8000-000000000001','000001','t','sl1','o','/w','OPEN','LIVE','WAITING','00000000-0000-4000-8000-000000000011','lb-1','a','a');",
+    )
+    .unwrap();
+    drop(conn);
+    let store = SqliteStore::open(&dir.db()).unwrap();
+    assert_eq!(store.schema_version().unwrap(), 15);
+    let id = TaskId::parse("00000000-0000-4000-8000-000000000001").unwrap();
+    assert_eq!(store.last_activity(&id).unwrap(), "", "an old task has no activity time");
+    store.touch_activity(&id, "2030-01-02T03:04:05Z").unwrap();
+    assert_eq!(store.last_activity(&id).unwrap(), "2030-01-02T03:04:05Z");
+    assert_eq!(store.last_activity(&tid(9)).unwrap(), "", "a missing task reads empty");
 }

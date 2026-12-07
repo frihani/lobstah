@@ -1,8 +1,10 @@
 //! The tmux adapter for the `Tmux` port in `lobstah-tasks`.
 
 mod client;
+mod clients;
 mod list;
 mod paste;
+mod wait;
 
 pub use client::*;
 pub use list::{RUNTIME_TAG, TASK_TAG, list_tagged_args, read_list, tag_args, tag_calls};

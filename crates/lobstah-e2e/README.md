@@ -348,3 +348,14 @@ Every case returns early when `LOBSTAH_ACC_ORIGINAL=1`. The Go original has remi
 
 Every case returns early when `LOBSTAH_ACC_ORIGINAL=1`. The cases call `task.send` and read `pending_inputs`, which are new in this build. The Go original has no case in this stage to compare against. Run it with `make acceptance-stage24`.
 
+## Stage 26: idle-session stop
+
+File: `tests/idle.rs`. Run: `make acceptance-stage26`. The daemon starts with `LOBSTAH_IDLE_STOP_SECS=2`. A test ages a task with a 3 second sleep.
+
+1. i01: a reminder session, idle past the threshold, is not stopped by `--dry-run`, is stopped by `maintain`, and the task stays open. A second run stops nothing.
+2. i02: a task without the flag is never stopped, even when old and idle.
+3. i03: a typed prompt after the reminder clears the flag, so nothing stops.
+4. i04: a working session is not stopped.
+5. i05: a later reminder resumes the stopped task.
+
+Every case returns early when `LOBSTAH_ACC_ORIGINAL=1`. The Rust texts and UTC times differ by design. No case attaches a tmux client, because that needs a terminal. The unit tests cover it.

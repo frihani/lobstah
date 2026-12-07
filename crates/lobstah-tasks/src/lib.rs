@@ -10,6 +10,7 @@ mod esc;
 mod firing;
 mod folder;
 mod hooks;
+mod idle;
 mod inputs;
 mod keep;
 mod launch;
@@ -35,6 +36,10 @@ pub use esc::EscOutcome;
 pub use firing::{FIRE_BATCH_MAX, FireReport};
 pub use folder::FolderPlan;
 pub use folder::{Log, MoveCfg};
+pub use idle::{
+    ActivityStore, ClientProbe, IDLE_BATCH_MAX, IDLE_DEFAULT_SECS, IdleConfig, IdleStopped, MemoryActivity, StoreParts,
+    idle_secs,
+};
 pub use inputs::{DELIVERED_KEPT, InputStore, MarkerRow, MemoryInputs, QueuedInput};
 pub use keep::{FolderDisk, Kept, Probe};
 pub use launch::{HELP_VERSION, flag_name, owned_advice, owned_flag};

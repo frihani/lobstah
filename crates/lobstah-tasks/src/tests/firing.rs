@@ -6,7 +6,7 @@ use lobstah_core::reminder::{self, WRAPPER};
 const NOW: &str = "2030-01-02T03:04:05Z";
 const PAST: &str = "2001-01-01T00:00:00Z";
 
-fn remind(app: &Tasks, mem: &Mem, text: &str, due: &str, recur: &str, keep_open: bool) -> ReminderItem {
+pub(super) fn remind(app: &Tasks, mem: &Mem, text: &str, due: &str, recur: &str, keep_open: bool) -> ReminderItem {
     let new = NewReminder { selector: &id(mem), prompt: text, due_at: due, recur, keep_open };
     app.create_reminder(&new).unwrap()
 }

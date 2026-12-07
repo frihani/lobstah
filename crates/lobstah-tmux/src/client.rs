@@ -120,6 +120,11 @@ pub fn has_session_args(socket: &str, name: &SessionName) -> Vec<String> {
     base(socket, &["has-session", "-t", &format!("={name}")])
 }
 
+/// The arguments for `list-clients` on one session by exact name. The `:` makes the target a session. It only reads.
+pub fn list_clients_args(socket: &str, name: &SessionName) -> Vec<String> {
+    base(socket, &["list-clients", "-t", &format!("={name}:"), "-F", "#{client_name}"])
+}
+
 /// The arguments for `list-sessions`. It only reads.
 pub fn list_sessions_args(socket: &str) -> Vec<String> {
     base(socket, &["list-sessions", "-F", "#{session_name}"])
@@ -235,9 +240,23 @@ impl Tmux for TmuxClient {
     }
 }
 
+impl lobstah_tasks::ClientProbe for TmuxClient {
+    fn has_clients(&self, name: &SessionName) -> Result<bool, AppError> {
+        crate::clients::has_clients(&self.binary, &self.socket, name)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn list_clients_matches_the_exact_session() {
+        assert_eq!(
+            list_clients_args("s", &name("n")),
+            ["-L", "s", "list-clients", "-t", "=n:", "-F", "#{client_name}"]
+        );
+    }
 
     fn name(text: &str) -> SessionName {
         SessionName::parse(text).unwrap()

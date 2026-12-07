@@ -159,7 +159,7 @@ fn f01_a_due_reminder_for_an_idle_task_reaches_the_pane_and_is_listed_as_fired()
         assert_eq!(o.status, Some(0), "{}", o.stderr);
         assert_eq!(
             o.stdout,
-            "reminder delivered (inject): check the build\n1 reminder(s) delivered, 0 need recovery\n"
+            "reminder delivered (inject): check the build\n1 reminder(s) delivered, 0 need recovery\nno idle reminder sessions\n"
         );
         wait_pane(&sb, &t, &pasted(&wrapped("check the build")));
         let fired = listed(&sb, true);
@@ -200,7 +200,7 @@ fn f03_a_reminder_for_a_stopped_task_resumes_it_and_the_prompt_arrives_once() {
             String::from_utf8_lossy(&sb.pane_input(&t.name)),
             String::from_utf8_lossy(&pasted(&wrapped("wake up")))
         );
-        assert_eq!(maintain(&sb, &[]).stdout, "no reminders due\n");
+        assert_eq!(maintain(&sb, &[]).stdout, "no reminders due\nno idle reminder sessions\n");
     });
 }
 
@@ -223,7 +223,7 @@ fn f05_a_reminder_that_is_not_due_stays_pending() {
     with_task!(sb, d, t, {
         let _ = &d;
         remind(&sb, &t, "soon", "2999-01-01T00:00:00Z", "");
-        assert_eq!(maintain(&sb, &[]).stdout, "no reminders due\n");
+        assert_eq!(maintain(&sb, &[]).stdout, "no reminders due\nno idle reminder sessions\n");
         settle();
         assert!(sb.pane_input(&t.name).is_empty());
         assert_eq!(listed(&sb, false).len(), 1);
@@ -237,7 +237,10 @@ fn f06_a_dry_run_changes_nothing() {
         remind(&sb, &t, "dry", PAST, "daily:09:00");
         let before = listed(&sb, true);
         let o = maintain(&sb, &["--dry-run"]);
-        assert_eq!(o.stdout, "reminder delivered (inject): dry\n1 reminder(s) delivered, 0 need recovery\nskipped\n");
+        assert_eq!(
+            o.stdout,
+            "reminder delivered (inject): dry\n1 reminder(s) delivered, 0 need recovery\nskipped\nno idle reminder sessions\nskipped\n"
+        );
         settle();
         assert_eq!((listed(&sb, true), sb.pane_input(&t.name).is_empty()), (before, true));
     });
@@ -265,7 +268,7 @@ fn f08_two_runs_in_a_row_deliver_once() {
         let _ = &d;
         remind(&sb, &t, "once", PAST, "");
         maintain(&sb, &[]);
-        assert_eq!(maintain(&sb, &[]).stdout, "no reminders due\n");
+        assert_eq!(maintain(&sb, &[]).stdout, "no reminders due\nno idle reminder sessions\n");
         wait_pane(&sb, &t, &pasted(&wrapped("once")));
     });
 }

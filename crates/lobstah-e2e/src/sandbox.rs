@@ -231,7 +231,8 @@ impl Sandbox {
         out: Stdio,
         err: Stdio,
     ) -> Result<Child, HarnessError> {
-        const EXTRA_KEYS: [&str; 3] = ["LOBSTAH_SOCKET", "LOBSTAH_TASK_ID", "LOBSTAH_RUNTIME_ID"];
+        const EXTRA_KEYS: [&str; 4] =
+            ["LOBSTAH_SOCKET", "LOBSTAH_TASK_ID", "LOBSTAH_RUNTIME_ID", "LOBSTAH_IDLE_STOP_SECS"];
         for (k, v) in extra {
             if !EXTRA_KEYS.contains(k) {
                 return refuse(format!("extra variable {k} is not allowed"));

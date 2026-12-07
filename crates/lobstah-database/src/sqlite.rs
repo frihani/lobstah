@@ -332,6 +332,7 @@ impl TaskStore for SqliteStore {
     }
 }
 
+mod activity;
 mod adopt;
 mod import;
 mod inputs;

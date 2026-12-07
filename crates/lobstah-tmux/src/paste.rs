@@ -6,12 +6,13 @@
 use std::io::Write;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use lobstah_core::ids::SessionName;
 use lobstah_tasks::{AppError, Key, PasteError};
 
 use crate::base;
+use crate::wait::wait_for_exit;
 
 /// Time limit of one tmux call.
 const CALL_LIMIT: Duration = Duration::from_secs(5);
@@ -79,21 +80,9 @@ pub fn line_ok(text: &str) -> bool {
     !text.is_empty() && text.len() <= MAX_LINE_BYTES && !text.chars().any(|c| c.is_control() || c == '\u{feff}')
 }
 
-// no-mut: try_wait and kill need &mut
+// no-mut: the shared wait needs &mut
 fn wait(mut child: Child) -> bool {
-    // no-mut: try_wait and kill need &mut
-    let start = Instant::now(); // no-mut: the deadline is fixed
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) => return status.success(),
-            Ok(None) if start.elapsed() < CALL_LIMIT => std::thread::sleep(Duration::from_millis(5)),
-            _ => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return false;
-            }
-        }
-    }
+    wait_for_exit(&mut child, CALL_LIMIT).is_some_and(|status| status.success())
 }
 
 fn run(binary: &str, args: &[String], input: Option<&str>) -> bool {
