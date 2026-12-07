@@ -247,7 +247,7 @@ impl TaskStore for SqliteStore {
 
     fn add_reply(&self, id: &TaskId, body: &str, created_at: &str, keep: usize) -> Result<(), AppError> {
         let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
-        let tx = conn.unchecked_transaction().map_err(|_| AppError::Storage)?;
+        let tx = write_tx::write_tx(&conn)?;
         let keep = i64::try_from(keep).unwrap_or(i64::MAX);
         tx.execute(
             "INSERT INTO task_replies (task_id, created_at, body) VALUES (?1, ?2, ?3)",
@@ -348,6 +348,7 @@ mod telegram;
 mod telegram_cards;
 mod telegram_outbox;
 mod turns;
+mod write_tx;
 pub use import::{HISTORY_TABLES, HistoryTable, Imported};
 pub use interactions::{InteractionRow, NewPermission};
 use migrations::MIGRATIONS;

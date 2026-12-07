@@ -24,7 +24,8 @@ fn has_column(conn: &Connection, table: &str, column: &str) -> Result<bool, AppE
 ///
 /// A missing task is [`AppError::NotFound`] and the transaction rolls back.
 pub(super) fn delete_task(conn: &Connection, id: &str) -> Result<(), AppError> {
-    let tx = conn.unchecked_transaction().map_err(|_| AppError::Storage)?;
+    // Immediate: a deferred read-then-write transaction fails at once with BUSY when another connection holds the write lock.
+    let tx = super::write_tx::write_tx(conn)?;
     for (table, column) in HISTORY {
         let name = format!("import_go_{table}");
         if has_column(&tx, &name, column)? {
@@ -101,5 +102,30 @@ mod tests {
         assert_eq!(delete_task(&conn, "a"), Err(AppError::NotFound));
         assert_eq!(count(&conn, "import_go_turns"), 3);
         assert_eq!(count(&conn, "task_replies"), 2);
+    }
+
+    #[test]
+    fn it_waits_for_another_writer_instead_of_failing_at_once() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/test-tmp/remove-busy");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("db");
+        let open = || {
+            let c = Connection::open(&path).unwrap();
+            c.busy_timeout(std::time::Duration::from_millis(5000)).unwrap();
+            c
+        };
+        let a = open();
+        a.pragma_update(None, "journal_mode", "WAL").unwrap();
+        a.execute_batch("CREATE TABLE tasks (id TEXT PRIMARY KEY); CREATE TABLE task_replies (task_id TEXT, body TEXT); CREATE TABLE turns (task_id TEXT, prompt TEXT); INSERT INTO tasks VALUES ('a');").unwrap();
+        let b = open();
+        b.execute_batch("BEGIN IMMEDIATE").unwrap();
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            b.execute_batch("COMMIT").unwrap();
+        });
+        assert_eq!(delete_task(&a, "a"), Ok(()));
+        release.join().unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

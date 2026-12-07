@@ -74,8 +74,8 @@ impl SqliteStore {
         text: &Outgoing,
         keyboard_of: impl FnOnce(i64) -> String,
     ) -> Result<i64, AppError> {
-        let mut conn = self.conn.lock().map_err(|_| AppError::Storage)?; // no-mut: a transaction needs &mut
-        let tx = conn.transaction().map_err(|_| AppError::Storage)?;
+        let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
+        let tx = super::write_tx::write_tx(&conn)?;
         let sql =
             "INSERT INTO interactions (task_id, session_id, kind, summary, chat_id, thread_id, created_at, expires_at)
                    VALUES (?1, ?2, 'permission', ?3, ?4, ?5, ?6, ?7)";
@@ -99,8 +99,8 @@ impl SqliteStore {
     ///
     /// Fails with [`AppError::Storage`], also when the task does not exist.
     pub fn interaction_note_permission(&self, new: &NewPermission<'_>, text: &Outgoing) -> Result<i64, AppError> {
-        let mut conn = self.conn.lock().map_err(|_| AppError::Storage)?; // no-mut: a transaction needs &mut
-        let tx = conn.transaction().map_err(|_| AppError::Storage)?;
+        let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
+        let tx = super::write_tx::write_tx(&conn)?;
         let sql = "INSERT INTO interactions (task_id, session_id, kind, summary, state, chat_id, thread_id, created_at, expires_at, resolved_at)
                    VALUES (?1, ?2, 'permission', ?3, 'cancelled', ?4, ?5, ?6, ?7, ?6)";
         let made =
@@ -129,8 +129,8 @@ impl SqliteStore {
         text: &Outgoing,
         keyboard_of: impl FnOnce(i64) -> String,
     ) -> Result<i64, AppError> {
-        let mut conn = self.conn.lock().map_err(|_| AppError::Storage)?; // no-mut: a transaction needs &mut
-        let tx = conn.transaction().map_err(|_| AppError::Storage)?;
+        let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
+        let tx = super::write_tx::write_tx(&conn)?;
         let sql = "INSERT INTO interactions (task_id, session_id, kind, summary, payload, chat_id, thread_id, created_at, expires_at)
                    VALUES (?1, ?2, 'question', ?3, ?4, ?5, ?6, ?7, ?8)";
         let made = params![
@@ -161,8 +161,8 @@ impl SqliteStore {
     ///
     /// Fails with [`AppError::Storage`], also when the task does not exist.
     pub fn interaction_note_question(&self, new: &NewPermission<'_>, text: &Outgoing) -> Result<i64, AppError> {
-        let mut conn = self.conn.lock().map_err(|_| AppError::Storage)?; // no-mut: a transaction needs &mut
-        let tx = conn.transaction().map_err(|_| AppError::Storage)?;
+        let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
+        let tx = super::write_tx::write_tx(&conn)?;
         let sql = "INSERT INTO interactions (task_id, session_id, kind, summary, state, chat_id, thread_id, created_at, expires_at, resolved_at)
                    VALUES (?1, ?2, 'question', ?3, 'cancelled', ?4, ?5, ?6, ?7, ?6)";
         let made =
@@ -189,8 +189,8 @@ impl SqliteStore {
         text: &Outgoing,
         keyboard_of: impl FnOnce(i64) -> String,
     ) -> Result<i64, AppError> {
-        let mut conn = self.conn.lock().map_err(|_| AppError::Storage)?; // no-mut: a transaction needs &mut
-        let tx = conn.transaction().map_err(|_| AppError::Storage)?;
+        let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
+        let tx = super::write_tx::write_tx(&conn)?;
         let sql =
             "INSERT INTO interactions (task_id, session_id, kind, summary, chat_id, thread_id, created_at, expires_at)
                    VALUES (?1, ?2, 'plan', ?3, ?4, ?5, ?6, ?7)";
@@ -214,8 +214,8 @@ impl SqliteStore {
     ///
     /// Fails with [`AppError::Storage`], also when the task does not exist.
     pub fn interaction_note_plan(&self, new: &NewPermission<'_>, text: &Outgoing) -> Result<i64, AppError> {
-        let mut conn = self.conn.lock().map_err(|_| AppError::Storage)?; // no-mut: a transaction needs &mut
-        let tx = conn.transaction().map_err(|_| AppError::Storage)?;
+        let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
+        let tx = super::write_tx::write_tx(&conn)?;
         let sql = "INSERT INTO interactions (task_id, session_id, kind, summary, state, chat_id, thread_id, created_at, expires_at, resolved_at)
                    VALUES (?1, ?2, 'plan', ?3, 'cancelled', ?4, ?5, ?6, ?7, ?6)";
         let made =

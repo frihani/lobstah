@@ -121,8 +121,8 @@ impl SqliteStore {
         alert: bool,
         now_ms: i64,
     ) -> Result<Enqueued, AppError> {
-        let mut conn = self.conn.lock().map_err(|_| AppError::Storage)?; // no-mut: a transaction needs &mut
-        let tx = storage(conn.transaction())?;
+        let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
+        let tx = super::write_tx::write_tx(&conn)?;
         if let Some(k) = key {
             let used: Option<i64> = storage(
                 tx.query_row("SELECT id FROM telegram_outbox WHERE event_key = ?1", [k], |r| r.get(0)).optional(),

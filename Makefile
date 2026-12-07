@@ -1,4 +1,4 @@
-.PHONY: acceptance acceptance-stage1 acceptance-stage2 acceptance-stage3 acceptance-stage4 acceptance-stage5 acceptance-stage6 acceptance-stage7 acceptance-stage8 acceptance-stage9 acceptance-stage10 acceptance-stage11 acceptance-stage12 acceptance-stage13 acceptance-stage14 acceptance-stage15 acceptance-stage16 acceptance-stage17 acceptance-stage18 acceptance-stage19 acceptance-stage20 acceptance-stage21 acceptance-stage22 acceptance-stage23 acceptance-stage24 acceptance-stage25 acceptance-stage26 acceptance-stage27 acceptance-stage28 acceptance-stage29 acceptance-stage30 acceptance-stage31 acceptance-stage32 acceptance-stage33 acceptance-stage34 acceptance-stage35 acceptance-stage36 acceptance-stage37 acceptance-stage38 fmt fmt-check lint test layers no-mut check vuln ci build install
+.PHONY: acceptance acceptance-stage1 acceptance-stage2 acceptance-stage3 acceptance-stage4 acceptance-stage5 acceptance-stage6 acceptance-stage7 acceptance-stage8 acceptance-stage9 acceptance-stage10 acceptance-stage11 acceptance-stage12 acceptance-stage13 acceptance-stage14 acceptance-stage15 acceptance-stage16 acceptance-stage17 acceptance-stage18 acceptance-stage19 acceptance-stage20 acceptance-stage21 acceptance-stage22 acceptance-stage23 acceptance-stage24 acceptance-stage25 acceptance-stage26 acceptance-stage27 acceptance-stage28 acceptance-stage29 acceptance-stage30 acceptance-stage31 acceptance-stage32 acceptance-stage33 acceptance-stage34 acceptance-stage35 acceptance-stage36 acceptance-stage37 acceptance-stage38 fmt fmt-check lint test layers no-mut tx-guard check vuln ci build install
 
 fmt:
 	cargo fmt --all
@@ -18,7 +18,10 @@ layers:
 no-mut:
 	./scripts/no-mut.sh
 
-check: fmt-check lint test layers no-mut
+tx-guard:
+	@! grep -rnE 'unchecked_transaction\(|\.transaction\(\)' crates/*/src tools/*/src --include='*.rs' --exclude='tests*.rs' || { echo 'Write transactions must start IMMEDIATE: use write_tx in lobstah-database.' >&2; exit 1; }
+
+check: fmt-check lint test layers no-mut tx-guard
 
 vuln:
 	@if command -v cargo-deny >/dev/null 2>&1; then cargo deny check; \

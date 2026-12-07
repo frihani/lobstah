@@ -5,7 +5,7 @@ use rusqlite::{Connection, params};
 
 /// Closes any turn still in progress as `INTERRUPTED`, then opens a new one. One transaction.
 pub(super) fn open(conn: &Connection, task: &str, prompt: &str, now: &str) -> Result<(), AppError> {
-    let tx = conn.unchecked_transaction().map_err(|_| AppError::Storage)?;
+    let tx = super::write_tx::write_tx(conn)?;
     tx.execute(
         "UPDATE turns SET state = 'INTERRUPTED', ended_at = ?2 WHERE task_id = ?1 AND state = 'IN_PROGRESS'",
         params![task, now],

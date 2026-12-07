@@ -19,7 +19,7 @@ impl InputStore for SqliteStore {
         max: usize,
     ) -> Result<Option<(i64, usize)>, AppError> {
         let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
-        let tx = conn.unchecked_transaction().map_err(|_| AppError::Storage)?;
+        let tx = super::write_tx::write_tx(&conn)?;
         let pending: i64 = tx
             .query_row(
                 "SELECT count(*) FROM queued_inputs WHERE task_id = ?1 AND state = 'QUEUED'",
@@ -53,7 +53,7 @@ impl InputStore for SqliteStore {
 
     fn claim_input(&self, task: &TaskId, id: i64, now: &str) -> Result<bool, AppError> {
         let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
-        let tx = conn.unchecked_transaction().map_err(|_| AppError::Storage)?;
+        let tx = super::write_tx::write_tx(&conn)?;
         let changed = tx
             .execute(
                 "UPDATE queued_inputs SET state = 'DELIVERED', delivered_at = ?1 \
