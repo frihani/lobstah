@@ -1,0 +1,60 @@
+//! The `telegram:` block. Only `enabled`, `token_file`, `user_id` and `chat_id` are used today.
+//! `ack_text` and the two `*_topics_after` keys are parsed and kept, and nothing reads them yet.
+
+use alloc::string::String;
+
+use super::{Config, ConfigError, Scalar, boolean, scalar, text};
+
+/// The keys of the block. A zero or missing id means not set.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Telegram {
+    pub enabled: bool,
+    pub token_file: Option<String>,
+    pub user_id: i64,
+    pub chat_id: i64,
+    /// Kept, unused.
+    pub ack_text: Option<String>,
+    /// Kept as written, unused.
+    pub close_finished_topics_after: Option<String>,
+    /// Kept as written, unused.
+    pub purge_finished_topics_after: Option<String>,
+}
+
+/// `None` means use the default: a null or a blank value.
+fn integer(rest: &str) -> Result<Option<i64>, &'static str> {
+    const WHOLE: &str = "the value must be a whole number";
+    match scalar(rest)? {
+        Scalar::Null => Ok(None),
+        Scalar::Plain(v) => v.parse::<i64>().map(Some).map_err(|_| WHOLE),
+        Scalar::Quoted(_) => Err(WHOLE),
+    }
+}
+
+/// Stores one key of the block. A duplicate or a wrong value is an error. An unknown key is skipped.
+pub(super) fn apply(config: Config, seen: u8, key: &str, rest: &str, line: usize) -> Result<(Config, u8), ConfigError> {
+    let (name, bit) = match key {
+        "enabled" => ("telegram.enabled", 1),
+        "token_file" => ("telegram.token_file", 2),
+        "user_id" => ("telegram.user_id", 4),
+        "chat_id" => ("telegram.chat_id", 8),
+        "ack_text" => ("telegram.ack_text", 16),
+        "close_finished_topics_after" => ("telegram.close_finished_topics_after", 32),
+        "purge_finished_topics_after" => ("telegram.purge_finished_topics_after", 64),
+        _ => return Ok((config, seen)),
+    };
+    let at = |reason| ConfigError { key: name, line, reason };
+    if seen & bit != 0 {
+        return Err(at("the key appears twice"));
+    }
+    let t = config.telegram.clone();
+    let telegram = match bit {
+        1 => Telegram { enabled: boolean(rest).map_err(at)?.unwrap_or(false), ..t },
+        2 => Telegram { token_file: text(rest).map_err(at)?, ..t },
+        4 => Telegram { user_id: integer(rest).map_err(at)?.unwrap_or(0), ..t },
+        8 => Telegram { chat_id: integer(rest).map_err(at)?.unwrap_or(0), ..t },
+        16 => Telegram { ack_text: text(rest).map_err(at)?, ..t },
+        32 => Telegram { close_finished_topics_after: text(rest).map_err(at)?, ..t },
+        _ => Telegram { purge_finished_topics_after: text(rest).map_err(at)?, ..t },
+    };
+    Ok((Config { telegram, ..config }, seen | bit))
+}

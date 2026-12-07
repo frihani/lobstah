@@ -38,6 +38,13 @@ if [ -n "$import_bad" ]; then
   fail=1
 fi
 
+# The Telegram crate may use core and no other workspace crate.
+telegram_bad=$(dep_names lobstah-telegram | grep '^lobstah' | grep -vxE 'lobstah-core' || true)
+if [ -n "$telegram_bad" ]; then
+  echo "lobstah-telegram may depend on lobstah-core only, found: $(echo "$telegram_bad" | tr '\n' ' ')" >&2
+  fail=1
+fi
+
 # No library crate may depend on the tool.
 for dir in crates/*/; do
   pkg=$(basename "$dir")

@@ -9,6 +9,9 @@ use core::fmt;
 
 use crate::folder;
 
+mod telegram;
+pub use telegram::Telegram;
+
 /// The largest text this parser reads. A bigger file is refused.
 pub const MAX_BYTES: usize = 256 * 1024;
 
@@ -30,6 +33,7 @@ pub struct Config {
     pub archive_folder: Option<bool>,
     pub archive_dir: Option<String>,
     pub rename_folder: Option<bool>,
+    pub telegram: Telegram,
 }
 
 /// A refused text. `key` is a key name or `file`. `line` is 1-based, or 0 for the whole file.
@@ -55,6 +59,7 @@ enum Section {
     Unknown,
     Workspace,
     Tasks,
+    Telegram,
 }
 
 #[derive(Clone, Debug)]
@@ -63,8 +68,9 @@ struct State {
     child_indent: Option<usize>,
     /// Lines deeper than this belong to a block scalar and may hold anything.
     block_above: Option<usize>,
-    seen: [bool; 2],
+    seen: [bool; 3],
     keys: u8,
+    telegram_keys: u8,
     config: Config,
 }
 
@@ -232,6 +238,7 @@ fn open_section(st: State, key: &str, rest: &str, line: usize) -> Result<State, 
     let (section, name, slot) = match key {
         "workspace" => (Section::Workspace, "workspace", 0),
         "tasks" => (Section::Tasks, "tasks", 1),
+        "telegram" => (Section::Telegram, "telegram", 2),
         _ => {
             let block_above = is_block(rest).then_some(0);
             return Ok(State { section: Section::Unknown, child_indent: None, block_above, ..st });
@@ -271,7 +278,11 @@ fn step(st: State, line: usize, raw: &str) -> Result<State, ConfigError> {
     if indent == 0 {
         return open_section(st, key, rest, line);
     }
-    let name = if st.section == Section::Workspace { "workspace" } else { "tasks" };
+    let name = match st.section {
+        Section::Workspace => "workspace",
+        Section::Telegram => "telegram",
+        _ => "tasks",
+    };
     if st.section == Section::Unknown {
         return Ok(State { block_above: is_block(rest).then_some(indent), ..st });
     }
@@ -280,9 +291,13 @@ fn step(st: State, line: usize, raw: &str) -> Result<State, ConfigError> {
         return Ok(st);
     }
     if indent < child {
-        return fail(if name == "workspace" { "workspace" } else { "tasks" }, line, "the key is at the wrong indent");
+        return fail(name, line, "the key is at the wrong indent");
     }
     let block_above = is_block(rest).then_some(indent);
+    if st.section == Section::Telegram {
+        let (config, telegram_keys) = telegram::apply(st.config, st.telegram_keys, key, rest, line)?;
+        return Ok(State { child_indent: Some(child), block_above, config, telegram_keys, ..st });
+    }
     let (config, keys) = apply(st.config, st.keys, st.section, key, rest, line)?;
     Ok(State { child_indent: Some(child), block_above, config, keys, ..st })
 }
@@ -302,8 +317,9 @@ pub fn parse(source: &str) -> Result<Config, ConfigError> {
         section: Section::Unknown,
         child_indent: None,
         block_above: None,
-        seen: [false; 2],
+        seen: [false; 3],
         keys: 0,
+        telegram_keys: 0,
         config: Config::default(),
     };
     source.lines().enumerate().try_fold(start, |st, (i, raw)| step(st, i + 1, raw)).map(|st| st.config)

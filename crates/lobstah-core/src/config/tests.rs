@@ -216,3 +216,34 @@ fn a_template_with_a_control_character_is_refused() {
     assert_eq!(err("workspace:\n  task_directory: \"{slug}\\n\"\n"), ("workspace.task_directory", 2));
     assert_eq!(err("workspace:\n  task_directory: \"a\\t{slug}\"\n"), ("workspace.task_directory", 2));
 }
+
+#[test]
+fn the_telegram_block_is_read() {
+    let c = parse(
+        "telegram:\n  enabled: true\n  token_file: ~/t.token\n  user_id: 42\n  chat_id: -1001\n  ack_text: \"ok\"\n  close_finished_topics_after: 240h\n  purge_finished_topics_after: 0\n  other: x\n",
+    )
+    .unwrap();
+    let t = c.telegram;
+    assert_eq!((t.enabled, t.user_id, t.chat_id), (true, 42, -1001));
+    assert_eq!(t.token_file.as_deref(), Some("~/t.token"));
+    assert_eq!(t.ack_text.as_deref(), Some("ok"));
+    assert_eq!(t.close_finished_topics_after.as_deref(), Some("240h"));
+    assert_eq!(t.purge_finished_topics_after.as_deref(), Some("0"));
+}
+
+#[test]
+fn the_telegram_defaults_hold() {
+    assert_eq!(parse("version: 1\n").unwrap().telegram, Telegram::default());
+    let t = parse("telegram:\n  enabled:\n  user_id: ~\n  chat_id: 0\n").unwrap().telegram;
+    assert_eq!((t.enabled, t.user_id, t.chat_id, t.token_file), (false, 0, 0, None));
+}
+
+#[test]
+fn a_bad_telegram_value_names_the_key_and_the_line_only() {
+    assert_eq!(err("telegram:\n  user_id: abc\n"), ("telegram.user_id", 2));
+    assert_eq!(err("telegram:\n  chat_id: '5'\n"), ("telegram.chat_id", 2));
+    assert_eq!(err("telegram:\n  enabled: maybe\n"), ("telegram.enabled", 2));
+    assert_eq!(err("telegram:\n  enabled: true\n  enabled: false\n"), ("telegram.enabled", 3));
+    assert_eq!(err("telegram:\n  enabled: true\ntelegram:\n"), ("telegram", 3));
+    assert_eq!(err("telegram:\n    enabled: true\n  chat_id: 1\n"), ("telegram", 3));
+}

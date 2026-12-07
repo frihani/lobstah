@@ -91,7 +91,7 @@ impl Tasks {
             Delivery::Done(first) => {
                 // A pending delivery must not paste after this one.
                 self.cancel_delivery(&task.id);
-                // Claude works on the pasted text, so a second send queues. Only a prompt hook or `esc` or `sync` clears it.
+                // Claude works on the pasted text, so a second send queues. Only a prompt hook or `esc` clears it. `sync` acts only when the session is gone, and then writes ERROR.
                 let now = self.clock.now();
                 if self.store.set_states(&task.id, task.runtime, Turn::Working, &now).is_err() {
                     self.input_log(&task, "turn write failed");

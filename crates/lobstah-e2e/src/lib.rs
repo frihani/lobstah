@@ -8,6 +8,7 @@ mod daemon;
 mod doctor;
 mod error;
 mod fake;
+mod fake_bot;
 mod rpc;
 mod run_cmd;
 mod sandbox;
@@ -19,6 +20,7 @@ pub use daemon::Daemon;
 pub use doctor::DoctorOpts;
 pub use error::HarnessError;
 pub use fake::ExitingFake;
+pub use fake_bot::{Call, FakeBot, Reply};
 pub use rpc::RpcError;
 pub use sandbox::{
     ENV_KEYS, FORBIDDEN_SUBCOMMANDS, MAX_SOCKET_BYTES, Output, Sandbox, forbidden_bases, refuse_base, unique_name,

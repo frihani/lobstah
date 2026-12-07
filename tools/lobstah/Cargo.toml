@@ -15,6 +15,7 @@ lobstah-tmux.workspace = true
 lobstah-rpc.workspace = true
 lobstah-claude.workspace = true
 lobstah-import.workspace = true
+lobstah-telegram.workspace = true
 rustix.workspace = true
 signal-hook.workspace = true
 serde.workspace = true

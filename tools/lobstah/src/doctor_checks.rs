@@ -329,7 +329,7 @@ pub fn path_shadow(first: Option<&Path>, exe: Option<&Path>) -> Check {
 }
 
 pub fn telegram() -> Check {
-    Check::skip("telegram", "not built in this version yet")
+    Check::skip("telegram", "disabled")
 }
 
 #[cfg(test)]

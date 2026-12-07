@@ -9,6 +9,7 @@ pub mod doctor_checks;
 pub mod doctor_config;
 pub mod doctor_facts;
 pub mod doctor_service;
+pub mod doctor_telegram;
 pub mod esc_cmd;
 pub mod find_cmd;
 pub mod folder_disk;

@@ -359,3 +359,19 @@ File: `tests/idle.rs`. Run: `make acceptance-stage26`. The daemon starts with `L
 5. i05: a later reminder resumes the stopped task.
 
 Every case returns early when `LOBSTAH_ACC_ORIGINAL=1`. The Rust texts and UTC times differ by design. No case attaches a tmux client, because that needs a terminal. The unit tests cover it.
+
+## Stage 27: Telegram config, token file and doctor checks
+
+File: `tests/telegram.rs`. Run: `make acceptance-stage27`. A fake Bot API (`src/fake_bot.rs`) runs on `127.0.0.1` port 0.
+Each case sets `LOBSTAH_TELEGRAM_API_BASE` through `Sandbox::with_telegram_api_base`. The token is a made-up value.
+
+1. t01: `getMe` works, `doctor` prints `token valid, bot fake_bot` and exits 0. The fake sees one call with the token masked.
+2. t02: a token file with mode 0644 fails with the path and the mode, and makes no call.
+3. t03: a missing token file with `enabled: true` fails with a fix line.
+4. t04: a 401 prints `token rejected by Telegram`, and no URL.
+5. t05: `http://example.com`, `http://localhost:1`, `https://api.telegram.org` and a URL without a port are refused. A loopback literal works.
+6. t06: the token is in no output, no log and no file of the sandbox except the token file.
+7. t07: `enabled: false` prints `skip telegram         disabled`.
+
+Every case returns early when `LOBSTAH_ACC_ORIGINAL=1`.
+

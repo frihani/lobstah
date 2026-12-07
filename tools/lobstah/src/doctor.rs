@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 
 use crate::doctor_checks::{self as checks, Check, DirKind, Status};
 use crate::doctor_facts::{self, Facts, Ping};
+use crate::doctor_telegram;
 use crate::output;
 
 /// How the report is printed.
@@ -91,7 +92,11 @@ pub fn exit_code(list: &[Check]) -> ExitCode {
 /// Fails when the report cannot be written.
 pub fn run(out: &mut impl Write, exe: Option<&Path>, format: Format) -> io::Result<ExitCode> {
     let lookup = |name: &str| -> Option<OsString> { std::env::var_os(name) };
-    let list = evaluate(&doctor_facts::gather(exe, lookup), env!("CARGO_PKG_VERSION"));
+    let facts = doctor_facts::gather(exe, lookup);
+    let mut list = evaluate(&facts, env!("CARGO_PKG_VERSION")); // no-mut: the Telegram lines replace the last one
+    let uid = rustix::process::getuid().as_raw();
+    list.pop();
+    list.extend(doctor_telegram::checks(&doctor_telegram::gather(&facts.config, lookup, uid)));
     match format {
         Format::Text => output::text(out, &render_text(&list))?,
         Format::Json => output::line(out, &render_json(&list).to_string())?,

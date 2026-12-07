@@ -289,6 +289,14 @@ fn build_search(dirs: &Dirs) -> io::Result<Search> {
     Ok(Search::new(Box::new(index), Box::new(turns), Box::new(StdDocs), Box::new(SystemClock), root))
 }
 
+/// One log line when the config turns Telegram on. The token is not read at start in this version.
+fn note_telegram(dirs: &Dirs) {
+    let text = folders::read_bounded(&dirs.config.join(folders::FILE_NAME)).ok();
+    if text.and_then(|t| lobstah_core::config::parse(&t).ok()).is_some_and(|c| c.telegram.enabled) {
+        log_sink()("lobstah: telegram is configured but not built in this version yet");
+    }
+}
+
 /// Runs the daemon in the foreground until SIGTERM or SIGINT.
 ///
 /// # Errors
@@ -307,6 +315,7 @@ pub fn run(dirs: &Dirs, exe: &Path) -> Result<(), DaemonError> {
     let search = build_search(dirs)
         .map_err(|_| log_sink()("lobstah: search is not available: the index could not be opened"))
         .ok();
+    note_telegram(dirs);
     remove_socket(&socket)?;
     let previous = rustix::process::umask(Mode::from_raw_mode(0o177));
     let bound = UnixListener::bind(&socket);

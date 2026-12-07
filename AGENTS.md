@@ -11,7 +11,7 @@ Tasks live in SQLite, and each task runs Claude in a tmux session. The CLI has
 ## Tech stack
 
 Rust 2024 edition. The toolchain is pinned to 1.100.0 in `rust-toolchain.toml`. Cargo workspace. No async runtime. `unsafe_code` is forbidden. Dependencies in use: `rustix`, `signal-hook`, `serde`, `serde_json`, `clap` (derive),
-`rusqlite` (bundled, so a C compiler is required), `uuid` (v4). Planned: `ureq` (rustls).
+`rusqlite` (bundled, so a C compiler is required), `uuid` (v4), `ureq` (blocking, rustls with `ring`, no async runtime). Network code never calls a system program such as `curl` (DECISIONS 29).
 Add a crate only in the change that uses it. Cargo fails the build on an unused one.
 
 ## Build and test
@@ -43,7 +43,7 @@ cargo run -p lobstah -- --version
 
 Model: one library crate per capability in `crates/`, thin tools in `tools/`, modules of about 400 lines at most.
 Dependencies point one way: `lobstah-core` <- `lobstah-tasks` <- `lobstah-database` and `lobstah-tmux`.
-`lobstah-rpc` <- `lobstah-claude`. `lobstah-import` uses core, tasks, database and tmux. The `lobstah` tool uses all of them. Cargo rejects an undeclared dependency.
+`lobstah-rpc` <- `lobstah-claude`. `lobstah-telegram` may use `lobstah-core` only, and uses no workspace crate today. `lobstah-import` uses core, tasks, database and tmux. The `lobstah` tool uses all of them. Cargo rejects an undeclared dependency.
 
 | Package | Role | Modules |
 |---|---|---|
@@ -51,6 +51,7 @@ Dependencies point one way: `lobstah-core` <- `lobstah-tasks` <- `lobstah-databa
 | `lobstah-tasks` | Use cases and the port traits. Depends on `lobstah-core` only. | `ports` (records, traits), `errors` (`AppError`), `tasks` (`Tasks` service), `create`, `launch` (Claude flags Lobstah owns; `owned_flag`, `owned_reason`, `flag_name`), `lifecycle`, `attach`, `recover`, `hooks`; `inputs` (the `InputStore` port, queue rows, markers), `deliver` (`send_input`, delivery on `Stop`) |
 | `lobstah-database` | SQLite store and the in-memory store for tests. | `sqlite`, `store` |
 | `lobstah-tmux` | The tmux adapter. | `client` (`with_config`, `apply_config`) |
+| `lobstah-telegram` | The Telegram Bot API adapter. Slice T1: token file, base URL policy, `getMe`. | `token`, `base`, `envelope`, `error`, `client`, `transport` |
 | `lobstah-rpc` | Local protocol: frames, error codes, request parsing, the client `call`. | `wire` |
 | `lobstah-claude` | Everything about Claude: the settings file, the hook command and the session wrapper. | `settings`, `hooks`, `runtime` |
 | `lobstah-import` | One-time import of an original database: pure row mapping, safe read of a copy, plan, then one transaction. Uses core, tasks, database and tmux. Only the `lobstah` tool uses it. | `map`, `time`, `source`, `plan`, `error` |
@@ -72,7 +73,7 @@ The `hook` command lives in `lobstah-claude::hooks`. It reads one Claude event f
 
 `lobstah-core` is `no_std`. The compiler rejects IO, the clock, the environment and threads there.
 `make layers` checks what Cargo cannot. `lobstah-core` has no dependencies and keeps the `#![no_std]` line.
-`lobstah-tasks` has only `lobstah-core`. No library crate depends on the tool. `lobstah-e2e` has no workspace dependency.
+`lobstah-tasks` has only `lobstah-core`. `lobstah-telegram` may have only `lobstah-core`, and has no workspace crate today. No library crate depends on the tool. `lobstah-e2e` has no workspace dependency.
 `deny.toml` also lists which packages may use `lobstah-database`, `lobstah-tmux`, `lobstah-import`, `lobstah-claude` and `lobstah-rpc`.
 
 ## Pattern catalog

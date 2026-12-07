@@ -30,7 +30,9 @@ pub const FORBIDDEN_SUBCOMMANDS: [&str; 6] = ["setup", "restart", "doctor", "lea
 /// Longest socket path the harness accepts, in bytes.
 pub const MAX_SOCKET_BYTES: usize = 100;
 
-const NON_PATH_KEYS: [&str; 2] = ["LOBSTAH_TELEGRAM_ENABLED", "LOBSTAH_TMUX_SOCKET"];
+/// An optional key. A test sets it to point the binary at the fake Bot API. The binary itself refuses a non-loopback value.
+pub const TELEGRAM_API_BASE_KEY: &str = "LOBSTAH_TELEGRAM_API_BASE";
+const NON_PATH_KEYS: [&str; 3] = ["LOBSTAH_TELEGRAM_ENABLED", "LOBSTAH_TMUX_SOCKET", TELEGRAM_API_BASE_KEY];
 const CLI_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// Result of one CLI run.
@@ -152,6 +154,14 @@ impl Sandbox {
         let canonical = resolve(base)?;
         check_base(&canonical, real_home)?;
         Ok(canonical)
+    }
+
+    /// Adds `LOBSTAH_TELEGRAM_API_BASE` to the environment of every process this sandbox spawns.
+    #[must_use]
+    pub fn with_telegram_api_base(self, base: &str) -> Self {
+        let mut sb = self; // no-mut: the env list grows by one entry
+        sb.env.push((TELEGRAM_API_BASE_KEY.to_owned(), base.to_owned()));
+        sb
     }
 
     pub fn root(&self) -> &Path {
@@ -425,7 +435,7 @@ pub fn validate_env(
             return refuse(format!("required override {key} is missing"));
         }
     }
-    if let Some((k, _)) = env.iter().find(|(k, _)| !ENV_KEYS.contains(&k.as_str())) {
+    if let Some((k, _)) = env.iter().find(|(k, _)| !ENV_KEYS.contains(&k.as_str()) && k != TELEGRAM_API_BASE_KEY) {
         return refuse(format!("variable {k} is not on the allowlist"));
     }
     let home = real_home.to_string_lossy();
