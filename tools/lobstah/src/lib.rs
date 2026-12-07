@@ -15,6 +15,7 @@ pub mod find_cmd;
 pub mod folder_disk;
 mod folder_move;
 pub mod folders;
+pub mod hook_permission;
 pub mod ids;
 pub mod importer;
 pub mod installed;
@@ -42,6 +43,7 @@ pub mod telegram_command;
 pub mod telegram_handler;
 pub mod telegram_mirror;
 pub mod telegram_outbox;
+pub mod telegram_permission;
 pub mod telegram_thread;
 #[cfg(test)]
 pub(crate) mod testdir;

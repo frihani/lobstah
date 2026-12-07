@@ -70,7 +70,7 @@ struct State {
     block_above: Option<usize>,
     seen: [bool; 3],
     keys: u8,
-    telegram_keys: u8,
+    telegram_keys: u16,
     config: Config,
 }
 

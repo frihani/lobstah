@@ -56,8 +56,8 @@ fn migration_sixteen_adds_the_table_to_a_version_fifteen_database() {
     conn.execute_batch(&format!("{old}\nPRAGMA application_id = {APPLICATION_ID}; PRAGMA user_version = 15;")).unwrap();
     drop(conn);
     let store = SqliteStore::open(&path).unwrap();
-    assert_eq!(store.schema_version().unwrap(), 19);
-    assert_eq!(MIGRATIONS.len(), 19);
+    assert_eq!(store.schema_version().unwrap(), 20);
+    assert_eq!(MIGRATIONS.len(), 20);
     store.set_telegram_offset(5).unwrap();
     assert_eq!(store.telegram_offset().unwrap(), 5);
 }

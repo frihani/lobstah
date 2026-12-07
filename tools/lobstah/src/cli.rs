@@ -31,7 +31,7 @@ use crate::run_cmd::{self, RunArgs, Usage};
 use crate::setup_run;
 use crate::stop_cmd::{self, StopArgs};
 use crate::sync_cmd::{self, SyncArgs};
-use lobstah_claude::hooks::{self, HookEnv};
+use lobstah_claude::hooks::HookEnv;
 use lobstah_claude::runtime::{self, Launch};
 use lobstah_rpc as rpc;
 
@@ -273,7 +273,7 @@ fn execute(
         }
         Command::Hook => {
             let default_socket = || resolve_dirs().ok().and_then(|dirs| dirs.socket().ok());
-            return Ok(hooks::run(hook_env, default_socket, stdin));
+            return Ok(crate::hook_permission::run(hook_env, default_socket, stdin, out));
         }
         Command::Attach { task, reopen } => {
             attach_check(std::io::stdin().is_terminal())?;

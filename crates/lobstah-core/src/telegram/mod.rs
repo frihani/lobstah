@@ -11,6 +11,7 @@ mod command;
 mod errors;
 mod keys;
 mod outgoing;
+pub mod permission;
 mod route;
 mod title;
 

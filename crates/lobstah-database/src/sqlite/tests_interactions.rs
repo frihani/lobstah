@@ -1,0 +1,96 @@
+//! The `interactions` table: first response wins, expiry, cancel and cascade.
+
+use super::interactions::NewPermission;
+use super::*;
+use lobstah_core::ids::{ClaudeSessionId, SessionName};
+use lobstah_core::telegram::Outgoing;
+use std::fs;
+use std::path::PathBuf;
+
+struct Scratch(PathBuf);
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn open(name: &str) -> (Scratch, SqliteStore, String) {
+    let tail = format!("inter-{name}-{}", std::process::id());
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/test-tmp").join(tail);
+    fs::create_dir_all(&dir).unwrap();
+    let store = SqliteStore::open(&dir.join("state.db")).unwrap();
+    let id = TaskId::from_bytes([1; 16]);
+    let record = TaskRecord {
+        short_id: id.short_id(),
+        tmux_session: SessionName::parse(&format!("lb-{}", id.short_id())).unwrap(),
+        id,
+        title: "t".to_owned(),
+        slug: "s1".to_owned(),
+        origin: "desktop".to_owned(),
+        cwd: "/w".to_owned(),
+        lifecycle: Lifecycle::Open,
+        runtime: Runtime::Starting,
+        turn: Turn::New,
+        claude_session_id: ClaudeSessionId::parse("00000000-0000-4000-8000-000000000011").unwrap(),
+        created_at: "a".to_owned(),
+        updated_at: "a".to_owned(),
+        runtime_id: None,
+        completed_at: None,
+        recovery: lobstah_core::state::Recovery::None,
+        claude_started: false,
+        launch_args: Vec::new(),
+    };
+    store.insert_provisional(&record).unwrap();
+    (Scratch(dir), store, record.id.as_str().to_owned())
+}
+
+fn ask(store: &SqliteStore, task: &str, expires_at: i64) -> i64 {
+    let new = NewPermission { task_id: task, session_id: "s", chat_id: 5, thread_id: 7, now_ms: 100, expires_at };
+    store.interaction_open_permission(&new, &Outgoing::new("Claude asks"), |id| format!("k{id}")).unwrap()
+}
+
+#[test]
+fn the_first_resolve_wins_and_a_second_loses() {
+    let (_s, store, task) = open("first");
+    let id = ask(&store, &task, 1000);
+    assert!(store.interaction_resolve(id, "allow", "telegram", 200).unwrap());
+    assert!(!store.interaction_resolve(id, "deny", "telegram", 201).unwrap());
+    let row = store.interaction(id).unwrap().unwrap();
+    assert_eq!((row.state.as_str(), row.answer.as_deref()), ("resolved", Some("allow")));
+}
+
+#[test]
+fn a_resolve_after_the_expiry_loses_and_marks_expired() {
+    let (_s, store, task) = open("late");
+    let id = ask(&store, &task, 1000);
+    assert!(!store.interaction_resolve(id, "allow", "telegram", 1000).unwrap());
+    let row = store.interaction(id).unwrap().unwrap();
+    assert_eq!((row.state.as_str(), row.answer), ("expired", None));
+}
+
+#[test]
+fn a_cancelled_interaction_cannot_be_resolved_and_ids_are_not_reused() {
+    let (_s, store, task) = open("cancel");
+    let a = ask(&store, &task, 1000);
+    assert_eq!(store.interaction_cancel_task(&task, 150).unwrap(), 1);
+    assert!(!store.interaction_resolve(a, "allow", "telegram", 200).unwrap());
+    let b = ask(&store, &task, 1000);
+    assert!(b > a);
+    assert_eq!(store.interaction_cancel_all(300).unwrap(), 1);
+    assert_eq!(store.interaction(b).unwrap().unwrap().state, "cancelled");
+}
+
+#[test]
+fn the_card_row_is_queued_with_its_keyboard_and_the_interaction_goes_with_the_task() {
+    let (_s, store, task) = open("cascade");
+    let id = ask(&store, &task, 1000);
+    let card = store.telegram_heads_due(i64::MAX).unwrap();
+    assert_eq!(card.len(), 1);
+    assert!(card[0].alert);
+    assert_eq!(store.interaction_row_card(card[0].id).unwrap(), Some((id, format!("k{id}"))));
+    assert_eq!(store.interaction_expire_due(5000).unwrap(), 1);
+    assert_eq!(store.interaction(id).unwrap().unwrap().state, "expired");
+    store.delete(&TaskId::from_bytes([1; 16])).unwrap();
+    assert_eq!(store.interaction(id).unwrap(), None);
+}

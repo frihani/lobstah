@@ -249,6 +249,13 @@ fn a_bad_telegram_value_names_the_key_and_the_line_only() {
 }
 
 #[test]
+fn the_permission_cards_key_defaults_to_false_and_reads_true() {
+    assert!(!parse("telegram:\n  enabled: true\n").unwrap().telegram.permission_cards);
+    assert!(parse("telegram:\n  permission_cards: true\n").unwrap().telegram.permission_cards);
+    assert_eq!(err("telegram:\n  permission_cards: maybe\n"), ("telegram.permission_cards", 2));
+}
+
+#[test]
 fn the_poll_key_defaults_to_false_and_reads_true() {
     assert!(!parse("telegram:\n  enabled: true\n").unwrap().telegram.poll);
     assert!(parse("telegram:\n  enabled: true\n  poll: true\n").unwrap().telegram.poll);

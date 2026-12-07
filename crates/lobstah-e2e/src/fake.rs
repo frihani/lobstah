@@ -117,6 +117,36 @@ impl Sandbox {
         self.hook_with(&self.bin, task_id, runtime_id, payload)
     }
 
+    /// Like `hook`, and returns what the command printed on stdout. `name` makes the log file name unique.
+    pub fn hook_stdout(
+        &self,
+        name: &str,
+        task_id: &str,
+        runtime_id: &str,
+        payload: &Value,
+    ) -> Result<(Option<i32>, String), HarnessError> {
+        if !self.ready.load(std::sync::atomic::Ordering::SeqCst) {
+            return refuse("not ready: no daemon has answered daemon.ping");
+        }
+        let extra = [
+            ("LOBSTAH_SOCKET", self.socket.to_string_lossy().into_owned()),
+            ("LOBSTAH_TASK_ID", task_id.to_owned()),
+            ("LOBSTAH_RUNTIME_ID", runtime_id.to_owned()),
+        ];
+        let path = self.root.join(format!("hook-{name}.out"));
+        let (_, err) = self.log_files("hook")?;
+        let out = fs::File::create(&path)?;
+        // no-mut: stdin.take needs &mut
+        let mut child =
+            self.spawn_with(&self.bin, &["hook"], &extra, Stdio::piped(), Stdio::from(out), Stdio::from(err))?; // no-mut: stdin.take
+        if let Some(mut stdin) = child.stdin.take() {
+            // no-mut: write_all needs &mut
+            stdin.write_all(payload.to_string().as_bytes())?;
+        }
+        let code = wait_for(child, Duration::from_secs(60))?;
+        Ok((code, fs::read_to_string(&path)?))
+    }
+
     /// Like `hook`, with another binary.
     pub fn hook_with(
         &self,

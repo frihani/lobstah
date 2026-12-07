@@ -453,11 +453,11 @@ Run with `make acceptance-stage32`. The files are `tests/telegram6.rs` and `test
 2. `/done` marks the task done. A second `/done@LobstahBot` says it is already done.
 3. `/esc` on a turn that is not WORKING says it did nothing. `/stop` keeps the task OPEN.
 4. `/rename New title` renames. `/rename` alone replies with usage. No reply echoes the title.
-5. The `/run` menu and its taps are not built. `/run` replies that the menu is not built.
+5. `/run` with no stored command replies that there is none. The `/run` card is covered by `tests/telegram7.rs`.
 6. `/run ls` gets the fixed refusal and nothing is typed.
 7. `/delete`, `/purge`, `/delete x`, `/DELETE` and `/clear` get the unknown reply. The task stays, and nothing is typed.
 8. `/done` in General and `/tasks` in a topic get a hint.
-9. Callbacks of a `/run` card are covered by `tests/telegram7.rs` (items 15 to 23). Other cards are not built.
+9. Callbacks of a `/run` card are covered by `tests/telegram7.rs` (items 15 to 23). The permission card is covered by stage 33. Question, plan and reopen cards are not built.
 10. A command from another user or another chat, and `/done@otherbot`, get no reply and change nothing.
 11. A secret in `/rename`, `/delete` and `/run` is in no daemon log and no reply.
 12. `tests/telegram6b.rs` d01: `/done` on a WORKING turn is refused and the task stays OPEN and WORKING.
@@ -473,3 +473,19 @@ Run with `make acceptance-stage32`. The files are `tests/telegram6.rs` and `test
 22. r08: a second `/run` replaces the first card. A tap on the old message is `Already handled`. The new card works.
 23. r09: no request body or daemon file holds the secret of a stored command. The label shows `[redacted]`. The pane gets the exact command.
 Each case that waits for a stable send count does so before it scripts the card message id: the mirrored replies of stored commands also use `sendMessage`.
+
+## Stage 33: permission cards
+
+Run with `make acceptance-stage33`. The files are `tests/telegram8.rs` and `tests/telegram8b.rs`. The tests run the real `lobstah hook` with a `PermissionRequest` payload in a thread.
+
+1. a01: the card has two buttons, `Allow once` and `Deny`, and is not silent. A secret shows as `[redacted]`. A tap on `Allow once` makes the hook print the allow JSON. The buttons are cleared. A second tap is answered `Already answered.`.
+2. a02: `Deny` makes the hook print the deny JSON.
+3. a03: forged taps (unknown id, other thread, other message) are answered `Already answered.`. A foreign user and a foreign chat get no answer. The hook still waits until a real tap.
+4. a04: with `telegram.poll` off the hook prints nothing and the fake gets no `sendMessage`.
+5. a05: with a 2 s test expiry the hook prints nothing. A later tap is answered `Already answered.`.
+6. a06: a `Stop` while pending cancels the interaction. The hook prints nothing.
+7. a07: with `telegram.permission_cards` off the hook prints nothing, no card is sent and the turn is not PERMISSION.
+8. `tests/telegram8b.rs` b1: a daemon restart ends the waiting hook with no decision. A tap on the old card is answered `Already answered.`. A new request after the restart gets a new card, and a tap allows.
+9. b2: one allow, one deny and one expiry with a fake secret and the word `zebrafruit` in the command. The card shows `[redacted]`. No request body holds the secret. The daemon log is not empty and holds neither value.
+The event reaching the daemon (`hook.event`) has no field in `task.list`, so it is covered by two unit tests in `tools/lobstah/src/hook_permission.rs`.
+Not covered: presence routing, which is not built, and a real Claude session.

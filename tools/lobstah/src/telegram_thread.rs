@@ -189,7 +189,16 @@ pub fn prepare(dirs: &Dirs) -> Option<Telegram> {
         allow_text: !base.is_default(),
         ack_text,
         chat_id: t.chat_id,
+        permission_cards: t.permission_cards,
+        permission_expiry_ms: crate::telegram_permission::expiry_ms(
+            env(crate::telegram_permission::EXPIRY_ENV).as_deref(),
+            !base.is_default(),
+        ),
     });
+    // A hook that waited on the old daemon is gone, so no interaction stays pending across a start.
+    if store.interaction_cancel_all(crate::telegram_outbox::now_ms()).is_err() {
+        log("lobstah: telegram interactions could not be cancelled at start");
+    }
     Some(Telegram { token, base, allowed, backoff_base, store, offsets: DbOffset(offs), notify, cwd, woken })
 }
 

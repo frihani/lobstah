@@ -38,8 +38,15 @@ pub const TELEGRAM_API_BASE_KEY: &str = "LOBSTAH_TELEGRAM_API_BASE";
 pub const CLOSED_API_BASE: &str = "http://127.0.0.1:9";
 /// An optional key. A test sets it to shorten the first backoff step of the poll thread, in milliseconds.
 pub const TELEGRAM_BACKOFF_KEY: &str = "LOBSTAH_TELEGRAM_BACKOFF_MS";
-const NON_PATH_KEYS: [&str; 4] =
-    ["LOBSTAH_TELEGRAM_ENABLED", "LOBSTAH_TMUX_SOCKET", TELEGRAM_API_BASE_KEY, TELEGRAM_BACKOFF_KEY];
+/// An optional key. A test sets it to shorten the expiry of a permission card, in milliseconds.
+pub const PERMISSION_EXPIRY_KEY: &str = "LOBSTAH_TELEGRAM_PERMISSION_EXPIRY_MS";
+const NON_PATH_KEYS: [&str; 5] = [
+    "LOBSTAH_TELEGRAM_ENABLED",
+    "LOBSTAH_TMUX_SOCKET",
+    TELEGRAM_API_BASE_KEY,
+    TELEGRAM_BACKOFF_KEY,
+    PERMISSION_EXPIRY_KEY,
+];
 const CLI_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// Result of one CLI run.
@@ -178,6 +185,14 @@ impl Sandbox {
     pub fn with_telegram_backoff_ms(self, ms: u64) -> Self {
         let mut sb = self; // no-mut: the env list grows by one entry
         sb.env.push((TELEGRAM_BACKOFF_KEY.to_owned(), ms.to_string()));
+        sb
+    }
+
+    /// Adds one variable to the environment of every process this sandbox spawns.
+    #[must_use]
+    pub fn with_env(self, key: &str, value: &str) -> Self {
+        let mut sb = self; // no-mut: the env list grows by one entry
+        sb.env.push((key.to_owned(), value.to_owned()));
         sb
     }
 
@@ -452,7 +467,10 @@ pub fn validate_env(
             return refuse(format!("required override {key} is missing"));
         }
     }
-    if let Some((k, _)) = env.iter().find(|(k, _)| !ENV_KEYS.contains(&k.as_str()) && k != TELEGRAM_BACKOFF_KEY) {
+    if let Some((k, _)) = env
+        .iter()
+        .find(|(k, _)| !ENV_KEYS.contains(&k.as_str()) && k != TELEGRAM_BACKOFF_KEY && k != PERMISSION_EXPIRY_KEY)
+    {
         return refuse(format!("variable {k} is not on the allowlist"));
     }
     let home = real_home.to_string_lossy();

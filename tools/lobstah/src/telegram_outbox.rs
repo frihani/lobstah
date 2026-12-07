@@ -62,10 +62,17 @@ impl OutboxStore for Db {
         self.store.telegram_set_step(id, step).map_err(|_| StoreFault)
     }
     fn card_of(&self, row_id: i64) -> Result<Option<lobstah_telegram::CardSend>, StoreFault> {
+        if let Some((id, keyboard)) = self.store.interaction_row_card(row_id).map_err(|_| StoreFault)? {
+            return Ok(Some(lobstah_telegram::CardSend { card_id: -id, keyboard }));
+        }
         let found = self.store.telegram_row_card(row_id).map_err(|_| StoreFault)?;
         Ok(found.map(|c| lobstah_telegram::CardSend { card_id: c.card_id, keyboard: c.keyboard }))
     }
     fn card_sent(&self, card_id: i64, message_id: i64) -> Result<(), StoreFault> {
+        // A negative card id names an interaction card.
+        if card_id < 0 {
+            return self.store.interaction_set_message(card_id.saturating_neg(), message_id).map_err(|_| StoreFault);
+        }
         self.store.telegram_card_set_message(card_id, message_id).map_err(|_| StoreFault)
     }
 }
@@ -150,6 +157,10 @@ pub struct Notify {
     /// The receipt text of SPEC 23.1.
     pub ack_text: String,
     pub chat_id: i64,
+    /// How long a permission card stays answerable, in milliseconds.
+    pub permission_expiry_ms: i64,
+    /// `telegram.permission_cards`. False means no interaction is opened and nothing is sent.
+    pub permission_cards: bool,
 }
 
 impl Notify {
@@ -246,6 +257,26 @@ impl Notifier for Notify {
 
     fn turn_failed(&self, id: &TaskId, key: &str) {
         self.mirror_error(id, key);
+    }
+
+    fn permission_requested(
+        &self,
+        id: &TaskId,
+        session: &str,
+        tool: &str,
+        detail: &str,
+    ) -> Option<lobstah_tasks::Opened> {
+        self.open_permission(id, session, tool, detail)
+    }
+
+    fn interaction_outcome(&self, id: i64) -> lobstah_tasks::Outcome {
+        self.outcome_of(id)
+    }
+
+    fn turn_ended(&self, id: &TaskId) {
+        if self.store.interaction_cancel_task(id.as_str(), now_ms()).is_err() {
+            (self.log)("telegram: interactions not cancelled");
+        }
     }
 
     fn queue_text(&self, id: &TaskId, text: &str, alert: bool) -> bool {

@@ -16,12 +16,15 @@ pub const DATA_MAX: usize = 64;
 pub enum Action {
     /// Run one command of a run card.
     Run,
+    /// Answer a permission card: index 1 is `Allow once`, index 0 is `Deny`.
+    Perm,
 }
 
 impl Action {
     const fn letter(self) -> char {
         match self {
             Self::Run => 'r',
+            Self::Perm => 'p',
         }
     }
 }
@@ -68,6 +71,7 @@ pub fn parse(data: &str) -> Option<Callback> {
     let mut parts = data.split(':'); // no-mut: next() advances the split iterator
     let action = match parts.next()? {
         "r" => Action::Run,
+        "p" => Action::Perm,
         _ => return None,
     };
     let card_id = number::<u64>(parts.next()?)?;

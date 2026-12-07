@@ -40,6 +40,7 @@ pub struct On {
     pub user_set: bool,
     pub chat_set: bool,
     pub poll: bool,
+    pub cards: bool,
     pub api: Api,
 }
 
@@ -99,7 +100,7 @@ pub fn gather(config: &ConfigFact, lookup: impl Fn(&str) -> Option<OsString>, ui
     } else {
         (load_token(&path, uid).map(|_| ()), Api::NotRun)
     };
-    Fact::On(On { path, token, user_set, chat_set, poll: t.poll, api })
+    Fact::On(On { path, token, user_set, chat_set, poll: t.poll, cards: t.permission_cards, api })
 }
 
 fn token_check(on: &On) -> Check {
@@ -160,6 +161,11 @@ fn poll_check(on: &On) -> Check {
     Check::ok(NAME, format!("poll {state} (telegram.poll, a temporary build-out switch)"))
 }
 
+fn cards_check(on: &On) -> Check {
+    let state = if on.cards { "on" } else { "off, the terminal asks" };
+    Check::ok(NAME, format!("permission cards {state} (telegram.permission_cards)"))
+}
+
 /// The report lines of the Telegram block, in report order.
 pub fn checks(fact: &Fact) -> Vec<Check> {
     match fact {
@@ -170,6 +176,7 @@ pub fn checks(fact: &Fact) -> Vec<Check> {
             ids_check(on),
             api_check(on),
             poll_check(on),
+            cards_check(on),
             Check::skip(NAME, "private topic mode and topic rights are not checked in this version"),
         ],
     }
@@ -256,7 +263,8 @@ mod tests {
         let closed = run("closed", 0o600, IDS, Some("http://127.0.0.1:1"));
         assert_eq!(closed[2].detail, "Telegram is not reachable");
         assert!(!lines(&closed).contains(TOKEN) && !lines(&closed).contains("127.0.0.1"));
-        assert_eq!(closed[4].status, Status::Skip);
+        let topic = closed.iter().find(|c| c.detail.contains("private topic mode")).unwrap();
+        assert_eq!(topic.status, Status::Skip);
     }
 
     #[test]

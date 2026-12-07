@@ -156,4 +156,25 @@ pub(super) const MIGRATIONS: &[&str] = &[
     CREATE INDEX telegram_cards_task ON telegram_cards (task_id, kind, state);
     ALTER TABLE telegram_outbox ADD COLUMN keyboard TEXT;
     ALTER TABLE telegram_outbox ADD COLUMN card_id INTEGER REFERENCES telegram_cards(id) ON DELETE SET NULL;",
+    // Interactions (TELEGRAM_PLAN slice T7a): one row per permission request of Claude. `summary` is local only.
+    // `answer` is set by the one conditional update that moves `state` from `pending`. The Telegram card message is
+    // stored on the row, so the committed CHECK of `telegram_cards` stays as it is. An outbox row may carry the id.
+    "CREATE TABLE interactions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+        session_id TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('permission', 'question', 'plan')),
+        summary TEXT NOT NULL,
+        state TEXT NOT NULL DEFAULT 'pending' CHECK (state IN ('pending', 'resolved', 'cancelled', 'expired')),
+        answer TEXT CHECK (answer IN ('allow', 'deny')),
+        resolved_by TEXT CHECK (resolved_by IN ('telegram', 'desktop')),
+        chat_id INTEGER NOT NULL DEFAULT 0,
+        thread_id INTEGER NOT NULL DEFAULT 0,
+        message_id INTEGER,
+        created_at INTEGER NOT NULL,
+        expires_at INTEGER NOT NULL,
+        resolved_at INTEGER
+    ) STRICT;
+    CREATE INDEX interactions_task ON interactions (task_id, state);
+    ALTER TABLE telegram_outbox ADD COLUMN interaction_id INTEGER REFERENCES interactions(id) ON DELETE SET NULL;",
 ];

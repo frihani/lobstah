@@ -336,6 +336,7 @@ mod activity;
 mod adopt;
 mod import;
 mod inputs;
+mod interactions;
 mod migrations;
 mod owner;
 mod reminders;
@@ -348,6 +349,7 @@ mod telegram_cards;
 mod telegram_outbox;
 mod turns;
 pub use import::{HISTORY_TABLES, HistoryTable, Imported};
+pub use interactions::{InteractionRow, NewPermission};
 use migrations::MIGRATIONS;
 use owner::{check_owner, check_owner_open, create_private};
 use rows::{COLUMNS, insert_row, row_to_task};
@@ -359,6 +361,8 @@ pub use telegram_outbox::{Enqueued, OUTBOX_CAP_PER_TASK, OutboxRow, TopicRow};
 mod tests;
 #[cfg(test)]
 mod tests_inputs;
+#[cfg(test)]
+mod tests_interactions;
 #[cfg(test)]
 mod tests_outbox;
 #[cfg(test)]

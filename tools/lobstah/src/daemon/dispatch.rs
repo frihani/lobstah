@@ -3,12 +3,14 @@
 use super::*;
 
 mod delete;
+mod interaction;
 mod purge;
 mod reminders;
 mod search;
 mod send;
 mod sync;
 use delete::{DeleteParams, delete_response};
+use interaction::{OpenParams, OutcomeParams, open_response, outcome_response};
 use purge::{PurgeParams, purge_response};
 use reminders::{cancel_response, create_response, fire_due_response, list_response, stop_idle_response};
 use search::{query_response, reindex_response, tasks_response};
@@ -364,6 +366,8 @@ fn dispatch(state: &State, request: &Request) -> Response {
             tasks.runtime_exited(&task_id, &runtime_id, status)?;
             Ok(json!({}))
         }),
+        "interaction.open" => with(id, params, |p: OpenParams| open_response(tasks, &p)),
+        "interaction.outcome" => with(id, params, |p: OutcomeParams| Ok(outcome_response(tasks, &p))),
         "hook.event" => with(id, params, |p: HookParams| {
             let (task_id, runtime_id) = (TaskId::parse(&p.task_id).ok(), RuntimeId::parse(&p.runtime_id).ok());
             tasks.hook_event(task_id.as_ref(), runtime_id.as_ref(), &hook_event_of(&p.event)?)?;

@@ -66,7 +66,7 @@ fn migrations_seventeen_and_eighteen_apply_to_a_version_sixteen_database() {
     conn.execute_batch(&format!("{old}\nPRAGMA application_id = {APPLICATION_ID}; PRAGMA user_version = 16;")).unwrap();
     drop(conn);
     let store = SqliteStore::open(&path).unwrap();
-    assert_eq!(store.schema_version().unwrap(), 19);
+    assert_eq!(store.schema_version().unwrap(), 20);
     let t = task(2);
     store.insert_provisional(&t).unwrap();
     let id = t.id.as_str();

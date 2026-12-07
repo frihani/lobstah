@@ -130,7 +130,9 @@ pub fn apply_hook(kind: HookKind, now: States, session_matches: bool) -> Option<
         HookKind::UserPromptSubmit if now.runtime == Runtime::Live && now.turn != Turn::Working => {
             Some(States { turn: Turn::Working, ..now })
         }
-        HookKind::Stop if now.turn == Turn::Working => Some(States { turn: Turn::Waiting, ..now }),
+        HookKind::Stop if matches!(now.turn, Turn::Working | Turn::Permission) => {
+            Some(States { turn: Turn::Waiting, ..now })
+        }
         _ => None,
     }
 }
@@ -387,7 +389,9 @@ mod tests {
     fn stop_moves_only_a_working_turn_to_waiting() {
         let got = apply_hook(HookKind::Stop, at(Runtime::Live, Turn::Working), true);
         assert_eq!(got, Some(at(Runtime::Live, Turn::Waiting)));
-        for turn in TURNS.into_iter().filter(|t| *t != Turn::Working) {
+        let got = apply_hook(HookKind::Stop, at(Runtime::Live, Turn::Permission), true);
+        assert_eq!(got, Some(at(Runtime::Live, Turn::Waiting)));
+        for turn in TURNS.into_iter().filter(|t| !matches!(t, Turn::Working | Turn::Permission)) {
             assert_eq!(apply_hook(HookKind::Stop, at(Runtime::Live, turn), true), None, "{turn}");
         }
     }

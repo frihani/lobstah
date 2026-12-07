@@ -9,6 +9,23 @@ use lobstah_core::ids::TaskId;
 use lobstah_core::task::Lifecycle;
 use lobstah_core::telegram::Phase;
 
+/// A permission interaction the notifier opened. The hook waits at most `wait_ms` for its outcome.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Opened {
+    pub id: i64,
+    pub wait_ms: u64,
+}
+
+/// Where an interaction stands, as the waiting hook sees it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    Pending,
+    Allow,
+    Deny,
+    /// Expired, cancelled, unknown or unreadable. The hook decides nothing and Claude asks in the terminal.
+    NoDecision,
+}
+
 /// Receives topic changes. Every method returns at once and never fails the use case.
 pub trait Notifier: Send + Sync {
     /// The topic of task `id` should show `title` in `phase`. A task with no topic gets one. Calls are idempotent.
@@ -32,6 +49,20 @@ pub trait Notifier: Send + Sync {
 
     /// The turn of the task became ERROR. `key` is stable across a repeated hook. The topic gets one fixed alert.
     fn turn_failed(&self, _id: &TaskId, _key: &str) {}
+
+    /// Claude asks permission for `tool`. `detail` is one command line or path and stays local until redacted.
+    /// The adapter opens an interaction and queues its card, or returns `None` and nothing is sent.
+    fn permission_requested(&self, _id: &TaskId, _session: &str, _tool: &str, _detail: &str) -> Option<Opened> {
+        None
+    }
+
+    /// The outcome of an interaction. The default decides nothing.
+    fn interaction_outcome(&self, _id: i64) -> Outcome {
+        Outcome::NoDecision
+    }
+
+    /// The turn of the task ended or the session went away. Its pending interactions are cancelled.
+    fn turn_ended(&self, _id: &TaskId) {}
 
     /// Queues `text` for the task's topic. Only the test RPC calls it. The default refuses.
     fn queue_text(&self, _id: &TaskId, _text: &str, _alert: bool) -> bool {

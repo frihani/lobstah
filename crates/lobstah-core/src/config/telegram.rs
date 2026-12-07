@@ -11,6 +11,8 @@ pub struct Telegram {
     pub enabled: bool,
     /// A temporary build-out switch. The poll thread starts only when this is true. Default false.
     pub poll: bool,
+    /// Permission cards for `PermissionRequest` hooks (SPEC 27). Default false: the hook then decides nothing.
+    pub permission_cards: bool,
     pub token_file: Option<String>,
     pub user_id: i64,
     pub chat_id: i64,
@@ -33,7 +35,13 @@ fn integer(rest: &str) -> Result<Option<i64>, &'static str> {
 }
 
 /// Stores one key of the block. A duplicate or a wrong value is an error. An unknown key is skipped.
-pub(super) fn apply(config: Config, seen: u8, key: &str, rest: &str, line: usize) -> Result<(Config, u8), ConfigError> {
+pub(super) fn apply(
+    config: Config,
+    seen: u16,
+    key: &str,
+    rest: &str,
+    line: usize,
+) -> Result<(Config, u16), ConfigError> {
     let (name, bit) = match key {
         "enabled" => ("telegram.enabled", 1),
         "token_file" => ("telegram.token_file", 2),
@@ -43,6 +51,7 @@ pub(super) fn apply(config: Config, seen: u8, key: &str, rest: &str, line: usize
         "close_finished_topics_after" => ("telegram.close_finished_topics_after", 32),
         "purge_finished_topics_after" => ("telegram.purge_finished_topics_after", 64),
         "poll" => ("telegram.poll", 128),
+        "permission_cards" => ("telegram.permission_cards", 256),
         _ => return Ok((config, seen)),
     };
     let at = |reason| ConfigError { key: name, line, reason };
@@ -57,6 +66,7 @@ pub(super) fn apply(config: Config, seen: u8, key: &str, rest: &str, line: usize
         8 => Telegram { chat_id: integer(rest).map_err(at)?.unwrap_or(0), ..t },
         16 => Telegram { ack_text: text(rest).map_err(at)?, ..t },
         128 => Telegram { poll: boolean(rest).map_err(at)?.unwrap_or(false), ..t },
+        256 => Telegram { permission_cards: boolean(rest).map_err(at)?.unwrap_or(false), ..t },
         32 => Telegram { close_finished_topics_after: text(rest).map_err(at)?, ..t },
         _ => Telegram { purge_finished_topics_after: text(rest).map_err(at)?, ..t },
     };

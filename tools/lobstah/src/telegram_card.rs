@@ -88,7 +88,9 @@ pub(crate) fn commands_of(payload: &str) -> Vec<String> {
 /// The decision for one tap: the data, the card as stored, and where the tap happened. It reads no store.
 pub(crate) fn decide(data: Option<&str>, card: Option<&CardRow>, tap: &Tap) -> Decision {
     let Some(cb) = data.and_then(callback::parse) else { return Decision::Handled };
-    let Action::Run = cb.action;
+    if cb.action != Action::Run {
+        return Decision::Handled;
+    }
     let (Some(card), Ok(card_id)) = (card, i64::try_from(cb.card_id)) else { return Decision::Handled };
     let here = card.id == card_id
         && card.kind == RUN
@@ -113,13 +115,13 @@ pub(crate) fn run_refusal(e: &AppError) -> &'static str {
 }
 
 impl Handler {
-    fn answer(&self, cb: &CallbackFacts, text: &str) {
+    pub(crate) fn answer(&self, cb: &CallbackFacts, text: &str) {
         if !self.wire.answer(&cb.query_id, text) {
             (self.log)(&format!("telegram: callback answer failed, chat {} message {}", cb.chat_id, cb.message_id));
         }
     }
 
-    fn clear_buttons(&self, chat_id: i64, message_id: i64) {
+    pub(crate) fn clear_buttons(&self, chat_id: i64, message_id: i64) {
         if !self.wire.clear(chat_id, message_id) {
             (self.log)(&format!("telegram: buttons not cleared, chat {chat_id} message {message_id}"));
         }
@@ -128,6 +130,9 @@ impl Handler {
     /// A tap from an allowlisted sender. Every tap is answered with a fixed text.
     pub(crate) fn callback(&self, cb: &CallbackFacts) {
         let tap = Tap { chat_id: cb.chat_id, thread_id: cb.thread_id, message_id: cb.message_id };
+        if let Some(perm) = cb.data.as_deref().and_then(callback::parse).filter(|c| c.action == Action::Perm) {
+            return self.permission_tap(cb, &perm, &tap);
+        }
         let id = cb.data.as_deref().and_then(callback::parse).and_then(|c| i64::try_from(c.card_id).ok());
         let card = match id.map(|id| self.store.telegram_card(id)) {
             Some(Err(_)) => {

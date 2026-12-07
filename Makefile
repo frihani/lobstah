@@ -1,4 +1,4 @@
-.PHONY: acceptance acceptance-stage1 acceptance-stage2 acceptance-stage3 acceptance-stage4 acceptance-stage5 acceptance-stage6 acceptance-stage7 acceptance-stage8 acceptance-stage9 acceptance-stage10 acceptance-stage11 acceptance-stage12 acceptance-stage13 acceptance-stage14 acceptance-stage15 acceptance-stage16 acceptance-stage17 acceptance-stage18 acceptance-stage19 acceptance-stage20 acceptance-stage21 acceptance-stage22 acceptance-stage23 acceptance-stage24 acceptance-stage25 acceptance-stage26 acceptance-stage27 acceptance-stage28 acceptance-stage29 acceptance-stage30 acceptance-stage31 acceptance-stage32 fmt fmt-check lint test layers no-mut check vuln ci build install
+.PHONY: acceptance acceptance-stage1 acceptance-stage2 acceptance-stage3 acceptance-stage4 acceptance-stage5 acceptance-stage6 acceptance-stage7 acceptance-stage8 acceptance-stage9 acceptance-stage10 acceptance-stage11 acceptance-stage12 acceptance-stage13 acceptance-stage14 acceptance-stage15 acceptance-stage16 acceptance-stage17 acceptance-stage18 acceptance-stage19 acceptance-stage20 acceptance-stage21 acceptance-stage22 acceptance-stage23 acceptance-stage24 acceptance-stage25 acceptance-stage26 acceptance-stage27 acceptance-stage28 acceptance-stage29 acceptance-stage30 acceptance-stage31 acceptance-stage32 acceptance-stage33 fmt fmt-check lint test layers no-mut check vuln ci build install
 
 fmt:
 	cargo fmt --all
@@ -202,3 +202,7 @@ acceptance-stage31:
 acceptance-stage32:
 	@test -n "$(LOBSTAH_BIN)" || { echo "acceptance-stage32: set LOBSTAH_BIN to the binary under test"; exit 1; }
 	cargo test --locked -p lobstah-e2e --test telegram6 --test telegram6b --test telegram7 -- --test-threads=1
+
+acceptance-stage33:
+	@test -n "$(LOBSTAH_BIN)" || { echo "acceptance-stage33: set LOBSTAH_BIN to the binary under test"; exit 1; }
+	cargo test --locked -p lobstah-e2e --test telegram8 --test telegram8b -- --test-threads=1
