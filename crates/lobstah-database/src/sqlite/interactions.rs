@@ -92,6 +92,30 @@ impl SqliteStore {
         Ok(id)
     }
 
+    /// Records a permission request that was shown in the terminal: the row is `cancelled` at once and one plain
+    /// message is queued, with no keyboard and no interaction link, so no tap can match it.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`AppError::Storage`], also when the task does not exist.
+    pub fn interaction_note_permission(&self, new: &NewPermission<'_>, text: &Outgoing) -> Result<i64, AppError> {
+        let mut conn = self.conn.lock().map_err(|_| AppError::Storage)?; // no-mut: a transaction needs &mut
+        let tx = conn.transaction().map_err(|_| AppError::Storage)?;
+        let sql = "INSERT INTO interactions (task_id, session_id, kind, summary, state, chat_id, thread_id, created_at, expires_at, resolved_at)
+                   VALUES (?1, ?2, 'permission', ?3, 'cancelled', ?4, ?5, ?6, ?7, ?6)";
+        let made =
+            params![new.task_id, new.session_id, text.as_str(), new.chat_id, new.thread_id, new.now_ms, new.expires_at];
+        tx.execute(sql, made).map_err(|_| AppError::Storage)?;
+        let id = tx.last_insert_rowid();
+        let note = "INSERT INTO telegram_outbox (task_id, kind, text, chat_id, thread_id, keyboard, interaction_id, event_key, alert, created_at)
+                    VALUES (NULL, 'message', ?1, ?2, ?3, NULL, NULL, ?4, 1, ?5)";
+        let key = format!("permission:{id}");
+        tx.execute(note, params![text.as_str(), new.chat_id, new.thread_id, key, new.now_ms])
+            .map_err(|_| AppError::Storage)?;
+        tx.commit().map_err(|_| AppError::Storage)?;
+        Ok(id)
+    }
+
     /// The interaction, in any state.
     ///
     /// # Errors

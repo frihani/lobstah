@@ -6,7 +6,7 @@
 
 use lobstah_core::ids::TaskId;
 use lobstah_core::telegram::callback::{self, Action, Callback};
-use lobstah_core::telegram::permission::{ALLOWED_LINE, ANSWERED_LINE, DENIED_LINE, card_text};
+use lobstah_core::telegram::permission::{ALLOWED_LINE, ANSWERED_LINE, DENIED_LINE, card_text, note_text};
 use lobstah_database::{InteractionRow, NewPermission};
 use lobstah_tasks::{Opened, Outcome};
 use lobstah_telegram::{Button, CallbackFacts, keyboard_json};
@@ -61,6 +61,28 @@ impl Notify {
         let _ = self.wake.send(());
         let wait_ms = u64::try_from(self.permission_expiry_ms).unwrap_or(0).saturating_add(HOOK_SLACK_MS);
         Some(Opened { id: interaction, wait_ms })
+    }
+
+    /// The presence window. Zero while the switch is off, so the daemon starts no tmux query.
+    pub(crate) const fn presence_window(&self) -> i64 {
+        if self.permission_cards { self.presence_window_s } else { 0 }
+    }
+
+    /// Records a request that Claude draws in the terminal and queues one note, with no buttons.
+    /// The same gates as the card apply. A store failure logs the task id only.
+    pub(crate) fn note_permission(&self, id: &TaskId, session: &str, tool: &str, detail: &str) {
+        if !self.permission_cards {
+            return;
+        }
+        let Some((chat_id, thread_id)) = self.store.telegram_topic_thread(id.as_str()).ok().flatten() else { return };
+        let now_ms = now_ms();
+        let new =
+            NewPermission { task_id: id.as_str(), session_id: session, chat_id, thread_id, now_ms, expires_at: now_ms };
+        if self.store.interaction_note_permission(&new, &note_text(tool, detail)).is_ok() {
+            let _ = self.wake.send(());
+        } else {
+            (self.log)(&format!("telegram: a permission note could not be queued for task {id}"));
+        }
     }
 
     /// Where the interaction stands. A pending row past its expiry becomes expired first.

@@ -249,3 +249,6 @@ fn a_start_then_a_stop_schedule_keep_one_entry_and_the_later_kind() {
 
 #[path = "first_prompt.rs"]
 mod first_prompt;
+
+#[path = "presence.rs"]
+mod presence;

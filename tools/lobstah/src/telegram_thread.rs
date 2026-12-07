@@ -147,7 +147,10 @@ impl Telegram {
 pub fn prepare(dirs: &Dirs) -> Option<Telegram> {
     let log = log_sink();
     let text = folders::read_bounded(&dirs.config.join(folders::FILE_NAME)).ok()?;
-    let t = lobstah_core::config::parse(&text).ok()?.telegram;
+    let parsed = lobstah_core::config::parse(&text).ok()?;
+    let presence_window_s =
+        parsed.recovery.terminal_presence_s.unwrap_or(lobstah_core::config::TERMINAL_PRESENCE_DEFAULT_S);
+    let t = parsed.telegram;
     if !t.enabled {
         return None;
     }
@@ -190,6 +193,7 @@ pub fn prepare(dirs: &Dirs) -> Option<Telegram> {
         ack_text,
         chat_id: t.chat_id,
         permission_cards: t.permission_cards,
+        presence_window_s,
         permission_expiry_ms: crate::telegram_permission::expiry_ms(
             env(crate::telegram_permission::EXPIRY_ENV).as_deref(),
             !base.is_default(),

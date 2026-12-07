@@ -205,4 +205,4 @@ acceptance-stage32:
 
 acceptance-stage33:
 	@test -n "$(LOBSTAH_BIN)" || { echo "acceptance-stage33: set LOBSTAH_BIN to the binary under test"; exit 1; }
-	cargo test --locked -p lobstah-e2e --test telegram8 --test telegram8b -- --test-threads=1
+	cargo test --locked -p lobstah-e2e --test telegram8 --test telegram8b --test telegram8c -- --test-threads=1

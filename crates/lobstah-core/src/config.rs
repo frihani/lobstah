@@ -9,7 +9,9 @@ use core::fmt;
 
 use crate::folder;
 
+mod recovery;
 mod telegram;
+pub use recovery::{Recovery, TERMINAL_PRESENCE_DEFAULT_S};
 pub use telegram::Telegram;
 
 /// The largest text this parser reads. A bigger file is refused.
@@ -34,6 +36,7 @@ pub struct Config {
     pub archive_dir: Option<String>,
     pub rename_folder: Option<bool>,
     pub telegram: Telegram,
+    pub recovery: Recovery,
 }
 
 /// A refused text. `key` is a key name or `file`. `line` is 1-based, or 0 for the whole file.
@@ -60,6 +63,7 @@ enum Section {
     Workspace,
     Tasks,
     Telegram,
+    Recovery,
 }
 
 #[derive(Clone, Debug)]
@@ -68,8 +72,9 @@ struct State {
     child_indent: Option<usize>,
     /// Lines deeper than this belong to a block scalar and may hold anything.
     block_above: Option<usize>,
-    seen: [bool; 3],
+    seen: [bool; 4],
     keys: u8,
+    recovery_keys: u8,
     telegram_keys: u16,
     config: Config,
 }
@@ -235,10 +240,13 @@ fn is_block(rest: &str) -> bool {
 
 /// A line at indent 0 opens a section.
 fn open_section(st: State, key: &str, rest: &str, line: usize) -> Result<State, ConfigError> {
+    let inline = !rest.trim_start_matches(' ').is_empty() && !rest.trim_start_matches(' ').starts_with('#');
     let (section, name, slot) = match key {
         "workspace" => (Section::Workspace, "workspace", 0),
         "tasks" => (Section::Tasks, "tasks", 1),
         "telegram" => (Section::Telegram, "telegram", 2),
+        // An inline `recovery:` value is ignored, as before the section was read. A repeated map section is an error, as for the others.
+        "recovery" if !inline => (Section::Recovery, "recovery", 3),
         _ => {
             let block_above = is_block(rest).then_some(0);
             return Ok(State { section: Section::Unknown, child_indent: None, block_above, ..st });
@@ -247,7 +255,7 @@ fn open_section(st: State, key: &str, rest: &str, line: usize) -> Result<State, 
     if st.seen[slot] {
         return fail(name, line, "the section appears twice");
     }
-    if !rest.trim_start_matches(' ').is_empty() && !rest.trim_start_matches(' ').starts_with('#') {
+    if inline {
         return fail(name, line, "the section must be a map");
     }
     let mut seen = st.seen; // no-mut: one slot changes
@@ -281,6 +289,7 @@ fn step(st: State, line: usize, raw: &str) -> Result<State, ConfigError> {
     let name = match st.section {
         Section::Workspace => "workspace",
         Section::Telegram => "telegram",
+        Section::Recovery => "recovery",
         _ => "tasks",
     };
     if st.section == Section::Unknown {
@@ -297,6 +306,10 @@ fn step(st: State, line: usize, raw: &str) -> Result<State, ConfigError> {
     if st.section == Section::Telegram {
         let (config, telegram_keys) = telegram::apply(st.config, st.telegram_keys, key, rest, line)?;
         return Ok(State { child_indent: Some(child), block_above, config, telegram_keys, ..st });
+    }
+    if st.section == Section::Recovery {
+        let (config, recovery_keys) = recovery::apply(st.config, st.recovery_keys, key, rest, line)?;
+        return Ok(State { child_indent: Some(child), block_above, config, recovery_keys, ..st });
     }
     let (config, keys) = apply(st.config, st.keys, st.section, key, rest, line)?;
     Ok(State { child_indent: Some(child), block_above, config, keys, ..st })
@@ -317,8 +330,9 @@ pub fn parse(source: &str) -> Result<Config, ConfigError> {
         section: Section::Unknown,
         child_indent: None,
         block_above: None,
-        seen: [false; 3],
+        seen: [false; 4],
         keys: 0,
+        recovery_keys: 0,
         telegram_keys: 0,
         config: Config::default(),
     };

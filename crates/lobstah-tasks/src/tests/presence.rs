@@ -1,0 +1,81 @@
+//! The presence decision of `permission_open`: the flag is a plain value, the notifier says what to do.
+
+use super::super::*;
+use crate::Notifier;
+use lobstah_core::telegram::Phase;
+use std::sync::{Arc, Mutex};
+
+#[derive(Default)]
+struct Rec {
+    terminal: Mutex<usize>,
+    cards: Mutex<usize>,
+    window: i64,
+}
+
+impl Notifier for Rec {
+    fn topic_changed(&self, _: &TaskId, _: &str, _: Phase) {}
+    fn presence_window_s(&self) -> i64 {
+        self.window
+    }
+    fn permission_at_terminal(&self, _: &TaskId, _: &str, _: &str, _: &str) {
+        *self.terminal.lock().unwrap() += 1;
+    }
+    fn permission_requested(&self, _: &TaskId, _: &str, _: &str, _: &str) -> Option<crate::Opened> {
+        *self.cards.lock().unwrap() += 1;
+        Some(crate::Opened { id: 9, wait_ms: 1 })
+    }
+}
+
+fn started(window: i64) -> (Mem, Tasks, Arc<Rec>) {
+    let (mem, tmux) = (Mem::default(), FakeTmux::default());
+    let rec = Arc::new(Rec { window, ..Rec::default() });
+    let app = make(&mem, &tmux).with_notifier(Arc::clone(&rec) as Arc<dyn Notifier>);
+    app.create_task(&input("/w/p")).unwrap();
+    (mem, app, rec)
+}
+
+#[test]
+fn a_present_terminal_calls_the_terminal_method_once_and_leaves_the_turn_alone() {
+    let (mem, app, rec) = started(300);
+    let r = row(&mem, 0);
+    let before = r.turn;
+    let got = app.permission_open(Some(&r.id), None, &r.claude_session_id, "Bash", "ls", true).unwrap();
+    assert_eq!(got, None);
+    assert_eq!((*rec.terminal.lock().unwrap(), *rec.cards.lock().unwrap()), (1, 0));
+    assert_eq!(row(&mem, 0).turn, before);
+}
+
+#[test]
+fn an_absent_terminal_takes_the_card_path_and_sets_the_turn() {
+    let (mem, app, rec) = started(300);
+    let r = row(&mem, 0);
+    let got = app.permission_open(Some(&r.id), None, &r.claude_session_id, "Bash", "ls", false).unwrap();
+    assert_eq!(got.map(|o| o.id), Some(9));
+    assert_eq!((*rec.terminal.lock().unwrap(), *rec.cards.lock().unwrap()), (0, 1));
+    assert_eq!(row(&mem, 0).turn, Turn::Permission);
+}
+
+#[test]
+fn another_session_reaches_neither_path() {
+    let (mem, app, rec) = started(300);
+    let r = row(&mem, 0);
+    let other = ClaudeSessionId::parse("00000000-0000-4000-8000-0000000000aa").unwrap();
+    for flag in [true, false] {
+        assert_eq!(app.permission_open(Some(&r.id), None, &other, "Bash", "ls", flag).unwrap(), None);
+    }
+    assert_eq!((*rec.terminal.lock().unwrap(), *rec.cards.lock().unwrap()), (0, 0));
+}
+
+#[test]
+fn the_presence_target_needs_a_window_and_the_own_session() {
+    let (mem, app, _) = started(300);
+    let r = row(&mem, 0);
+    let target = app.presence_target(Some(&r.id), None, &r.claude_session_id);
+    assert_eq!(target, Some((r.tmux_session.clone(), 300)));
+    let other = ClaudeSessionId::parse("00000000-0000-4000-8000-0000000000aa").unwrap();
+    assert_eq!(app.presence_target(Some(&r.id), None, &other), None);
+    let (mem0, app0, _) = started(0);
+    let r0 = row(&mem0, 0);
+    assert_eq!(app0.presence_target(Some(&r0.id), None, &r0.claude_session_id), None);
+    drop(mem);
+}

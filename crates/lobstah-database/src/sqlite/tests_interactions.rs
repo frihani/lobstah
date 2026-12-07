@@ -94,3 +94,17 @@ fn the_card_row_is_queued_with_its_keyboard_and_the_interaction_goes_with_the_ta
     store.delete(&TaskId::from_bytes([1; 16])).unwrap();
     assert_eq!(store.interaction(id).unwrap(), None);
 }
+
+#[test]
+fn a_note_is_a_cancelled_row_with_one_plain_message_and_nothing_to_tap() {
+    let (_s, store, task) = open("note");
+    let new = NewPermission { task_id: &task, session_id: "s", chat_id: 5, thread_id: 7, now_ms: 100, expires_at: 100 };
+    let id = store.interaction_note_permission(&new, &Outgoing::new("Claude asks in the terminal")).unwrap();
+    let row = store.interaction(id).unwrap().unwrap();
+    assert_eq!((row.state.as_str(), row.answer), ("cancelled", None));
+    assert!(!store.interaction_resolve(id, "allow", "telegram", 101).unwrap());
+    let queued = store.telegram_heads_due(i64::MAX).unwrap();
+    assert_eq!(queued.len(), 1);
+    assert_eq!(store.interaction_row_card(queued[0].id).unwrap(), None);
+    assert_eq!((queued[0].chat_id, queued[0].thread_id), (5, 7));
+}

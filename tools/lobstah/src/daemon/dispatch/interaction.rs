@@ -22,10 +22,28 @@ pub(super) struct OutcomeParams {
     id: i64,
 }
 
+/// Whether a terminal attached to the task had input within the window. It runs before the task guard is taken
+/// and holds no lock. A zero window, a missing task or a failed query is "not present", never an allow.
+fn at_terminal(
+    tasks: &Tasks,
+    task_id: Option<&TaskId>,
+    runtime_id: Option<&RuntimeId>,
+    session: &ClaudeSessionId,
+) -> bool {
+    let Some((name, window)) = tasks.presence_target(task_id, runtime_id, session) else { return false };
+    let socket = crate::daemon::Settings::resolve(|key| std::env::var(key).ok()).tmux_socket;
+    let activity = lobstah_tmux::client_activity("tmux", &socket, &name);
+    let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    let Some(now_s) = since.ok().and_then(|d| i64::try_from(d.as_secs()).ok()) else { return false };
+    lobstah_core::presence::present(now_s, activity, window)
+}
+
 pub(super) fn open_response(tasks: &Tasks, p: &OpenParams) -> Result<Value, AppError> {
     let (task_id, runtime_id) = (TaskId::parse(&p.task_id).ok(), RuntimeId::parse(&p.runtime_id).ok());
     let Ok(session) = ClaudeSessionId::parse(&p.session_id) else { return Ok(json!({"id": null})) };
-    let opened = tasks.permission_open(task_id.as_ref(), runtime_id.as_ref(), &session, &p.tool_name, &p.detail)?;
+    let at_terminal = at_terminal(tasks, task_id.as_ref(), runtime_id.as_ref(), &session);
+    let opened =
+        tasks.permission_open(task_id.as_ref(), runtime_id.as_ref(), &session, &p.tool_name, &p.detail, at_terminal)?;
     Ok(opened.map_or_else(|| json!({"id": null}), |o| json!({"id": o.id, "wait_ms": o.wait_ms})))
 }
 

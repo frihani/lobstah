@@ -56,6 +56,15 @@ pub trait Notifier: Send + Sync {
         None
     }
 
+    /// The presence window in seconds. Zero means the notifier does not want presence, so no terminal is queried.
+    fn presence_window_s(&self) -> i64 {
+        0
+    }
+
+    /// Claude asks permission for `tool` and an attached terminal had input within the window, so Claude draws its
+    /// own prompt there. The adapter records it and tells the topic, with no buttons. The caller holds the task guard.
+    fn permission_at_terminal(&self, _id: &TaskId, _session: &str, _tool: &str, _detail: &str) {}
+
     /// The outcome of an interaction. The default decides nothing.
     fn interaction_outcome(&self, _id: i64) -> Outcome {
         Outcome::NoDecision

@@ -161,6 +161,8 @@ pub struct Notify {
     pub permission_expiry_ms: i64,
     /// `telegram.permission_cards`. False means no interaction is opened and nothing is sent.
     pub permission_cards: bool,
+    /// `recovery.terminal_presence` in seconds. Zero turns presence routing off.
+    pub presence_window_s: i64,
 }
 
 impl Notify {
@@ -267,6 +269,14 @@ impl Notifier for Notify {
         detail: &str,
     ) -> Option<lobstah_tasks::Opened> {
         self.open_permission(id, session, tool, detail)
+    }
+
+    fn presence_window_s(&self) -> i64 {
+        self.presence_window()
+    }
+
+    fn permission_at_terminal(&self, id: &TaskId, session: &str, tool: &str, detail: &str) {
+        self.note_permission(id, session, tool, detail);
     }
 
     fn interaction_outcome(&self, id: i64) -> lobstah_tasks::Outcome {

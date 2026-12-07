@@ -488,4 +488,8 @@ Run with `make acceptance-stage33`. The files are `tests/telegram8.rs` and `test
 8. `tests/telegram8b.rs` b1: a daemon restart ends the waiting hook with no decision. A tap on the old card is answered `Already answered.`. A new request after the restart gets a new card, and a tap allows.
 9. b2: one allow, one deny and one expiry with a fake secret and the word `zebrafruit` in the command. The card shows `[redacted]`. No request body holds the secret. The daemon log is not empty and holds neither value.
 The event reaching the daemon (`hook.event`) has no field in `task.list`, so it is covered by two unit tests in `tools/lobstah/src/hook_permission.rs`.
-Not covered: presence routing, which is not built, and a real Claude session.
+`tests/telegram8c.rs` covers presence routing. A `tmux` wrapper script in the sandbox answers `list-clients` from a file and logs each query.
+10. p1: a client with input now makes the hook return at once with no output. The topic gets exactly one message, with no buttons and a redacted summary. The turn is not PERMISSION and the daemon asked tmux. Then a client with input 10000 s old gets a card with two buttons and no second note.
+11. p2: with `recovery.terminal_presence: 0` and a fresh client, the card arrives with buttons. No note is sent and the daemon starts no tmux query.
+12. p3: with `telegram.permission_cards` off the hook prints nothing and no message is sent. The daemon starts no tmux query.
+Not covered: a real Claude session and a real tmux client. The wrapper script answers the activity query.
