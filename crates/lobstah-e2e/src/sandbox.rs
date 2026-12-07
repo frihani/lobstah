@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// The only environment variables a spawned process receives.
-pub const ENV_KEYS: [&str; 14] = [
+pub const ENV_KEYS: [&str; 15] = [
     "HOME",
     "XDG_CONFIG_HOME",
     "XDG_STATE_HOME",
@@ -16,6 +16,7 @@ pub const ENV_KEYS: [&str; 14] = [
     "LOBSTAH_WORKSPACE_ROOT",
     "LOBSTAH_TASKS_ROOT",
     "LOBSTAH_TELEGRAM_TOKEN_FILE",
+    "LOBSTAH_TELEGRAM_API_BASE",
     "LOBSTAH_TELEGRAM_ENABLED",
     "LOBSTAH_TMUX_SOCKET",
     "TMUX_TMPDIR",
@@ -30,9 +31,15 @@ pub const FORBIDDEN_SUBCOMMANDS: [&str; 6] = ["setup", "restart", "doctor", "lea
 /// Longest socket path the harness accepts, in bytes.
 pub const MAX_SOCKET_BYTES: usize = 100;
 
-/// An optional key. A test sets it to point the binary at the fake Bot API. The binary itself refuses a non-loopback value.
+/// The Bot API base. The default is a closed loopback port, so no daemon here reaches the real service.
+/// A test that needs the fake replaces it. The binary itself refuses a non-loopback value.
 pub const TELEGRAM_API_BASE_KEY: &str = "LOBSTAH_TELEGRAM_API_BASE";
-const NON_PATH_KEYS: [&str; 3] = ["LOBSTAH_TELEGRAM_ENABLED", "LOBSTAH_TMUX_SOCKET", TELEGRAM_API_BASE_KEY];
+/// The default value of `TELEGRAM_API_BASE_KEY`: a loopback literal with a port that nothing listens on.
+pub const CLOSED_API_BASE: &str = "http://127.0.0.1:9";
+/// An optional key. A test sets it to shorten the first backoff step of the poll thread, in milliseconds.
+pub const TELEGRAM_BACKOFF_KEY: &str = "LOBSTAH_TELEGRAM_BACKOFF_MS";
+const NON_PATH_KEYS: [&str; 4] =
+    ["LOBSTAH_TELEGRAM_ENABLED", "LOBSTAH_TMUX_SOCKET", TELEGRAM_API_BASE_KEY, TELEGRAM_BACKOFF_KEY];
 const CLI_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// Result of one CLI run.
@@ -122,6 +129,7 @@ impl Sandbox {
             ("LOBSTAH_WORKSPACE_ROOT", p("w")),
             ("LOBSTAH_TASKS_ROOT", p("k")),
             ("LOBSTAH_TELEGRAM_TOKEN_FILE", p("c/token")),
+            ("LOBSTAH_TELEGRAM_API_BASE", CLOSED_API_BASE.to_owned()),
             ("LOBSTAH_TELEGRAM_ENABLED", "false".to_owned()),
             ("LOBSTAH_TMUX_SOCKET", tmux_name),
             ("TMUX_TMPDIR", p("t")),
@@ -156,11 +164,20 @@ impl Sandbox {
         Ok(canonical)
     }
 
-    /// Adds `LOBSTAH_TELEGRAM_API_BASE` to the environment of every process this sandbox spawns.
+    /// Replaces `LOBSTAH_TELEGRAM_API_BASE` in the environment of every process this sandbox spawns.
     #[must_use]
     pub fn with_telegram_api_base(self, base: &str) -> Self {
-        let mut sb = self; // no-mut: the env list grows by one entry
+        let mut sb = self; // no-mut: one entry changes
+        sb.env.retain(|(k, _)| k != TELEGRAM_API_BASE_KEY);
         sb.env.push((TELEGRAM_API_BASE_KEY.to_owned(), base.to_owned()));
+        sb
+    }
+
+    /// Adds `LOBSTAH_TELEGRAM_BACKOFF_MS` to the environment of every process this sandbox spawns.
+    #[must_use]
+    pub fn with_telegram_backoff_ms(self, ms: u64) -> Self {
+        let mut sb = self; // no-mut: the env list grows by one entry
+        sb.env.push((TELEGRAM_BACKOFF_KEY.to_owned(), ms.to_string()));
         sb
     }
 
@@ -435,7 +452,7 @@ pub fn validate_env(
             return refuse(format!("required override {key} is missing"));
         }
     }
-    if let Some((k, _)) = env.iter().find(|(k, _)| !ENV_KEYS.contains(&k.as_str()) && k != TELEGRAM_API_BASE_KEY) {
+    if let Some((k, _)) = env.iter().find(|(k, _)| !ENV_KEYS.contains(&k.as_str()) && k != TELEGRAM_BACKOFF_KEY) {
         return refuse(format!("variable {k} is not on the allowlist"));
     }
     let home = real_home.to_string_lossy();

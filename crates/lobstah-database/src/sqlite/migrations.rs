@@ -102,4 +102,9 @@ pub(super) const MIGRATIONS: &[&str] = &[
     "ALTER TABLE tasks ADD COLUMN stop_when_idle INTEGER NOT NULL DEFAULT 0 CHECK (stop_when_idle IN (0, 1));",
     // The last own-session hook event or injection of a task (SPEC 39), for the idle stop. Empty means none: no old task is idle.
     "ALTER TABLE tasks ADD COLUMN last_activity_at TEXT NOT NULL DEFAULT '';",
+    // The next Telegram update offset: one row, written before an update is handled (TELEGRAM_PLAN section 2).
+    "CREATE TABLE telegram_state (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        next_offset INTEGER NOT NULL
+    ) STRICT;",
 ];

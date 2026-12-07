@@ -15,9 +15,11 @@ use crate::doctor_checks::Check;
 use crate::doctor_config::Fact as ConfigFact;
 use crate::find_cmd::{Highlight, clean};
 
+/// The longest bot username shown, after cleaning.
+const MAX_NAME_CHARS: usize = 64;
 const NAME: &str = "telegram";
 const DEFAULT_TOKEN_FILE: &str = "~/.config/lobstah/telegram.token";
-const TOKEN_FILE_ENV: &str = "LOBSTAH_TELEGRAM_TOKEN_FILE";
+pub(crate) const TOKEN_FILE_ENV: &str = "LOBSTAH_TELEGRAM_TOKEN_FILE";
 
 /// What the `getMe` step found.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -37,6 +39,7 @@ pub struct On {
     pub token: Result<(), TokenError>,
     pub user_set: bool,
     pub chat_set: bool,
+    pub poll: bool,
     pub api: Api,
 }
 
@@ -55,9 +58,14 @@ fn expand(path: &str, home: Option<&str>) -> PathBuf {
     }
 }
 
-fn token_path(t: &Telegram, env: Option<String>, home: Option<&str>) -> PathBuf {
+pub(crate) fn token_path(t: &Telegram, env: Option<String>, home: Option<&str>) -> PathBuf {
     let chosen = env.filter(|e| !e.trim().is_empty()).or_else(|| t.token_file.clone());
     expand(chosen.as_deref().unwrap_or(DEFAULT_TOKEN_FILE), home)
+}
+
+/// The username cleaned for the terminal and cut to 64 characters.
+fn bot_name(raw: Option<&str>) -> String {
+    clean(raw.unwrap_or("(no username)"), Highlight::Off).chars().take(MAX_NAME_CHARS).collect()
 }
 
 fn call(path: &Path, uid: u32, base_env: Option<&str>) -> (Result<(), TokenError>, Api) {
@@ -68,7 +76,7 @@ fn call(path: &Path, uid: u32, base_env: Option<&str>) -> (Result<(), TokenError
     let api = match BaseUrl::from_env_value(base_env) {
         Err(e) => Api::Refused(e.to_string()),
         Ok(base) => match BotClient::new(UreqTransport::new(token, base, GET_ME_TIMEOUT)).get_me() {
-            Ok(me) => Api::Bot(clean(me.username.as_deref().unwrap_or("(no username)"), Highlight::Off)),
+            Ok(me) => Api::Bot(bot_name(me.username.as_deref())),
             Err(e) => Api::Failed(e),
         },
     };
@@ -91,7 +99,7 @@ pub fn gather(config: &ConfigFact, lookup: impl Fn(&str) -> Option<OsString>, ui
     } else {
         (load_token(&path, uid).map(|_| ()), Api::NotRun)
     };
-    Fact::On(On { path, token, user_set, chat_set, api })
+    Fact::On(On { path, token, user_set, chat_set, poll: t.poll, api })
 }
 
 fn token_check(on: &On) -> Check {
@@ -147,6 +155,11 @@ fn api_check(on: &On) -> Check {
     }
 }
 
+fn poll_check(on: &On) -> Check {
+    let state = if on.poll { "on" } else { "off, the daemon does not poll" };
+    Check::ok(NAME, format!("poll {state} (telegram.poll, a temporary build-out switch)"))
+}
+
 /// The report lines of the Telegram block, in report order.
 pub fn checks(fact: &Fact) -> Vec<Check> {
     match fact {
@@ -156,6 +169,7 @@ pub fn checks(fact: &Fact) -> Vec<Check> {
             token_check(on),
             ids_check(on),
             api_check(on),
+            poll_check(on),
             Check::skip(NAME, "private topic mode and topic rights are not checked in this version"),
         ],
     }
@@ -242,7 +256,7 @@ mod tests {
         let closed = run("closed", 0o600, IDS, Some("http://127.0.0.1:1"));
         assert_eq!(closed[2].detail, "Telegram is not reachable");
         assert!(!lines(&closed).contains(TOKEN) && !lines(&closed).contains("127.0.0.1"));
-        assert_eq!(closed[3].status, Status::Skip);
+        assert_eq!(closed[4].status, Status::Skip);
     }
 
     #[test]
@@ -252,5 +266,24 @@ mod tests {
         let list = checks(&gather(&cfg(text), |_| None, uid));
         assert_eq!(list[0].status, Status::Fail);
         assert!(list[0].fix.as_deref().unwrap_or("").contains("/nonexistent-dir/t"));
+    }
+
+    #[test]
+    fn a_long_username_is_cut_to_64_characters() {
+        let long = "a".repeat(200);
+        assert_eq!(bot_name(Some(&long)).chars().count(), 64);
+        assert!(!bot_name(Some("x\u{1b}[31my")).contains('\u{1b}'));
+        assert_eq!(bot_name(None), "(no username)");
+    }
+
+    #[test]
+    fn the_poll_line_shows_the_setting() {
+        let on = run("poll_on", 0o600, "user_id: 1\n  chat_id: 2\n  poll: true", Some("http://127.0.0.1:1"));
+        let off = run("poll_off", 0o600, IDS, Some("http://127.0.0.1:1"));
+        let poll = |l: &[Check]| {
+            l.iter().find(|c| c.detail.starts_with("poll ")).map(|c| c.detail.clone()).unwrap_or_default()
+        };
+        assert!(poll(&on).starts_with("poll on"), "{}", poll(&on));
+        assert!(poll(&off).starts_with("poll off"), "{}", poll(&off));
     }
 }

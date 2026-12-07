@@ -93,9 +93,9 @@ pub fn exit_code(list: &[Check]) -> ExitCode {
 pub fn run(out: &mut impl Write, exe: Option<&Path>, format: Format) -> io::Result<ExitCode> {
     let lookup = |name: &str| -> Option<OsString> { std::env::var_os(name) };
     let facts = doctor_facts::gather(exe, lookup);
-    let mut list = evaluate(&facts, env!("CARGO_PKG_VERSION")); // no-mut: the Telegram lines replace the last one
+    let mut list = evaluate(&facts, env!("CARGO_PKG_VERSION")); // no-mut: the Telegram lines replace the placeholder
     let uid = rustix::process::getuid().as_raw();
-    list.pop();
+    list.retain(|c| c.name != "telegram");
     list.extend(doctor_telegram::checks(&doctor_telegram::gather(&facts.config, lookup, uid)));
     match format {
         Format::Text => output::text(out, &render_text(&list))?,

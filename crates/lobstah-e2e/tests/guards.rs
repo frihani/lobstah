@@ -3,8 +3,8 @@
 #![expect(clippy::unwrap_used, reason = "tests may unwrap")]
 
 use lobstah_e2e::{
-    ENV_KEYS, FORBIDDEN_SUBCOMMANDS, MAX_SOCKET_BYTES, Sandbox, TmuxRefusal, check_go_bin, forbidden_bases,
-    refuse_base, tmux_check, tmux_run, unique_name, validate_env,
+    CLOSED_API_BASE, ENV_KEYS, FORBIDDEN_SUBCOMMANDS, MAX_SOCKET_BYTES, Sandbox, TmuxRefusal, check_go_bin,
+    forbidden_bases, refuse_base, tmux_check, tmux_run, unique_name, validate_env,
 };
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -34,6 +34,14 @@ fn env_holds_only_the_allowlist() {
 }
 
 #[test]
+fn the_default_telegram_base_is_a_closed_loopback_port() {
+    let sb = sandbox();
+    let base = sb.env().iter().find(|(k, _)| k == "LOBSTAH_TELEGRAM_API_BASE").map(|(_, v)| v.as_str());
+    assert_eq!(base, Some(CLOSED_API_BASE));
+    assert_eq!(CLOSED_API_BASE, "http://127.0.0.1:9");
+}
+
+#[test]
 fn env_values_do_not_copy_the_caller() {
     let sb = sandbox();
     for (k, v) in sb.env() {
@@ -46,7 +54,7 @@ fn env_values_do_not_copy_the_caller() {
 #[test]
 fn every_path_is_inside_the_sandbox() {
     let sb = sandbox();
-    let skip = ["LOBSTAH_TELEGRAM_ENABLED", "LOBSTAH_TMUX_SOCKET"];
+    let skip = ["LOBSTAH_TELEGRAM_ENABLED", "LOBSTAH_TMUX_SOCKET", "LOBSTAH_TELEGRAM_API_BASE"];
     for (k, v) in sb.env().iter().filter(|(k, _)| !skip.contains(&k.as_str())) {
         assert!(Path::new(v).starts_with(sb.root()), "{k}={v}");
     }

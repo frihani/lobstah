@@ -18,11 +18,14 @@ use crate::token::Token;
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long a whole `getMe` call may take.
 pub const GET_ME_TIMEOUT: Duration = Duration::from_secs(30);
+/// How long a whole `getUpdates` call may take. It is longer than the long poll by 10 seconds.
+pub const GET_UPDATES_TIMEOUT: Duration = Duration::from_secs(35);
 
 pub struct UreqTransport {
     token: Token,
     base: BaseUrl,
     agent: ureq::Agent,
+    total: Duration,
 }
 
 fn agent(total: Duration) -> ureq::Agent {
@@ -46,6 +49,7 @@ fn map_error(e: &ureq::Error) -> TelegramError {
     match e {
         ureq::Error::Timeout(_) => TelegramError::Timeout,
         ureq::Error::Io(io) if io.kind() == ErrorKind::TimedOut => TelegramError::Timeout,
+        ureq::Error::BodyExceedsLimit(_) => TelegramError::TooLarge,
         ureq::Error::Tls(_) | ureq::Error::Rustls(_) => TelegramError::Tls,
         ureq::Error::Io(_) | ureq::Error::HostNotFound | ureq::Error::ConnectionFailed => TelegramError::Unreachable,
         _ => TelegramError::BadResponse,
@@ -54,10 +58,10 @@ fn map_error(e: &ureq::Error) -> TelegramError {
 
 impl UreqTransport {
     pub fn new(token: Token, base: BaseUrl, total: Duration) -> Self {
-        Self { token, base, agent: agent(total) }
+        Self { token, base, agent: agent(total), total }
     }
 
-    fn send(&self, method: &str, body: &Value) -> Result<Envelope, TelegramError> {
+    fn send(&self, method: &str, body: &Value, timeout: Duration) -> Result<Envelope, TelegramError> {
         if method.is_empty() || !method.bytes().all(|b| b.is_ascii_alphanumeric()) {
             return Err(TelegramError::BadResponse);
         }
@@ -66,6 +70,9 @@ impl UreqTransport {
         let mut reply = self // no-mut: body_mut needs &mut
             .agent
             .post(&url)
+            .config()
+            .timeout_global(Some(timeout.min(self.total)))
+            .build()
             .header("Content-Type", "application/json")
             .send(&payload[..])
             .map_err(|e| map_error(&e))?;
@@ -77,7 +84,7 @@ impl UreqTransport {
 }
 
 impl BotTransport for UreqTransport {
-    fn call(&self, method: &str, body: &Value) -> Result<Envelope, TelegramError> {
-        self.send(method, body)
+    fn call(&self, method: &str, body: &Value, timeout: Duration) -> Result<Envelope, TelegramError> {
+        self.send(method, body, timeout)
     }
 }

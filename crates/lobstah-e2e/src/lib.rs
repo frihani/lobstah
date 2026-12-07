@@ -23,8 +23,8 @@ pub use fake::ExitingFake;
 pub use fake_bot::{Call, FakeBot, Reply};
 pub use rpc::RpcError;
 pub use sandbox::{
-    ENV_KEYS, FORBIDDEN_SUBCOMMANDS, MAX_SOCKET_BYTES, Output, Sandbox, forbidden_bases, refuse_base, unique_name,
-    validate_env,
+    CLOSED_API_BASE, ENV_KEYS, FORBIDDEN_SUBCOMMANDS, MAX_SOCKET_BYTES, Output, Sandbox, forbidden_bases, refuse_base,
+    unique_name, validate_env,
 };
 pub use service::{ServiceBox, SetupOpts};
 pub use tmux::{TMUX_SUBCOMMANDS, TmuxRefusal, tmux_check, tmux_run};

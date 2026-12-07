@@ -1,4 +1,4 @@
-//! The `telegram:` block. Only `enabled`, `token_file`, `user_id` and `chat_id` are used today.
+//! The `telegram:` block. Only `enabled`, `poll`, `token_file`, `user_id` and `chat_id` are used today.
 //! `ack_text` and the two `*_topics_after` keys are parsed and kept, and nothing reads them yet.
 
 use alloc::string::String;
@@ -9,6 +9,8 @@ use super::{Config, ConfigError, Scalar, boolean, scalar, text};
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Telegram {
     pub enabled: bool,
+    /// A temporary build-out switch. The poll thread starts only when this is true. Default false.
+    pub poll: bool,
     pub token_file: Option<String>,
     pub user_id: i64,
     pub chat_id: i64,
@@ -40,6 +42,7 @@ pub(super) fn apply(config: Config, seen: u8, key: &str, rest: &str, line: usize
         "ack_text" => ("telegram.ack_text", 16),
         "close_finished_topics_after" => ("telegram.close_finished_topics_after", 32),
         "purge_finished_topics_after" => ("telegram.purge_finished_topics_after", 64),
+        "poll" => ("telegram.poll", 128),
         _ => return Ok((config, seen)),
     };
     let at = |reason| ConfigError { key: name, line, reason };
@@ -53,6 +56,7 @@ pub(super) fn apply(config: Config, seen: u8, key: &str, rest: &str, line: usize
         4 => Telegram { user_id: integer(rest).map_err(at)?.unwrap_or(0), ..t },
         8 => Telegram { chat_id: integer(rest).map_err(at)?.unwrap_or(0), ..t },
         16 => Telegram { ack_text: text(rest).map_err(at)?, ..t },
+        128 => Telegram { poll: boolean(rest).map_err(at)?.unwrap_or(false), ..t },
         32 => Telegram { close_finished_topics_after: text(rest).map_err(at)?, ..t },
         _ => Telegram { purge_finished_topics_after: text(rest).map_err(at)?, ..t },
     };

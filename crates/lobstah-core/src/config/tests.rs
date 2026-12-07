@@ -247,3 +247,12 @@ fn a_bad_telegram_value_names_the_key_and_the_line_only() {
     assert_eq!(err("telegram:\n  enabled: true\ntelegram:\n"), ("telegram", 3));
     assert_eq!(err("telegram:\n    enabled: true\n  chat_id: 1\n"), ("telegram", 3));
 }
+
+#[test]
+fn the_poll_key_defaults_to_false_and_reads_true() {
+    assert!(!parse("telegram:\n  enabled: true\n").unwrap().telegram.poll);
+    assert!(parse("telegram:\n  enabled: true\n  poll: true\n").unwrap().telegram.poll);
+    assert!(!parse("telegram:\n  poll:\n").unwrap().telegram.poll);
+    assert_eq!(err("telegram:\n  poll: maybe\n"), ("telegram.poll", 2));
+    assert_eq!(err("telegram:\n  poll: true\n  poll: false\n"), ("telegram.poll", 3));
+}

@@ -17,6 +17,8 @@ pub enum TelegramError {
         retry_after: Option<u64>,
     },
     BadResponse,
+    /// The reply body is over the size cap.
+    TooLarge,
 }
 
 impl fmt::Display for TelegramError {
@@ -28,6 +30,7 @@ impl fmt::Display for TelegramError {
             Self::TokenRejected => f.write_str("token rejected by Telegram"),
             Self::Api { code, description, .. } => write!(f, "Telegram error {code}: {description}"),
             Self::BadResponse => f.write_str("Telegram sent a reply that Lobstah cannot read"),
+            Self::TooLarge => f.write_str("Telegram sent a reply over the size cap"),
         }
     }
 }

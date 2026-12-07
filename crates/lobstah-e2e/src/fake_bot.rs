@@ -11,6 +11,8 @@ use std::time::Duration;
 /// One recorded call. `path` has the token replaced by `<token>`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Call {
+    /// When the request was read.
+    pub at: std::time::Instant,
     pub method: String,
     pub path: String,
     pub body: String,
@@ -22,11 +24,27 @@ pub struct Reply {
     pub api_method: String,
     pub status: u16,
     pub body: String,
+    /// How many calls this reply answers. `None` means every call.
+    pub times: Option<usize>,
+    /// How long the server waits before it answers, like a long poll.
+    pub hold: Duration,
 }
 
 impl Reply {
     pub fn new(api_method: &str, status: u16, body: &str) -> Self {
-        Self { api_method: api_method.to_owned(), status, body: body.to_owned() }
+        Self { api_method: api_method.to_owned(), status, body: body.to_owned(), times: None, hold: Duration::ZERO }
+    }
+
+    /// Answers the next `n` calls of the method, then the next reply in the script takes over.
+    #[must_use]
+    pub fn times(self, n: usize) -> Self {
+        Self { times: Some(n), ..self }
+    }
+
+    /// Waits `ms` milliseconds before the answer. A stopped server ends the wait.
+    #[must_use]
+    pub fn held(self, ms: u64) -> Self {
+        Self { hold: Duration::from_millis(ms), ..self }
     }
 }
 
@@ -73,7 +91,12 @@ fn parse(request: &str) -> Call {
     let masked: Vec<&str> =
         segments.iter().map(|s| if s.starts_with("bot") && s.len() > 3 { "bot<token>" } else { *s }).collect();
     let body = request.split_once("\r\n\r\n").map_or("", |(_, b)| b).to_owned();
-    Call { method: segments.last().copied().unwrap_or("").to_owned(), path: masked.join("/"), body }
+    Call {
+        at: std::time::Instant::now(),
+        method: segments.last().copied().unwrap_or("").to_owned(),
+        path: masked.join("/"),
+        body,
+    }
 }
 
 fn answer(s: &mut TcpStream, status: u16, body: &str) {
@@ -85,7 +108,23 @@ fn answer(s: &mut TcpStream, status: u16, body: &str) {
     let _ = s.write_all(body.as_bytes());
 }
 
-fn serve(listener: &TcpListener, script: &[Reply], calls: &Mutex<Vec<Call>>, stop: &AtomicBool) {
+/// The first reply for the method with uses left. A reply with a count loses one use.
+fn pick(script: &Mutex<Vec<Reply>>, method: &str) -> Option<Reply> {
+    let mut replies = script.lock().unwrap_or_else(PoisonError::into_inner); // no-mut: a count goes down
+    let found = replies.iter_mut().find(|r| r.api_method == method && r.times != Some(0))?;
+    let out = found.clone();
+    found.times = found.times.map(|n| n - 1);
+    Some(out)
+}
+
+fn wait(hold: Duration, stop: &AtomicBool) {
+    let until = std::time::Instant::now() + hold;
+    while std::time::Instant::now() < until && !stop.load(Ordering::SeqCst) {
+        thread::sleep(Duration::from_millis(10));
+    }
+}
+
+fn serve(listener: &TcpListener, script: &Mutex<Vec<Reply>>, calls: &Mutex<Vec<Call>>, stop: &AtomicBool) {
     while !stop.load(Ordering::SeqCst) {
         // no-mut: read and write need &mut
         let Ok((mut s, _)) = listener.accept() else {
@@ -95,10 +134,13 @@ fn serve(listener: &TcpListener, script: &[Reply], calls: &Mutex<Vec<Call>>, sto
         let _ = s.set_nonblocking(false);
         let _ = s.set_read_timeout(Some(Duration::from_secs(5)));
         let call = parse(&read_request(&mut s));
-        let found = script.iter().find(|r| r.api_method == call.method);
+        let found = pick(script, &call.method);
         calls.lock().unwrap_or_else(PoisonError::into_inner).push(call);
         match found {
-            Some(r) => answer(&mut s, r.status, &r.body),
+            Some(r) => {
+                wait(r.hold, stop);
+                answer(&mut s, r.status, &r.body);
+            }
             None => answer(&mut s, 404, r#"{"ok":false,"error_code":404,"description":"Not Found"}"#),
         }
     }
@@ -112,6 +154,7 @@ impl FakeBot {
         let calls = Arc::new(Mutex::new(Vec::new()));
         let stop = Arc::new(AtomicBool::new(false));
         let (c, st) = (Arc::clone(&calls), Arc::clone(&stop));
+        let script = Mutex::new(script);
         let handle = thread::spawn(move || serve(&listener, &script, &c, &st));
         Ok(Self { port, calls, stop, handle: Some(handle) })
     }

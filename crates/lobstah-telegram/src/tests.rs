@@ -131,7 +131,7 @@ fn envelope(status: u16, body: &str) -> Result<Envelope, TelegramError> {
 struct Fake(Result<Envelope, TelegramError>);
 
 impl BotTransport for Fake {
-    fn call(&self, method: &str, body: &Value) -> Result<Envelope, TelegramError> {
+    fn call(&self, method: &str, body: &Value, _timeout: std::time::Duration) -> Result<Envelope, TelegramError> {
         assert_eq!((method, body), ("getMe", &json!({})));
         self.0.clone()
     }
@@ -170,7 +170,7 @@ fn error_mapping() {
     assert_eq!(me(200, r#"{"ok":true,"result":{"id":"x"}}"#), Err(TelegramError::BadResponse));
     assert_eq!(me(500, r#"{"ok":true,"result":{"id":1}}"#), Err(TelegramError::BadResponse));
     let big = format!(r#"{{"ok":true,"result":{{"id":1}},"pad":"{}"}}"#, "a".repeat(MAX_BODY_BYTES));
-    assert_eq!(me(200, &big), Err(TelegramError::BadResponse));
+    assert_eq!(me(200, &big), Err(TelegramError::TooLarge));
 }
 
 #[test]
@@ -191,6 +191,7 @@ fn no_error_text_holds_a_url_or_the_token() {
         TelegramError::TokenRejected,
         TelegramError::Api { code: 400, description: desc_of_bad(), retry_after: None },
         TelegramError::BadResponse,
+        TelegramError::TooLarge,
     ];
     for e in all {
         let text = e.to_string();

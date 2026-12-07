@@ -109,7 +109,7 @@ The suite refuses a socket path longer than 100 bytes.
 The suite may run on a machine that has a live daemon. These rules protect it.
 
 1. Three places start a process: `Sandbox::spawn_with` for a lobstah binary, `tmux_run` for tmux, and `/bin/kill` to stop the daemon.
-2. That function clears the environment and sets a fixed list of 14 variables. A `setup` run adds the fake service manager, the service directory, and two optional variables.
+2. That function clears the environment and sets a fixed list of 15 variables. A `setup` run adds the fake service manager, the service directory, and two optional variables.
 3. Each test creates a fresh sandbox directory under the base directory.
 4. HOME, the config, state, workspace and tmux directories, and the socket all sit inside the sandbox.
 5. PATH holds one directory with links to `tmux` and `git`. It has no `systemctl`, `launchctl`, `claude` or `lobstah`.
@@ -375,3 +375,16 @@ Each case sets `LOBSTAH_TELEGRAM_API_BASE` through `Sandbox::with_telegram_api_b
 
 Every case returns early when `LOBSTAH_ACC_ORIGINAL=1`.
 
+## Stage 28: Telegram long poll, stored offset and allowlist
+
+File: `tests/telegram2.rs`. Run: `make acceptance-stage28`. The fake Bot API serves scripted `getUpdates` batches, a reply count, a hold time and the time of each call.
+The default sandbox sets `LOBSTAH_TELEGRAM_API_BASE` to `http://127.0.0.1:9`, a closed loopback port. A case that needs the fake replaces it.
+`Sandbox::with_telegram_backoff_ms` sets `LOBSTAH_TELEGRAM_BACKOFF_MS`, only the daemon reads it. A handled update shows as a daemon log line.
+
+1. t01: updates from the right user and chat reach the stub in order, and the next poll carries offset 103.
+2. t02: a wrong user, a wrong chat, a foreign callback query and an edited message are dropped with id-only lines. The fake sees no other method. The token and the texts are in no file but the token file.
+3. t03: after a restart the first poll carries the stored offset. No update is handled twice.
+4. t04: three 500 replies, then 200. `list`, a hook and `daemon.ping` work during the outage. The hook names an unknown task.
+5. t05: a 429 with `retry_after` 1 delays the next call by at least 1 s.
+6. t06: SIGTERM stops the daemon within 3 s while a long poll is open.
+7. t07: `enabled: false` makes no call. `enabled: true` without `poll: true` makes no call and logs that polling is off.

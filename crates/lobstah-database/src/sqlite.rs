@@ -343,6 +343,7 @@ mod remove;
 mod rows;
 mod search;
 mod search_db;
+mod telegram;
 mod turns;
 pub use import::{HISTORY_TABLES, HistoryTable, Imported};
 use migrations::MIGRATIONS;
@@ -358,5 +359,7 @@ mod tests_inputs;
 mod tests_reminders;
 #[cfg(test)]
 mod tests_search;
+#[cfg(test)]
+mod tests_telegram;
 #[cfg(test)]
 mod tests_turns;

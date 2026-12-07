@@ -48,6 +48,11 @@ impl BaseUrl {
         }
     }
 
+    /// True for the production base, false for a loopback override.
+    pub fn is_default(&self) -> bool {
+        self.0 == DEFAULT_BASE
+    }
+
     pub(crate) fn as_str(&self) -> &str {
         &self.0
     }

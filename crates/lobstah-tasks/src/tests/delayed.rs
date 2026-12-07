@@ -170,14 +170,19 @@ fn an_uncertain_direct_inject_during_the_stop_wait_cancels_it() {
     assert!(nothing_pending(&app, &mem));
     run_delayed(&app);
     assert_eq!(pasted(&tmux, &mem).len(), 1);
+    let r = row(&mem, 0);
+    assert_eq!((r.lifecycle, r.turn, pending(&app, &mem)), (lobstah_core::task::Lifecycle::Open, Turn::Waiting, 1));
 }
 
 #[test]
 fn a_stop_of_the_task_during_the_wait_cancels_it() {
-    let (mem, _tmux, app) = ready_with_session(None);
+    let (mem, tmux, app) = ready_with_session(None);
     stop_pending(&app, &mem);
     app.stop_task(&id(&mem)).unwrap();
     assert!(nothing_pending(&app, &mem));
+    let r = row(&mem, 0);
+    assert!(pasted(&tmux, &mem).is_empty());
+    assert_eq!((r.lifecycle, r.turn, pending(&app, &mem)), (lobstah_core::task::Lifecycle::Open, Turn::Waiting, 1));
 }
 
 #[test]
@@ -238,4 +243,6 @@ fn a_start_then_a_stop_schedule_keep_one_entry_and_the_later_kind() {
     app.deliver_scheduled(&scheduled[0]);
     assert_eq!(pasted(&tmux, &mem), ["next"]);
     assert!(app.schedule(&task, Kind::Stop));
+    let r = row(&mem, 0);
+    assert_eq!((r.lifecycle, r.turn, pending(&app, &mem)), (lobstah_core::task::Lifecycle::Open, Turn::Working, 0));
 }

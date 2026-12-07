@@ -26,3 +26,4 @@ pub mod search;
 pub mod state;
 pub mod task;
 pub mod taskmd;
+pub mod telegram;
