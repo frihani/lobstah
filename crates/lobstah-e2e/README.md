@@ -445,3 +445,21 @@ Run with `make acceptance-stage31`. The file is `tests/telegram5.rs`, with its o
 6. Two `StopFailure` hooks send one alert without `disable_notification`, and the turn is ERROR.
 7. With `telegram.poll` off the fake gets no call. The queue itself is not read.
 
+## Stage 32: slash commands
+
+Run with `make acceptance-stage32`. The files are `tests/telegram6.rs` and `tests/telegram6b.rs`, each with its own small rig. The fake Bot API answers `getMe` with the name `LobstahBot` and `createForumTopic` with thread 501. Each "nothing happens" case waits for the reply of a later update first. In c10 that `/help` is in the same batch, after the three foreign updates.
+
+1. `/status` in the topic and `/help` in General reply. `/tasks` lists the open task with `queued 1` after one queued text.
+2. `/done` marks the task done. A second `/done@LobstahBot` says it is already done.
+3. `/esc` on a turn that is not WORKING says it did nothing. `/stop` keeps the task OPEN.
+4. `/rename New title` renames. `/rename` alone replies with usage. No reply echoes the title.
+5. The `/run` menu and its taps are not built. `/run` replies that the menu is not built.
+6. `/run ls` gets the fixed refusal and nothing is typed.
+7. `/delete`, `/purge`, `/delete x`, `/DELETE` and `/clear` get the unknown reply. The task stays, and nothing is typed.
+8. `/done` in General and `/tasks` in a topic get a hint.
+9. Callbacks are not built. Not covered.
+10. A command from another user or another chat, and `/done@otherbot`, get no reply and change nothing.
+11. A secret in `/rename`, `/delete` and `/run` is in no daemon log and no reply.
+12. `tests/telegram6b.rs` d01: `/done` on a WORKING turn is refused and the task stays OPEN and WORKING.
+13. d02 `/archive`, d03 `/reopen` after `/done`, d04 a command in a thread with no task. A refused `/rename` title is not reachable from Telegram: an empty title is the usage reply.
+14. d05 `/esc` on a WORKING turn replies `Interrupted.` and the turn is WAITING. The pane byte is not checked.

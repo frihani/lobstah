@@ -4,21 +4,22 @@
 //! The incoming text goes only to the task use cases. No log line or reply holds it, an error text or a path.
 //! The use cases take the task guard themselves, and no call here holds it while the daemon waits.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use lobstah_core::ids::TaskId;
 use lobstah_core::input::{Route, text_ok};
 use lobstah_core::task::Lifecycle;
-use lobstah_core::telegram::{Routed, route_update};
+use lobstah_core::telegram::{Command, Content, Routed, parse_command, route_update};
 use lobstah_database::SqliteStore;
 use lobstah_tasks::{AppError, FirstPrompt, Log, NewTask, Sent};
 use lobstah_telegram::{Incoming, UpdateHandler};
 
 use crate::daemon::State;
+use crate::telegram_command::UNKNOWN;
 use crate::telegram_outbox::Notify;
 
 /// The thread id Telegram gives the General topic. A reply there names it.
-const GENERAL: i64 = 1;
+pub(crate) const GENERAL: i64 = 1;
 /// The thread id of a reply row that has no thread: Telegram gets no `message_thread_id` (General).
 const NO_THREAD: i64 = 0;
 
@@ -61,7 +62,7 @@ const ALL_LINES: [&str; 16] = [
 ];
 
 /// Where a reply goes.
-enum To<'a> {
+pub(crate) enum To<'a> {
     Thread(i64),
     Task(&'a TaskId),
 }
@@ -74,6 +75,10 @@ pub struct Handler {
     /// The working directory of a new task: `workspace.tasks` of the config. `None` when it is not set.
     pub cwd: Option<String>,
     pub log: Log,
+    /// Asks `getMe` for the bot username. It runs at most once per command with an `@suffix`, until one call succeeds.
+    pub me: Box<dyn Fn() -> Option<String> + Send + Sync>,
+    /// The cached answer of `me`. Only a success is kept. After a failure the `@suffix` counts as another bot this time.
+    pub bot_username: Mutex<Option<String>>,
 }
 
 /// The fixed line for a text the use case refused.
@@ -95,7 +100,7 @@ pub fn new_task_line(text: &str) -> &'static str {
 }
 
 impl Handler {
-    fn say(&self, to: &To<'_>, line: &str) {
+    pub(crate) fn say(&self, to: &To<'_>, line: &str) {
         let queued = match to {
             To::Thread(thread) => self.notify.reply(if *thread == GENERAL { NO_THREAD } else { *thread }, line),
             To::Task(id) => self.notify.say(id, line),
@@ -107,7 +112,7 @@ impl Handler {
 
     /// Makes the task and queues the text as its first prompt. It never waits: the settled start path pastes it and queues the receipt.
     /// A failure at request time gets one fixed line. A session that never reports `SessionStart` is left to `sync` and recovery.
-    fn new_task(&self, text: &str) {
+    pub(crate) fn new_task(&self, text: &str) {
         let general = To::Thread(GENERAL);
         let Some(cwd) = self.cwd.clone() else {
             (self.log)("telegram: no task made: workspace.tasks is not set");
@@ -163,6 +168,27 @@ impl Handler {
     }
 }
 
+impl Handler {
+    /// The bot username, asked from `getMe` only when the command word of `text` has an `@`.
+    fn username(&self, text: &str) -> Option<String> {
+        let word = text.split_whitespace().next().unwrap_or_default();
+        if !word.starts_with('/') || !word.contains('@') {
+            return None;
+        }
+        cached_or_ask(&self.bot_username, &*self.me)
+    }
+}
+
+/// The cached name, or one fresh ask. A success is stored. No lock is held during the ask.
+fn cached_or_ask(cache: &Mutex<Option<String>>, ask: &dyn Fn() -> Option<String>) -> Option<String> {
+    if let Some(name) = cache.lock().unwrap_or_else(PoisonError::into_inner).clone() {
+        return Some(name);
+    }
+    let name = ask()?;
+    *cache.lock().unwrap_or_else(PoisonError::into_inner) = Some(name.clone());
+    Some(name)
+}
+
 impl UpdateHandler for Handler {
     fn accepted(&self, update_id: i64) {
         (self.log)(&format!("telegram: update {update_id} accepted"));
@@ -170,6 +196,14 @@ impl UpdateHandler for Handler {
 
     fn incoming(&self, update: &Incoming) {
         let text = update.text().unwrap_or_default();
+        if update.message.content == Content::Text {
+            match parse_command(text, self.username(text).as_deref()) {
+                Command::NotACommand => {}
+                Command::OtherBot => return,
+                Command::Unknown => return self.say(&To::Thread(update.message.thread_id.unwrap_or(GENERAL)), UNKNOWN),
+                Command::Known(name, args) => return self.command(update.message.thread_id, name, args),
+            }
+        }
         match route_update(&update.message) {
             Routed::NewTask => self.new_task(text),
             Routed::TaskInput { thread_id } => self.task_input(thread_id, text),
@@ -199,6 +233,21 @@ mod tests {
         assert_eq!(new_task_line("  "), EMPTY);
         assert_eq!(new_task_line("a\u{7}b"), CONTROL);
         assert_eq!(new_task_line(&"x".repeat(lobstah_tasks::TURN_TEXT_MAX + 1)), TOO_LONG);
+    }
+
+    #[test]
+    fn a_failed_get_me_is_asked_again_and_a_success_is_kept() {
+        use std::cell::Cell;
+        let calls = Cell::new(0_u32);
+        let ask = || {
+            calls.set(calls.get() + 1);
+            (calls.get() > 1).then(|| "LobstahBot".to_owned())
+        };
+        let cache = Mutex::new(None);
+        assert_eq!(cached_or_ask(&cache, &ask), None);
+        assert_eq!(cached_or_ask(&cache, &ask), Some("LobstahBot".to_owned()));
+        assert_eq!(cached_or_ask(&cache, &ask), Some("LobstahBot".to_owned()));
+        assert_eq!(calls.get(), 2);
     }
 
     #[test]

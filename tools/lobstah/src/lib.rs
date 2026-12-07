@@ -37,6 +37,7 @@ pub mod setup_io;
 pub mod setup_run;
 pub mod stop_cmd;
 pub mod sync_cmd;
+pub mod telegram_command;
 pub mod telegram_handler;
 pub mod telegram_mirror;
 pub mod telegram_outbox;

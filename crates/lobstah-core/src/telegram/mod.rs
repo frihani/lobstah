@@ -6,12 +6,14 @@
 //! 4. Routing: `route_update` maps an accepted message to a new task, task input, the unsupported reply or nothing.
 //! 5. Failure classes: `classify_failure` maps a Bot API failure to retry, gone topic, done, drop or stop.
 
+mod command;
 mod errors;
 mod keys;
 mod outgoing;
 mod route;
 mod title;
 
+pub use command::{Command, Name, parse_command};
 pub use errors::{Class, Failure, TOPIC_GONE_TEXTS, classify_failure};
 pub use keys::{error_key, loose_reply_key, reply_key};
 pub use outgoing::{MESSAGE_UNITS, Outgoing, split, utf16_len};

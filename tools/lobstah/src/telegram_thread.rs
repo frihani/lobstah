@@ -3,9 +3,9 @@
 //! No log line holds a token, a URL or message text.
 
 use std::path::Path;
-use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::Receiver;
+use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -82,19 +82,25 @@ impl Telegram {
         let log = log_sink();
         let transport = Arc::new(UreqTransport::new(self.token, self.base, GET_UPDATES_TIMEOUT));
         let mut handles = Vec::new(); // no-mut: filled below
-        let (poll_stop, poll_transport) = (Arc::clone(stop), Arc::clone(&transport));
+        let (poll_stop, poll_transport, me_transport) =
+            (Arc::clone(stop), Arc::clone(&transport), Arc::clone(&transport));
         let (allowed, backoff_base, offsets) = (self.allowed, self.backoff_base, self.offsets);
-        let handler = Handler {
-            state,
-            notify: Arc::clone(&self.notify),
-            store: Arc::clone(&self.store),
-            chat_id: allowed.chat_id,
-            cwd: self.cwd,
-            log: log_sink(),
-        };
+        let (handler_notify, handler_store, cwd) = (Arc::clone(&self.notify), Arc::clone(&self.store), self.cwd);
         let poll = std::thread::Builder::new().name("telegram-poll".to_owned()).spawn(move || {
             let client = BotClient::new(poll_transport);
             let log = log_sink();
+            let handler = Handler {
+                state,
+                notify: handler_notify,
+                store: handler_store,
+                chat_id: allowed.chat_id,
+                cwd,
+                log: log_sink(),
+                me: Box::new(move || {
+                    BotClient::new(Arc::clone(&me_transport)).get_me().ok().and_then(|me| me.username)
+                }),
+                bot_username: Mutex::new(None),
+            };
             let poller = Poller {
                 client: &client,
                 store: &offsets,
