@@ -457,7 +457,7 @@ Run with `make acceptance-stage32`. The files are `tests/telegram6.rs` and `test
 6. `/run ls` gets the fixed refusal and nothing is typed.
 7. `/delete`, `/purge`, `/delete x`, `/DELETE` and `/clear` get the unknown reply. The task stays, and nothing is typed.
 8. `/done` in General and `/tasks` in a topic get a hint.
-9. Callbacks of a `/run` card are covered by `tests/telegram7.rs` (items 15 to 23). The permission card is covered by stage 33. Question, plan and reopen cards are not built.
+9. Callbacks of a `/run` card are covered by `tests/telegram7.rs` (items 15 to 23). The permission card is covered by stage 33. The reopen card is covered by stage 34. Question and plan cards are not built.
 10. A command from another user or another chat, and `/done@otherbot`, get no reply and change nothing.
 11. A secret in `/rename`, `/delete` and `/run` is in no daemon log and no reply.
 12. `tests/telegram6b.rs` d01: `/done` on a WORKING turn is refused and the task stays OPEN and WORKING.
@@ -493,3 +493,20 @@ The event reaching the daemon (`hook.event`) has no field in `task.list`, so it 
 11. p2: with `recovery.terminal_presence: 0` and a fresh client, the card arrives with buttons. No note is sent and the daemon starts no tmux query.
 12. p3: with `telegram.permission_cards` off the hook prints nothing and no message is sent. The daemon starts no tmux query.
 Not covered: a real Claude session and a real tmux client. The wrapper script answers the activity query.
+
+## Stage 34: reopen card
+
+Run `make acceptance-stage34`. The file is `tests/telegram9.rs`. The rig is the one of `tests/telegram7.rs`. A resumed session gets a `SessionStart` hook from the test.
+
+1. o1: a text into a done topic makes one card `This task is marked done.` with `Reopen & Continue` and `Cancel`. Nothing reaches the pane. The task stays DONE.
+2. o2: tap `Reopen & Continue`. The task is OPEN, the buttons are cleared, the callback says `Reopened.` and the pane gets the text once.
+3. o3: tap `Cancel`. The task stays DONE, the pane gets nothing and the callback says `Not reopened. Nothing was sent.`.
+4. o4: a second tap on either button after a reopen says `Already handled` and sends nothing more.
+5. o5: two texts make two cards. A tap on the first says `Already handled`. A tap on the second sends only the second text.
+6. o6: an archived task gets `This task is archived.`.
+7. o7: forged taps get `Already handled`. A foreign sender or chat gets no answer. Then a real tap works.
+8. o8: the text is in no request and in no file except the pane log and SQLite. A non-empty daemon log must exist before the scan.
+9. o9: a tap after `task.reopen` says `Already handled`, sends nothing and clears the buttons once.
+Changed in o2: the last fake Claude argv block holds `--resume` and the stored session id, and not the text.
+Changed expectation: `tests/telegram4.rs` c04 now waits for `This task is marked done.` in place of the terminal-only line.
+Not covered: a closed topic, a deleted topic, a full queue, a failed queue write and a failed resume. Unit tests cover the full queue in `reopen_with_input`, and the reply for a failed queue write and a failed resume. A closed or deleted topic is not built.

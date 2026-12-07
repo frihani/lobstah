@@ -142,6 +142,9 @@ impl Handler {
             Some(Ok(card)) => card,
             None => None,
         };
+        if let Some(reopen) = card.as_ref().filter(|c| c.kind == crate::telegram_reopen::REOPEN) {
+            return self.reopen_tap(cb, reopen, &tap);
+        }
         let Decision::Run { card_id, index } = decide(cb.data.as_deref(), card.as_ref(), &tap) else {
             return self.answer(cb, ANSWER_HANDLED);
         };

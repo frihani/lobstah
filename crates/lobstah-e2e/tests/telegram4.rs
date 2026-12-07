@@ -83,10 +83,7 @@ fn c04_a_done_task_gets_the_fixed_line_and_nothing_is_pasted_or_queued() {
         let t = started(&sb, &fake, "w3", 1);
         sb.rpc("task.complete", &json!({"selector": t.id, "force": true})).unwrap();
         updates(&fake, &[text_in(731, Some(501), SECRET)]);
-        let short = field(&sb, &t.id, "short_id");
-        let line =
-            format!("This task is done. Run lobstah reopen {short} in a terminal to continue. Nothing was sent.");
-        wait_text(&fake, 501, &line);
+        wait_text(&fake, 501, "This task is marked done.");
         std::thread::sleep(Duration::from_millis(500));
         assert!(pane(&sb, &t).is_empty());
         assert_eq!(count(&fake, 501, ACK), 0);

@@ -44,6 +44,7 @@ pub mod telegram_handler;
 pub mod telegram_mirror;
 pub mod telegram_outbox;
 pub mod telegram_permission;
+pub mod telegram_reopen;
 pub mod telegram_thread;
 #[cfg(test)]
 pub(crate) mod testdir;

@@ -1,9 +1,11 @@
 //! Done, archive, reopen, delete and stop.
 
+use crate::deliver::Sent;
 use crate::errors::AppError;
 use crate::notify::phase_of;
 use crate::ports::{Force, Moved, TaskRecord};
 use crate::tasks::Tasks;
+use lobstah_core::input::{QUEUE_MAX, Route};
 use lobstah_core::state::{Runtime, States, end_turn, needs_force, stop_states};
 use lobstah_core::task::{Action, Lifecycle, transition};
 
@@ -45,6 +47,42 @@ impl Tasks {
     /// Fails with the lookup or store error.
     pub fn reopen_task(&self, selector: &str) -> Result<Moved, AppError> {
         self.apply(selector, Action::Reopen, Force::No)
+    }
+
+    /// Reopens a done or archived task, queues the text, then resumes the session. The paste waits for `SessionStart`.
+    /// The cap is checked before the reopen. The outcome is `None` when the task is already open, else:
+    /// `Refused(Queue)` for a full queue, with nothing changed; `Lost` when the task reopened but the queue write failed;
+    /// `Queued` when it reopened, queued and resumed; `QueuedWithError` when the resume failed and the text stays queued.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`AppError::InvalidInput`] for a bad source or text, and with the lookup or store error.
+    pub fn reopen_with_input(&self, selector: &str, text: &str, source: &str) -> Result<Option<Sent>, AppError> {
+        if !lobstah_core::input::source_ok(source) {
+            return Err(AppError::InvalidInput("the source must be desktop, telegram, reminder or recovery"));
+        }
+        if !lobstah_core::input::text_ok(text, crate::turns::TURN_TEXT_MAX) {
+            return Err(AppError::InvalidInput("the text is empty, too long or has a control character"));
+        }
+        let _changing = self.guard()?;
+        let task = self.get_task(selector)?;
+        if task.lifecycle == Lifecycle::Open {
+            return Ok(None);
+        }
+        if self.store.pending_inputs(&task.id)? >= QUEUE_MAX {
+            return Ok(Some(Sent::Refused(Route::Queue)));
+        }
+        self.apply_locked(task.id.as_str(), Action::Reopen, Force::No)?;
+        let now = self.clock.now();
+        let Ok(Some((_, pending))) = self.store.queue_input(&task.id, text, source, &now, QUEUE_MAX) else {
+            self.input_log(&task, "reopened, the input was not queued");
+            return Ok(Some(Sent::Lost));
+        };
+        if self.attach_locked(task.id.as_str(), false).is_err() {
+            self.input_log(&task, "resume failed, the input stays queued");
+            return Ok(Some(Sent::QueuedWithError { pending }));
+        }
+        Ok(Some(Sent::Queued { pending }))
     }
 
     pub(crate) fn apply(&self, selector: &str, action: Action, force: Force) -> Result<Moved, AppError> {

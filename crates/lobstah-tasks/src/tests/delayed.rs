@@ -252,3 +252,6 @@ mod first_prompt;
 
 #[path = "presence.rs"]
 mod presence;
+
+#[path = "reopen.rs"]
+mod reopen;

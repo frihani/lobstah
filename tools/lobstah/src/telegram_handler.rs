@@ -8,7 +8,6 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use lobstah_core::ids::TaskId;
 use lobstah_core::input::{Route, text_ok};
-use lobstah_core::task::Lifecycle;
 use lobstah_core::telegram::{Command, Content, Routed, parse_command, route_update};
 use lobstah_database::SqliteStore;
 use lobstah_tasks::{AppError, FirstPrompt, Log, NewTask, Sent};
@@ -151,7 +150,7 @@ impl Handler {
             Ok(Sent::Queued { .. } | Sent::QueuedWithError { .. }) => QUEUED.to_owned(),
             Ok(Sent::PasteFailed { .. }) => PASTE_FAILED.to_owned(),
             Ok(Sent::Lost) => PASTE_LOST.to_owned(),
-            Ok(Sent::Refused(Route::NeedsReopen)) => self.reopen_line(selector),
+            Ok(Sent::Refused(Route::NeedsReopen)) => return self.reopen_card(selector, text, to),
             Ok(Sent::Refused(Route::NeedsRecovery)) => RECOVER.to_owned(),
             Ok(Sent::Refused(_)) => NOT_RUNNING.to_owned(),
             Err(AppError::InvalidInput(_)) => refusal_line(text).to_owned(),
@@ -160,13 +159,6 @@ impl Handler {
             Err(_) => SEND_FAILED.to_owned(),
         };
         self.say(to, &line);
-    }
-
-    /// The line for a done or archived task. The buttons come in a later slice.
-    fn reopen_line(&self, selector: &str) -> String {
-        let Ok(t) = self.state.tasks().get_task(selector) else { return SEND_FAILED.to_owned() };
-        let what = if t.lifecycle == Lifecycle::Archived { "archived" } else { "done" };
-        format!("This task is {what}. Run lobstah reopen {} in a terminal to continue. Nothing was sent.", t.short_id)
     }
 }
 
