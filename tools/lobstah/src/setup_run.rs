@@ -139,9 +139,14 @@ pub fn command(
     flag_label: Option<&str>,
     action: Action,
     mode: Mode,
+    non_interactive: bool,
+    stdin: &mut impl io::Read,
 ) -> Result<(), Box<dyn Error>> {
     let uid = rustix::process::getuid().as_raw();
     let inputs = Inputs::resolve(Platform::current(), exe, uid, |n| std::env::var_os(n), |p| p.is_dir())?;
+    if action == Action::Install && mode == Mode::Apply {
+        crate::setup_telegram::gate(out, stdin, non_interactive, find_tools(&inputs.path_var).map(drop))?;
+    }
     match action {
         Action::Install => install(out, &inputs, flag_label, mode, &ProcessRunner),
         Action::Remove => remove(out, &inputs, flag_label, mode, &ProcessRunner),

@@ -139,6 +139,9 @@ enum Command {
         /// Unload the job and remove its file
         #[arg(long)]
         remove: bool,
+        /// Never prompt, so Telegram setup is skipped
+        #[arg(long)]
+        non_interactive: bool,
     },
     /// Check what Lobstah needs on this machine. Reads only. Exits 1 when a required check fails
     Doctor {
@@ -301,9 +304,9 @@ fn execute(
         Command::Import { from, dry_run, skip_invalid } => {
             importer::run(out, &resolve_dirs()?, from, importer::mode(*dry_run), importer::on_invalid(*skip_invalid))?;
         }
-        Command::Setup { label, dry_run, remove } => {
+        Command::Setup { label, dry_run, remove, non_interactive } => {
             let (action, mode) = (setup_run::action(*remove), setup_run::mode(*dry_run));
-            setup_run::command(out, hook_env.exe.as_deref(), label.as_deref(), action, mode)?;
+            setup_run::command(out, hook_env.exe.as_deref(), label.as_deref(), action, mode, *non_interactive, stdin)?;
         }
         Command::Doctor { json } => {
             return Ok(doctor::run(out, hook_env.exe.as_deref(), doctor::Format::from_flag(*json))?);

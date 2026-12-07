@@ -144,7 +144,10 @@ fn me(status: u16, body: &str) -> Result<Me, TelegramError> {
 #[test]
 fn get_me_reads_the_bot_and_ignores_unknown_fields() {
     let body = r#"{"ok":true,"extra":1,"result":{"id":42,"is_bot":true,"username":"lobstah_bot","new_field":[1]}}"#;
-    assert_eq!(me(200, body).unwrap(), Me { id: 42, username: Some("lobstah_bot".to_owned()) });
+    assert_eq!(
+        me(200, body).unwrap(),
+        Me { id: 42, username: Some("lobstah_bot".to_owned()), has_topics_enabled: false }
+    );
 }
 
 #[test]

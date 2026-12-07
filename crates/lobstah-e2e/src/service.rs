@@ -87,6 +87,17 @@ impl Sandbox {
     ///
     /// The run is refused unless the three overrides are inside the sandbox and the first argument is `setup`.
     pub fn setup(&self, svc: &ServiceBox, args: &[&str], opts: &SetupOpts) -> Result<Output, HarnessError> {
+        self.setup_input(svc, args, opts, None)
+    }
+
+    /// Like `setup`, with `input` waiting on stdin as a file. That is not a terminal.
+    pub fn setup_input(
+        &self,
+        svc: &ServiceBox,
+        args: &[&str],
+        opts: &SetupOpts,
+        input: Option<&str>,
+    ) -> Result<Output, HarnessError> {
         if args.first() != Some(&"setup") || args.iter().any(|a| ["daemon", "import"].contains(a)) {
             return refuse("setup runs only as `setup` with its own flags");
         }
@@ -115,6 +126,14 @@ impl Sandbox {
         let label = opts.label_env.iter().map(|l| ("LOBSTAH_SERVICE_LABEL", l.clone()));
         let name = crate::sandbox::unique_name();
         let (out_path, err_path) = (root.join(format!("setup-{name}.out")), root.join(format!("setup-{name}.err")));
+        let stdin = match input {
+            Some(text) => {
+                let in_path = root.join(format!("setup-{name}.in"));
+                fs::write(&in_path, text)?;
+                Stdio::from(File::open(&in_path)?)
+            }
+            None => Stdio::null(),
+        };
         let child = Command::new(&self.bin)
             .args(args)
             .env_clear()
@@ -123,7 +142,7 @@ impl Sandbox {
             .envs(label)
             .env(retry.0, &retry.1)
             .current_dir(root.join("w"))
-            .stdin(Stdio::null())
+            .stdin(stdin)
             .stdout(Stdio::from(File::create(&out_path)?))
             .stderr(Stdio::from(File::create(&err_path)?))
             .spawn()?;

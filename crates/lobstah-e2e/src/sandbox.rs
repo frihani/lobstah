@@ -40,7 +40,13 @@ pub const CLOSED_API_BASE: &str = "http://127.0.0.1:9";
 pub const TELEGRAM_BACKOFF_KEY: &str = "LOBSTAH_TELEGRAM_BACKOFF_MS";
 /// An optional key. A test sets it to shorten the expiry of a permission card, in milliseconds.
 pub const PERMISSION_EXPIRY_KEY: &str = "LOBSTAH_TELEGRAM_PERMISSION_EXPIRY_MS";
-const NON_PATH_KEYS: [&str; 5] = [
+/// An optional key. A test sets it to shorten the `/start` window of `setup`, in milliseconds.
+pub const SETUP_WINDOW_KEY: &str = "LOBSTAH_SETUP_WINDOW_MS";
+/// An optional key. A test sets it to `1` so `setup` counts a file on stdin as a terminal.
+pub const SETUP_TTY_KEY: &str = "LOBSTAH_SETUP_ASSUME_TTY";
+const NON_PATH_KEYS: [&str; 7] = [
+    SETUP_WINDOW_KEY,
+    SETUP_TTY_KEY,
     "LOBSTAH_TELEGRAM_ENABLED",
     "LOBSTAH_TMUX_SOCKET",
     TELEGRAM_API_BASE_KEY,
@@ -467,10 +473,13 @@ pub fn validate_env(
             return refuse(format!("required override {key} is missing"));
         }
     }
-    if let Some((k, _)) = env
-        .iter()
-        .find(|(k, _)| !ENV_KEYS.contains(&k.as_str()) && k != TELEGRAM_BACKOFF_KEY && k != PERMISSION_EXPIRY_KEY)
-    {
+    if let Some((k, _)) = env.iter().find(|(k, _)| {
+        !ENV_KEYS.contains(&k.as_str())
+            && k != TELEGRAM_BACKOFF_KEY
+            && k != PERMISSION_EXPIRY_KEY
+            && k != SETUP_WINDOW_KEY
+            && k != SETUP_TTY_KEY
+    }) {
         return refuse(format!("variable {k} is not on the allowlist"));
     }
     let home = real_home.to_string_lossy();

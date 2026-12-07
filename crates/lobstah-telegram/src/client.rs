@@ -54,6 +54,9 @@ pub trait BotTransport {
 pub struct Me {
     pub id: i64,
     pub username: Option<String>,
+    /// Whether private chats may have topics. Missing means false.
+    #[serde(default)]
+    pub has_topics_enabled: bool,
 }
 
 /// The updates of one poll and the count of items that had no integer `update_id`.

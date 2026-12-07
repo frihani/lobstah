@@ -74,6 +74,15 @@ impl Token {
         f(&self.0)
     }
 
+    /// Checks typed text like a file's content. A bad value is an error that never prints it.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the text is empty or not shaped like a bot token.
+    pub fn from_typed(raw: &str) -> Result<Self, TokenError> {
+        Self::parse(raw, Path::new("(typed token)"))
+    }
+
     /// Checks the text. A bad value is an error that does not print it.
     fn parse(raw: &str, path: &Path) -> Result<Self, TokenError> {
         let text = raw.trim_end_matches(['\n', '\r']);

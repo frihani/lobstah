@@ -594,3 +594,23 @@ Run `make acceptance-stage39`. The file is `tests/telegram14.rs`, with its own r
 8. p8: the daemon restarts with another `telegram.chat_id`. The `sendPhoto` still carries the chat id of the stored topic row.
 
 No old expectation changed. Not covered: a real Telegram server, so whether Telegram accepts the multipart body is not tested. A file that is not an image is not tested. A read error after a good stat is not tested. The per-task lock of rule 1 is not taken, so it is not tested.
+
+## Stage 40: first-run Telegram setup
+
+Run `make acceptance-stage40`. The target is `acceptance-stage40`. The file is `tests/telegram15.rs`. Each case runs `lobstah setup` in a sandbox with a fake service manager and a fake Bot API on loopback. The token is made-up and the secret is built from parts. The detection window is 600 ms.
+
+1. u10: with stdin not a terminal, setup on a set up machine exits 0. It makes no Bot API call, prints no Telegram text and leaves `config.yaml` as it was.
+2. u11: end of input at the change question prints `Telegram setup did not finish: input ended`. The config is unchanged and there is no `getUpdates` call.
+3. u12: Enter at `Change it? [y/N]: ` prints the kept line. The config is unchanged, there is no `getUpdates` call, and the token file keeps mode 0600.
+4. `start_is_shown_and_after_y_the_ids_are_written`: after `y`, the config holds `user_id: 7`, `chat_id: 22` and `enabled: true`. The trailing comment of the `poll` line and the config mode 0640 stay. The token file has mode 0600. The secret is not in stdout, stderr or the config. There is no `sendMessage` and no `deleteForumTopic`.
+5. `n_writes_nothing`: after `n`, the config is unchanged. The token folder holds no token file and no `.telegram.token*` temp file. The secret is not in the output.
+6. `the_first_start_wins_over_earlier_and_later_updates`: of four updates, the first `/start` from a person wins. Plain text and a bot sender before it, and a later `/start` from another user, are ignored.
+7. `a_refused_token_writes_nothing`: a `getMe` 401 prints `that token was refused` on stderr. Setup still exits 0 and runs the service step. The config is unchanged, no token file exists, and there is no `getUpdates` call.
+8. `no_start_in_the_window_writes_nothing`: with no update in the window, stderr says `no /start arrived in time`. The config is unchanged. The token folder holds no token file and no `.telegram.token*` temp file.
+9. `an_empty_token_answer_skips_telegram`: Enter at the token prompt prints the skip line. There is no Bot API call and the config is unchanged.
+10. `a_token_file_with_a_wide_mode_is_refused_by_path_and_mode`: a token file with mode 0644 is refused with `has mode 0644, it must be 0600`. The secret is not in the output and there is no Bot API call.
+11. `the_flag_skips_the_step_even_with_the_interactive_knob`: `setup --non-interactive` with the knob set prints no Telegram text and no prompt. The config is unchanged and there is no Bot API call.
+12. `end_of_input_at_press_enter_leaves_no_token_file`: the token is typed, then input ends at `press Enter`. Stderr says `input ended`. The config is unchanged and the token folder holds no token file and no temp file.
+13. `a_polling_daemon_stops_the_step_before_any_prompt`: a started daemon polls the fake bot. Setup prints the daemon lines and no prompt. The config is byte for byte the same. The daemon makes its own `getMe` and `getUpdates` calls, so the case asserts only that no other method is called. The decision, including zero ids and a failing token file, is a unit test with a fake ping.
+
+u10 also asserts that stderr holds no `Telegram` text. No old expectation changed. Not covered: a real `/start` from a human, a real Telegram server, and a 409 from `getUpdates` (a unit test covers the text). In the polling case setup makes no Bot API call. The daemon makes its own `getMe` and `getUpdates` calls, so the case cannot tell them apart from calls by setup. There is no scan of a daemon log. The secret is checked only in stdout, stderr, the config and the token file. The topic mode lines are not tested. The flow-style block, the nested key, the quoted key, CRLF, tabs and the missing block are unit tests in `setup_telegram_config.rs`. The write order (token file, then config) is not tested.
