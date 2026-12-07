@@ -578,4 +578,19 @@ Run `make acceptance-stage38`. The file is `tests/telegram13.rs`, with its own r
 4. s2: the bot fails `closeForumTopic` once. Runs during the retry queue no second row. The close is called again, exactly twice in all, and the second call succeeds. A later run calls nothing more. The maintain line counts closes queued, and the send loop confirms them later.
 5. s3: a window of `0` closes nothing.
 
-No old expectation changed. Not covered: the `stuck_notified_at` column is not read directly, because no read path shows it. A reopened task is not tested here. A failed turn is not tested with the nudge text of recovery, and recovery is not tested with a task that has no topic. The retry after a failed close may come from the send loop or from a later `maintain` run. The test does not tell which. Photos are not built.
+No old expectation changed. Not covered: the `stuck_notified_at` column is not read directly, because no read path shows it. A reopened task is not tested here. A failed turn is not tested with the nudge text of recovery, and recovery is not tested with a task that has no topic. The retry after a failed close may come from the send loop or from a later `maintain` run. The test does not tell which.
+
+## Stage 39: photos
+
+Run `make acceptance-stage39`. The file is `tests/telegram14.rs`, with its own rig and a fake Bot API. The token, the caption word and the secret are made-up. The secret is built from parts.
+
+1. p1: `send-photo` makes one `sendPhoto` with the chat id, the thread id, the file name, the file bytes and the caption. The secret shows as `Bearer [redacted]`. Exit 0 and the line `Sent shot.png to Telegram`.
+2. p2: outside a managed terminal the command prints the SPEC 79.3 text and exits 1. With no arguments it prints the usage line and exits 1. No call is made.
+3. p3: a file of 10485761 bytes, a missing file and a directory are refused with no call. A file of exactly 10485760 bytes is sent.
+4. p4: a task with no topic gets `INVALID_REQUEST` with the `task has no telegram topic yet: ` text. There is no `sendPhoto` and no second `createForumTopic`.
+5. p5: a deleted topic gives `INTERNAL`. The topic is not recreated and the photo is sent once.
+6. p6: with `telegram.poll` off, or with no Telegram config, the RPC and the CLI give `telegram is not connected` and no call is made.
+7. p7: no `deleteForumTopic`. A non-empty daemon log holds no caption word, secret, file name, path or token. One failed `getUpdates` forces a log line.
+8. p8: the daemon restarts with another `telegram.chat_id`. The `sendPhoto` still carries the chat id of the stored topic row.
+
+No old expectation changed. Not covered: a real Telegram server, so whether Telegram accepts the multipart body is not tested. A file that is not an image is not tested. A read error after a good stat is not tested. The per-task lock of rule 1 is not taken, so it is not tested.

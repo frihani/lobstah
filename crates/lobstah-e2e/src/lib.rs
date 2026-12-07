@@ -9,6 +9,7 @@ mod doctor;
 mod error;
 mod fake;
 mod fake_bot;
+mod photo_cmd;
 mod rpc;
 mod run_cmd;
 mod sandbox;

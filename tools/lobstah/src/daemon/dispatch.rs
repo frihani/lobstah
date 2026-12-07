@@ -4,6 +4,7 @@ use super::*;
 
 mod delete;
 mod interaction;
+mod photo;
 mod purge;
 mod reminders;
 mod search;
@@ -11,6 +12,7 @@ mod send;
 mod sync;
 use delete::{DeleteParams, delete_response};
 use interaction::{OpenParams, OutcomeParams, open_response, outcome_response};
+use photo::photo_response;
 use purge::{PurgeParams, purge_response};
 use reminders::{
     cancel_response, create_response, fire_due_response, list_response, stop_idle_response, sweep_response,
@@ -344,6 +346,7 @@ fn dispatch(state: &State, request: &Request) -> Response {
             )
         }),
         "task.send" => send_response(tasks, id, params),
+        "task.send_photo" => photo_response(state, id, params),
         "reminder.create" => create_response(tasks, id, params),
         "reminder.list" => list_response(tasks, id, params),
         "reminder.cancel" => cancel_response(tasks, id, params),

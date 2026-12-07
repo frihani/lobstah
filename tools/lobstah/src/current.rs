@@ -12,8 +12,11 @@ use serde_json::{Value, json};
 use lobstah_claude::hooks::HookEnv;
 use lobstah_rpc as rpc;
 
+use std::time::Duration;
+
 use crate::cli::{Verb, call as default_call, finish, finish_lines};
 use crate::output;
+use crate::paths::Dirs;
 
 type Failure = Box<dyn Error>;
 
@@ -54,6 +57,15 @@ pub(crate) fn call(env: &HookEnv, method: &str, params: &Value) -> Result<Value,
         Some(socket) => Ok(rpc::call(socket, method, params)?),
         None => default_call(method, params),
     }
+}
+
+/// Like [`call`], with `timeout` for each read and write on the socket.
+pub(crate) fn call_timeout(env: &HookEnv, method: &str, params: &Value, timeout: Duration) -> Result<Value, Failure> {
+    let socket = match &env.socket {
+        Some(socket) => socket.clone(),
+        None => Dirs::resolve(|name| std::env::var_os(name), |path| path.is_dir())?.socket()?,
+    };
+    Ok(rpc::call_timeout(&socket, method, params, timeout)?)
 }
 
 fn method(verb: Verb) -> &'static str {

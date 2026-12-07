@@ -81,6 +81,10 @@ impl Telegram {
     pub fn spawn(self, stop: &Arc<AtomicBool>, state: Arc<State>) -> Vec<JoinHandle<()>> {
         let log = log_sink();
         let transport = Arc::new(UreqTransport::new(self.token, self.base, GET_UPDATES_TIMEOUT));
+        state.set_photo(crate::telegram_photo::PhotoWire {
+            client: BotClient::new(Arc::clone(&transport)),
+            store: Arc::clone(&self.store),
+        });
         let mut handles = Vec::new(); // no-mut: filled below
         let (poll_stop, poll_transport, me_transport, wire_transport) =
             (Arc::clone(stop), Arc::clone(&transport), Arc::clone(&transport), Arc::clone(&transport));

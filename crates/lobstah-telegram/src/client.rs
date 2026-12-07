@@ -32,6 +32,21 @@ pub trait BotTransport {
     ///
     /// Fails with our own error type. It never holds a URL, a token or a body.
     fn call(&self, method: &str, body: &Value, timeout: Duration) -> Result<Envelope, TelegramError>;
+
+    /// One call with a ready-made body and its content type, for a file upload. The default refuses.
+    ///
+    /// # Errors
+    ///
+    /// Same as `call`.
+    fn upload(
+        &self,
+        _method: &str,
+        _content_type: &str,
+        _body: &[u8],
+        _timeout: Duration,
+    ) -> Result<Envelope, TelegramError> {
+        Err(TelegramError::BadResponse)
+    }
 }
 
 /// The reply of `getMe`. Unknown fields are ignored.
@@ -58,6 +73,16 @@ pub struct BotClient<T> {
 impl<T: BotTransport + ?Sized> BotTransport for std::sync::Arc<T> {
     fn call(&self, method: &str, body: &Value, timeout: Duration) -> Result<Envelope, TelegramError> {
         (**self).call(method, body, timeout)
+    }
+
+    fn upload(
+        &self,
+        method: &str,
+        content_type: &str,
+        body: &[u8],
+        timeout: Duration,
+    ) -> Result<Envelope, TelegramError> {
+        (**self).upload(method, content_type, body, timeout)
     }
 }
 

@@ -70,10 +70,20 @@ impl UreqTransport {
     }
 
     fn send(&self, method: &str, body: &Value, timeout: Duration) -> Result<Envelope, TelegramError> {
+        let payload = serde_json::to_vec(body).map_err(|_| TelegramError::BadResponse)?;
+        self.post(method, "application/json", &payload, timeout)
+    }
+
+    fn post(
+        &self,
+        method: &str,
+        content_type: &str,
+        payload: &[u8],
+        timeout: Duration,
+    ) -> Result<Envelope, TelegramError> {
         if method.is_empty() || !method.bytes().all(|b| b.is_ascii_alphanumeric()) {
             return Err(TelegramError::BadResponse);
         }
-        let payload = serde_json::to_vec(body).map_err(|_| TelegramError::BadResponse)?;
         let url = self.token.with_text(|t| format!("{}/bot{t}/{method}", self.base.as_str()));
         let mut reply = self // no-mut: body_mut needs &mut
             .agent
@@ -81,8 +91,8 @@ impl UreqTransport {
             .config()
             .timeout_global(Some(timeout.min(self.total)))
             .build()
-            .header("Content-Type", "application/json")
-            .send(&payload[..])
+            .header("Content-Type", content_type)
+            .send(payload)
             .map_err(|e| map_error(&e))?;
         let status = reply.status().as_u16();
         let bytes = reply
@@ -98,5 +108,15 @@ impl UreqTransport {
 impl BotTransport for UreqTransport {
     fn call(&self, method: &str, body: &Value, timeout: Duration) -> Result<Envelope, TelegramError> {
         self.send(method, body, timeout)
+    }
+
+    fn upload(
+        &self,
+        method: &str,
+        content_type: &str,
+        body: &[u8],
+        timeout: Duration,
+    ) -> Result<Envelope, TelegramError> {
+        self.post(method, content_type, body, timeout)
     }
 }

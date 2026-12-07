@@ -13,6 +13,7 @@ mod keys;
 pub mod nudge;
 mod outgoing;
 pub mod permission;
+pub mod photo;
 pub mod plan;
 pub mod question;
 mod route;

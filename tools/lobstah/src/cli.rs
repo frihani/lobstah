@@ -28,6 +28,7 @@ use crate::purge_cmd::{self, PurgeArgs};
 use crate::recover::{self, Outcome};
 use crate::remind_cmd::{self, RemindArgs, RemindersArgs, UnremindArgs};
 use crate::run_cmd::{self, RunArgs, Usage};
+use crate::send_photo_cmd::{self, PhotoArgs};
 use crate::setup_run;
 use crate::stop_cmd::{self, StopArgs};
 use crate::sync_cmd::{self, SyncArgs};
@@ -149,6 +150,8 @@ enum Command {
     Run(RunArgs),
     /// Make the task folder and its task.md, and print the folder path
     Keep(KeepArgs),
+    /// Send an image file to the Telegram topic of this task. Works inside a Lobstah terminal only
+    SendPhoto(PhotoArgs),
     /// Stop the Claude session of a task and keep the task open. `attach` resumes it
     Stop(StopArgs),
     /// Delete a task for good: its database rows and its session. The folder is kept. Asks first
@@ -307,6 +310,7 @@ fn execute(
         }
         Command::Run(args) => run_cmd::run(args, hook_env, stdin, out, &mut std::io::stderr())?,
         Command::Keep(args) => keep_cmd::run(args, hook_env, out)?,
+        Command::SendPhoto(args) => send_photo_cmd::run(args, hook_env, out)?,
         Command::Stop(args) => stop_cmd::run(args, hook_env, out)?,
         Command::Delete(args) => {
             delete_cmd::run(call, stdin, out, args, delete_cmd::terminal(), &crate::timefmt::now_rfc3339())?;

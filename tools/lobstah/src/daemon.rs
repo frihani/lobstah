@@ -108,9 +108,16 @@ pub struct State {
     tasks: Tasks,
     info: Info,
     search: Option<Search>,
+    /// Set once by the Telegram thread when it starts. Empty means Telegram is not connected.
+    photo: std::sync::OnceLock<crate::telegram_photo::PhotoWire>,
 }
 
 impl State {
+    /// Gives the photo call its client. The first call wins.
+    pub(crate) fn set_photo(&self, wire: crate::telegram_photo::PhotoWire) {
+        let _ = self.photo.set(wire);
+    }
+
     /// The use cases, for the Telegram handler.
     pub(crate) const fn tasks(&self) -> &Tasks {
         &self.tasks
@@ -123,7 +130,7 @@ impl State {
             started_at: timefmt::now_rfc3339(),
             socket: socket.to_string_lossy().into_owned(),
         };
-        Self { tasks, info, search: None }
+        Self { tasks, info, search: None, photo: std::sync::OnceLock::new() }
     }
 
     /// Turns on the search index methods.

@@ -16,6 +16,8 @@ pub struct Call {
     pub method: String,
     pub path: String,
     pub body: String,
+    /// The body bytes as received, for a multipart upload.
+    pub raw: Vec<u8>,
 }
 
 /// The scripted reply for one Bot API method.
@@ -57,33 +59,37 @@ pub struct FakeBot {
     handle: Option<JoinHandle<()>>,
 }
 
-fn read_request(s: &mut TcpStream) -> String {
+fn header_end(buf: &[u8]) -> Option<usize> {
+    buf.windows(4).position(|w| w == b"\r\n\r\n")
+}
+
+fn read_request(s: &mut TcpStream) -> Vec<u8> {
     let mut buf = Vec::new(); // no-mut: filled by read
-    let mut chunk = [0_u8; 2048]; // no-mut: read needs &mut
+    let mut chunk = [0_u8; 8192]; // no-mut: read needs &mut
+    let mut wanted: Option<usize> = None; // no-mut: set once the header is complete
     loop {
         let n = s.read(&mut chunk).unwrap_or(0);
         buf.extend_from_slice(&chunk[..n]);
-        let text = String::from_utf8_lossy(&buf).into_owned();
-        let Some(at) = text.find("\r\n\r\n") else {
-            if n == 0 {
-                return text;
-            }
-            continue;
-        };
-        let len = text
-            .lines()
-            .find_map(|l| {
-                l.to_ascii_lowercase().strip_prefix("content-length:").and_then(|v| v.trim().parse::<usize>().ok())
-            })
-            .unwrap_or(0);
-        if buf.len() >= at + 4 + len || n == 0 {
-            return text;
+        if let (None, Some(at)) = (wanted, header_end(&buf)) {
+            let head = String::from_utf8_lossy(&buf[..at]).into_owned();
+            let len = head
+                .lines()
+                .find_map(|l| {
+                    l.to_ascii_lowercase().strip_prefix("content-length:").and_then(|v| v.trim().parse::<usize>().ok())
+                })
+                .unwrap_or(0);
+            wanted = Some(at + 4 + len);
+        }
+        if n == 0 || wanted.is_some_and(|w| buf.len() >= w) {
+            return buf;
         }
     }
 }
 
 /// `/bot<token>/getMe` becomes `/bot<token>/getMe` with the token masked, and the method is the last segment.
-fn parse(request: &str) -> Call {
+fn parse(raw_request: &[u8]) -> Call {
+    let request = &String::from_utf8_lossy(raw_request).into_owned();
+    let bytes = header_end(raw_request).map(|at| raw_request[at + 4..].to_vec()).unwrap_or_default();
     let first = request.lines().next().unwrap_or("");
     let mut parts = first.split(' '); // no-mut: next needs &mut
     let _verb = parts.next();
@@ -97,6 +103,7 @@ fn parse(request: &str) -> Call {
         method: segments.last().copied().unwrap_or("").to_owned(),
         path: masked.join("/"),
         body,
+        raw: bytes,
     }
 }
 
@@ -130,7 +137,7 @@ fn default_body(method: &str, counter: &AtomicI64) -> Option<String> {
     let n = counter.fetch_add(1, Ordering::SeqCst);
     match method {
         "createForumTopic" => Some(format!(r#"{{"ok":true,"result":{{"message_thread_id":{}}}}}"#, 1000 + n)),
-        "sendMessage" => Some(format!(r#"{{"ok":true,"result":{{"message_id":{}}}}}"#, 1 + n)),
+        "sendMessage" | "sendPhoto" => Some(format!(r#"{{"ok":true,"result":{{"message_id":{}}}}}"#, 1 + n)),
         "editForumTopic"
         | "closeForumTopic"
         | "reopenForumTopic"
