@@ -22,6 +22,8 @@ pub enum Outcome {
     Pending,
     Allow,
     Deny,
+    /// A question was answered with the option at this index, counted from zero.
+    Choice(u32),
     /// Expired, cancelled, unknown or unreadable. The hook decides nothing and Claude asks in the terminal.
     NoDecision,
 }
@@ -61,6 +63,22 @@ pub trait Notifier: Send + Sync {
     fn permission_requested(&self, _id: &TaskId, _session: &str, _tool: &str, _detail: &str) -> Option<Opened> {
         None
     }
+
+    /// Claude asks one single choice question with `(label, description)` options. The adapter opens an interaction
+    /// and queues its card, or returns `None` and nothing is sent.
+    fn question_requested(
+        &self,
+        _id: &TaskId,
+        _session: &str,
+        _question: &str,
+        _options: &[(String, String)],
+    ) -> Option<Opened> {
+        None
+    }
+
+    /// Claude asks a question and an attached terminal had input within the window. The adapter records it and tells
+    /// the topic, with no buttons. The caller holds the task guard.
+    fn question_at_terminal(&self, _id: &TaskId, _session: &str, _question: &str) {}
 
     /// The presence window in seconds. Zero means the notifier does not want presence, so no terminal is queried.
     fn presence_window_s(&self) -> i64 {

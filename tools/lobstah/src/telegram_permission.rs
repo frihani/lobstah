@@ -15,6 +15,9 @@ use crate::telegram_card::Tap;
 use crate::telegram_handler::{Handler, To};
 use crate::telegram_outbox::{Notify, now_ms};
 
+#[path = "telegram_question.rs"]
+pub(crate) mod question;
+
 /// Test-only override of the expiry. A loopback Telegram base honors it, the production base does not.
 pub const EXPIRY_ENV: &str = "LOBSTAH_TELEGRAM_PERMISSION_EXPIRY_MS";
 /// The expiry of a permission card: ten minutes. SPEC 26 names no value, so this is a fixed choice.
@@ -91,6 +94,14 @@ impl Notify {
             return Outcome::NoDecision;
         }
         match self.store.interaction(id) {
+            Ok(Some(row)) if row.kind == "question" => match row.state.as_str() {
+                "pending" => Outcome::Pending,
+                "resolved" => match self.store.interaction_choice(id) {
+                    Ok(Some(index)) => u32::try_from(index).map_or(Outcome::NoDecision, Outcome::Choice),
+                    _ => Outcome::NoDecision,
+                },
+                _ => Outcome::NoDecision,
+            },
             Ok(Some(row)) if row.kind == "permission" => match (row.state.as_str(), row.answer.as_deref()) {
                 ("pending", _) => Outcome::Pending,
                 ("resolved", Some("allow")) => Outcome::Allow,

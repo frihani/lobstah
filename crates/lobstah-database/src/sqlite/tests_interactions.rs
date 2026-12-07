@@ -69,6 +69,45 @@ fn a_resolve_after_the_expiry_loses_and_marks_expired() {
     assert_eq!((row.state.as_str(), row.answer), ("expired", None));
 }
 
+fn ask_question(store: &SqliteStore, task: &str, expires_at: i64) -> i64 {
+    let new = NewPermission { task_id: task, session_id: "s", chat_id: 5, thread_id: 7, now_ms: 100, expires_at };
+    let payload = r#"[{"label":"a","description":""},{"label":"b","description":"x"}]"#;
+    store.interaction_open_question(&new, payload, &Outgoing::new("Claude asks:"), |id| format!("k{id}")).unwrap()
+}
+
+#[test]
+fn a_question_resolve_sets_the_choice_once_and_a_second_loses() {
+    let (_s, store, task) = open("qfirst");
+    let id = ask_question(&store, &task, 1000);
+    assert_eq!(store.interaction_option_count(id).unwrap(), Some(2));
+    assert!(store.interaction_resolve_choice(id, 1, "telegram", 200).unwrap());
+    assert!(!store.interaction_resolve_choice(id, 0, "telegram", 201).unwrap());
+    assert_eq!(store.interaction_choice(id).unwrap(), Some(1));
+    let row = store.interaction(id).unwrap().unwrap();
+    assert_eq!((row.kind.as_str(), row.state.as_str(), row.answer), ("question", "resolved", None));
+}
+
+#[test]
+fn an_index_outside_the_options_is_refused_before_the_write() {
+    let (_s, store, task) = open("qrange");
+    let id = ask_question(&store, &task, 1000);
+    assert!(!store.interaction_resolve_choice(id, 2, "telegram", 200).unwrap());
+    assert!(!store.interaction_resolve_choice(id, -1, "telegram", 200).unwrap());
+    assert_eq!(store.interaction(id).unwrap().unwrap().state, "pending");
+    assert!(store.interaction_resolve_choice(id, 0, "telegram", 201).unwrap());
+}
+
+#[test]
+fn a_late_question_resolve_loses_and_a_permission_has_no_option_count() {
+    let (_s, store, task) = open("qlate");
+    let id = ask_question(&store, &task, 1000);
+    assert!(!store.interaction_resolve_choice(id, 0, "telegram", 1000).unwrap());
+    assert_eq!(store.interaction(id).unwrap().unwrap().state, "expired");
+    let perm = ask(&store, &task, 1000);
+    assert_eq!(store.interaction_option_count(perm).unwrap(), None);
+    assert!(!store.interaction_resolve_choice(perm, 0, "telegram", 200).unwrap());
+}
+
 #[test]
 fn a_cancelled_interaction_cannot_be_resolved_and_ids_are_not_reused() {
     let (_s, store, task) = open("cancel");
@@ -93,6 +132,22 @@ fn the_card_row_is_queued_with_its_keyboard_and_the_interaction_goes_with_the_ta
     assert_eq!(store.interaction(id).unwrap().unwrap().state, "expired");
     store.delete(&TaskId::from_bytes([1; 16])).unwrap();
     assert_eq!(store.interaction(id).unwrap(), None);
+}
+
+#[test]
+fn a_question_note_is_a_cancelled_question_row_with_one_plain_message() {
+    let (_s, store, task) = open("qnote");
+    let new = NewPermission { task_id: &task, session_id: "s", chat_id: 5, thread_id: 7, now_ms: 100, expires_at: 100 };
+    let id = store.interaction_note_question(&new, &Outgoing::new("Claude asks a question in the terminal:")).unwrap();
+    let row = store.interaction(id).unwrap().unwrap();
+    assert_eq!((row.kind.as_str(), row.state.as_str(), row.answer), ("question", "cancelled", None));
+    assert!(!store.interaction_resolve_choice(id, 0, "telegram", 101).unwrap());
+    assert_eq!(store.interaction(id).unwrap().unwrap().state, "cancelled");
+    let queued = store.telegram_heads_due(i64::MAX).unwrap();
+    assert_eq!(queued.len(), 1);
+    assert_eq!(store.interaction_row_card(queued[0].id).unwrap(), None);
+    assert!(store.telegram_row_card(queued[0].id).unwrap().is_none());
+    assert_eq!((queued[0].chat_id, queued[0].thread_id), (5, 7));
 }
 
 #[test]

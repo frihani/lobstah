@@ -457,7 +457,7 @@ Run with `make acceptance-stage32`. The files are `tests/telegram6.rs` and `test
 6. `/run ls` gets the fixed refusal and nothing is typed.
 7. `/delete`, `/purge`, `/delete x`, `/DELETE` and `/clear` get the unknown reply. The task stays, and nothing is typed.
 8. `/done` in General and `/tasks` in a topic get a hint.
-9. Callbacks of a `/run` card are covered by `tests/telegram7.rs` (items 15 to 23). The permission card is covered by stage 33. The reopen card is covered by stage 34. Question and plan cards are not built.
+9. Callbacks of a `/run` card are covered by `tests/telegram7.rs` (items 15 to 23). The permission card is covered by stage 33. The reopen card is covered by stage 34. The question card is covered by stage 36. Plan cards are not built.
 10. A command from another user or another chat, and `/done@otherbot`, get no reply and change nothing.
 11. A secret in `/rename`, `/delete` and `/run` is in no daemon log and no reply.
 12. `tests/telegram6b.rs` d01: `/done` on a WORKING turn is refused and the task stays OPEN and WORKING.
@@ -530,3 +530,22 @@ Changed expectations (owner decisions 30 and 31):
 - `tests/telegram4.rs` c10: the second text in thread 999 now makes a task. The test waits for that task in place of the no-task line.
 - `tests/telegram6.rs` c07: `/clear` leaves the unknown-reply loop, because it now goes to Claude. The test is renamed.
 - `tests/telegram6b.rs` d04: `/status` and `/done` in a thread with no task get `That command works in a task topic only.`
+
+## Stage 36: question cards
+
+Run `make acceptance-stage36`. The files are `tests/telegram11.rs` (q1 to q7) and `tests/telegram11b.rs` (q8 to q11). Each has its own rig, shaped like `tests/telegram8.rs`. They cover one single choice question only.
+
+1. q1: a question with 3 options gives one card with 3 buttons in order, not silent. A fake secret in a description shows as `[redacted]`.
+2. q2: a tap on option 2 makes the waiting hook print the answer JSON with that label and the original questions. The buttons are cleared.
+3. q3: a second tap says `Already answered.` and the hook output stays as it was.
+4. q4: forged taps (unknown id, index 7, another thread, another message, a `p:` callback) resolve nothing. A real tap then resolves.
+5. q5: a foreign user or chat gets no answer and resolves nothing.
+6. q6: two questions, and `multiSelect` true, give no decision and no card.
+7. q7: with `permission_cards` off there is no decision and no card.
+8. q8: expiry gives no decision. A late tap says `Already answered.`
+9. q9: a `Stop` while pending cancels the card and the hook prints nothing.
+10. q10: no question text, label or description is in a daemon log. A non-empty log must exist before the scan.
+
+11. q11: with a fake tmux client active now, the hook returns at once with no output. The topic gets one note with no buttons. It starts with `Claude asks a question in the terminal:` and shows `[redacted]` for a fake secret. The turn is not QUESTION. With activity older than the window, the same question gives a card with 3 buttons.
+
+No old expectation changed. Unit tests also cover the presence note (store, `question_open`) and the option bound of the daemon (`question_open`). Not built: several questions, multi-select and free text answers. The e2e tests do not send out-of-bound options over RPC.

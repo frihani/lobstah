@@ -15,6 +15,21 @@ pub(super) struct OpenParams {
     tool_name: String,
     #[serde(default)]
     detail: String,
+    /// `question` opens a question card. Anything else is a permission request.
+    #[serde(default)]
+    kind: String,
+    #[serde(default)]
+    question: String,
+    #[serde(default)]
+    options: Vec<OptionParam>,
+}
+
+#[derive(Deserialize)]
+pub(super) struct OptionParam {
+    #[serde(default)]
+    label: String,
+    #[serde(default)]
+    description: String,
 }
 
 #[derive(Deserialize)]
@@ -42,13 +57,19 @@ pub(super) fn open_response(tasks: &Tasks, p: &OpenParams) -> Result<Value, AppE
     let (task_id, runtime_id) = (TaskId::parse(&p.task_id).ok(), RuntimeId::parse(&p.runtime_id).ok());
     let Ok(session) = ClaudeSessionId::parse(&p.session_id) else { return Ok(json!({"id": null})) };
     let at_terminal = at_terminal(tasks, task_id.as_ref(), runtime_id.as_ref(), &session);
-    let opened =
-        tasks.permission_open(task_id.as_ref(), runtime_id.as_ref(), &session, &p.tool_name, &p.detail, at_terminal)?;
+    let opened = if p.kind == "question" {
+        let options: Vec<(String, String)> =
+            p.options.iter().map(|o| (o.label.clone(), o.description.clone())).collect();
+        tasks.question_open(task_id.as_ref(), runtime_id.as_ref(), &session, &p.question, &options, at_terminal)?
+    } else {
+        tasks.permission_open(task_id.as_ref(), runtime_id.as_ref(), &session, &p.tool_name, &p.detail, at_terminal)?
+    };
     Ok(opened.map_or_else(|| json!({"id": null}), |o| json!({"id": o.id, "wait_ms": o.wait_ms})))
 }
 
 pub(super) fn outcome_response(tasks: &Tasks, p: &OutcomeParams) -> Value {
     let state = match tasks.interaction_outcome(p.id) {
+        Outcome::Choice(index) => return json!({"state": "choice", "index": index}),
         Outcome::Pending => "pending",
         Outcome::Allow => "allow",
         Outcome::Deny => "deny",

@@ -177,4 +177,7 @@ pub(super) const MIGRATIONS: &[&str] = &[
     ) STRICT;
     CREATE INDEX interactions_task ON interactions (task_id, state);
     ALTER TABLE telegram_outbox ADD COLUMN interaction_id INTEGER REFERENCES interactions(id) ON DELETE SET NULL;",
+    // Question cards: the chosen option index and the options as received (local only). `answer` stays NULL.
+    "ALTER TABLE interactions ADD COLUMN choice INTEGER;
+    ALTER TABLE interactions ADD COLUMN payload TEXT;",
 ];

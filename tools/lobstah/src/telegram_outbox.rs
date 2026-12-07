@@ -280,6 +280,20 @@ impl Notifier for Notify {
         self.open_permission(id, session, tool, detail)
     }
 
+    fn question_requested(
+        &self,
+        id: &TaskId,
+        session: &str,
+        question: &str,
+        options: &[(String, String)],
+    ) -> Option<lobstah_tasks::Opened> {
+        self.open_question(id, session, question, options)
+    }
+
+    fn question_at_terminal(&self, id: &TaskId, session: &str, question: &str) {
+        self.note_question(id, session, question);
+    }
+
     fn presence_window_s(&self) -> i64 {
         self.presence_window()
     }

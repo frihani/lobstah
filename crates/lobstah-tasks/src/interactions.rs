@@ -7,6 +7,7 @@ use crate::ports::TaskRecord;
 use crate::tasks::Tasks;
 use lobstah_core::ids::{ClaudeSessionId, RuntimeId, SessionName, TaskId};
 use lobstah_core::state::Turn;
+use lobstah_core::telegram::question::options_fit;
 
 /// The task of a request: found by task id or runtime id, and only when `session` is its own Claude session.
 fn own<'a>(
@@ -75,6 +76,53 @@ impl Tasks {
         };
         self.store.set_states(&task.id, task.runtime, Turn::Permission, &self.clock.now())?;
         Ok(Some(opened))
+    }
+
+    /// A single choice question of the task's own session. It works like `permission_open`, with the turn QUESTION.
+    /// With `at_terminal` the notifier records a note, nothing is opened and the turn does not change.
+    /// Options out of bound (2 to 4, no blank label) give `None` before any write, with or without presence.
+    ///
+    /// # Errors
+    ///
+    /// Fails with the store error.
+    pub fn question_open(
+        &self,
+        task_id: Option<&TaskId>,
+        runtime_id: Option<&RuntimeId>,
+        session: &ClaudeSessionId,
+        question: &str,
+        options: &[(String, String)],
+        at_terminal: bool,
+    ) -> Result<Option<Opened>, AppError> {
+        if !options_fit(options) {
+            return Ok(None);
+        }
+        let _changing = self.guard()?;
+        let all = self.store.list()?;
+        let Some(task) = own(&all, task_id, runtime_id, session) else { return Ok(None) };
+        if at_terminal {
+            self.notifier.question_at_terminal(&task.id, session.as_str(), question);
+            return Ok(None);
+        }
+        let Some(opened) = self.notifier.question_requested(&task.id, session.as_str(), question, options) else {
+            return Ok(None);
+        };
+        self.store.set_states(&task.id, task.runtime, Turn::Question, &self.clock.now())?;
+        Ok(Some(opened))
+    }
+
+    /// A question was answered for the task: a QUESTION turn goes back to WORKING. Any other turn stays.
+    ///
+    /// # Errors
+    ///
+    /// Fails with the store error.
+    pub fn question_answered(&self, task_id: &str) -> Result<(), AppError> {
+        let _changing = self.guard()?;
+        let all = self.store.list()?;
+        let Some(task) = all.iter().find(|t| t.id.as_str() == task_id).filter(|t| t.turn == Turn::Question) else {
+            return Ok(());
+        };
+        self.store.set_states(&task.id, task.runtime, Turn::Working, &self.clock.now())
     }
 
     /// The outcome of an interaction, for the waiting hook.

@@ -9,6 +9,8 @@ use std::sync::{Arc, Mutex};
 struct Rec {
     terminal: Mutex<usize>,
     cards: Mutex<usize>,
+    notes: Mutex<usize>,
+    asks: Mutex<usize>,
     window: i64,
 }
 
@@ -23,6 +25,59 @@ impl Notifier for Rec {
     fn permission_requested(&self, _: &TaskId, _: &str, _: &str, _: &str) -> Option<crate::Opened> {
         *self.cards.lock().unwrap() += 1;
         Some(crate::Opened { id: 9, wait_ms: 1 })
+    }
+    fn question_at_terminal(&self, _: &TaskId, _: &str, _: &str) {
+        *self.notes.lock().unwrap() += 1;
+    }
+    fn question_requested(&self, _: &TaskId, _: &str, _: &str, _: &[(String, String)]) -> Option<crate::Opened> {
+        *self.asks.lock().unwrap() += 1;
+        Some(crate::Opened { id: 8, wait_ms: 1 })
+    }
+}
+
+fn choices(n: usize) -> Vec<(String, String)> {
+    (1..=n).map(|i| (format!("L{i}"), String::new())).collect()
+}
+
+#[test]
+fn a_present_terminal_makes_a_question_note_once_and_leaves_the_turn_alone() {
+    let (mem, app, rec) = started(300);
+    let r = row(&mem, 0);
+    let before = r.turn;
+    let got = app.question_open(Some(&r.id), None, &r.claude_session_id, "Which?", &choices(3), true).unwrap();
+    assert_eq!(got, None);
+    assert_eq!((*rec.notes.lock().unwrap(), *rec.asks.lock().unwrap()), (1, 0));
+    assert_eq!(row(&mem, 0).turn, before);
+}
+
+#[test]
+fn an_absent_terminal_gives_a_question_card_and_the_turn_is_question() {
+    let (mem, app, rec) = started(300);
+    let r = row(&mem, 0);
+    let got = app.question_open(Some(&r.id), None, &r.claude_session_id, "Which?", &choices(3), false).unwrap();
+    assert_eq!(got.map(|o| o.id), Some(8));
+    assert_eq!((*rec.notes.lock().unwrap(), *rec.asks.lock().unwrap()), (0, 1));
+    assert_eq!(row(&mem, 0).turn, Turn::Question);
+}
+
+#[test]
+fn options_out_of_bound_open_nothing_and_note_nothing() {
+    let (mem, app, rec) = started(300);
+    let r = row(&mem, 0);
+    let before = r.turn;
+    let mut blank = choices(3); // no-mut: one label is blanked
+    blank[1].0 = "  ".to_owned();
+    for (n, list) in [(0, choices(0)), (1, choices(1)), (5, choices(5)), (1000, choices(1000)), (3, blank)] {
+        for flag in [true, false] {
+            let got = app.question_open(Some(&r.id), None, &r.claude_session_id, "Which?", &list, flag).unwrap();
+            assert_eq!(got, None, "{n} options, flag {flag}");
+        }
+    }
+    assert_eq!((*rec.notes.lock().unwrap(), *rec.asks.lock().unwrap()), (0, 0));
+    assert_eq!(row(&mem, 0).turn, before);
+    for n in [2, 4] {
+        let got = app.question_open(Some(&r.id), None, &r.claude_session_id, "Which?", &choices(n), false).unwrap();
+        assert_eq!(got.map(|o| o.id), Some(8), "{n} options");
     }
 }
 

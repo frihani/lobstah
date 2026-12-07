@@ -18,6 +18,8 @@ pub enum Action {
     Run,
     /// Answer a permission card: index 1 is `Allow once`, index 0 is `Deny`.
     Perm,
+    /// Answer a question card: the index is the option, counted from zero.
+    Question,
 }
 
 impl Action {
@@ -25,6 +27,7 @@ impl Action {
         match self {
             Self::Run => 'r',
             Self::Perm => 'p',
+            Self::Question => 'q',
         }
     }
 }
@@ -72,6 +75,7 @@ pub fn parse(data: &str) -> Option<Callback> {
     let action = match parts.next()? {
         "r" => Action::Run,
         "p" => Action::Perm,
+        "q" => Action::Question,
         _ => return None,
     };
     let card_id = number::<u64>(parts.next()?)?;

@@ -133,6 +133,9 @@ impl Handler {
         if let Some(perm) = cb.data.as_deref().and_then(callback::parse).filter(|c| c.action == Action::Perm) {
             return self.permission_tap(cb, &perm, &tap);
         }
+        if let Some(q) = cb.data.as_deref().and_then(callback::parse).filter(|c| c.action == Action::Question) {
+            return self.question_tap(cb, &q, &tap);
+        }
         let id = cb.data.as_deref().and_then(callback::parse).and_then(|c| i64::try_from(c.card_id).ok());
         let card = match id.map(|id| self.store.telegram_card(id)) {
             Some(Err(_)) => {

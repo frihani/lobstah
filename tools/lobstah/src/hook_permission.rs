@@ -16,8 +16,11 @@ use serde_json::{Value, json};
 
 /// The pause between two outcome calls.
 pub const POLL: Duration = Duration::from_millis(500);
+#[path = "hook_question.rs"]
+mod question;
+
 /// Bound of one call to the daemon.
-const CALL: Duration = Duration::from_secs(5);
+pub(crate) const CALL: Duration = Duration::from_secs(5);
 /// Most characters of the command line or path sent to the daemon.
 const DETAIL_MAX: usize = 2000;
 /// The fixed reason of a deny.
@@ -59,21 +62,29 @@ fn decide(socket: &Path, env: &HookEnv, event: &Value, pause: Duration) -> Optio
         "detail": detail_of(event),
     });
     let opened = hooks::call_value(socket.to_path_buf(), "interaction.open", params, CALL).ok()?;
-    let Some(id) = opened.get("id").and_then(Value::as_i64) else { return Some(None) };
+    let outcome = wait_outcome(socket, &opened, pause);
+    match outcome.as_ref().and_then(|v| v.get("state")).and_then(Value::as_str) {
+        Some("allow") => Some(Some(allow_json())),
+        Some("deny") => Some(Some(deny_json())),
+        _ => Some(None),
+    }
+}
+
+/// Polls the opened interaction until it leaves `pending` or the wait ends. Returns the last outcome object.
+/// `None` means no id, a failed call or a wait that ran out.
+pub(crate) fn wait_outcome(socket: &Path, opened: &Value, pause: Duration) -> Option<Value> {
+    let id = opened.get("id").and_then(Value::as_i64)?;
     let wait = opened.get("wait_ms").and_then(Value::as_u64).unwrap_or(0);
     let deadline = Instant::now().checked_add(Duration::from_millis(wait));
     while deadline.is_some_and(|d| Instant::now() < d) {
         thread::sleep(pause);
         let asked = json!({"id": id});
-        let state = hooks::call_value(socket.to_path_buf(), "interaction.outcome", asked, CALL).ok();
-        match state.as_ref().and_then(|v| v.get("state")).and_then(Value::as_str) {
-            Some("pending") => {}
-            Some("allow") => return Some(Some(allow_json())),
-            Some("deny") => return Some(Some(deny_json())),
-            _ => return Some(None),
+        let state = hooks::call_value(socket.to_path_buf(), "interaction.outcome", asked, CALL).ok()?;
+        if state.get("state").and_then(Value::as_str) != Some("pending") {
+            return Some(state);
         }
     }
-    Some(None)
+    None
 }
 
 /// The body of `lobstah hook`. Always exits 0. It prints a decision only for a won card.
@@ -100,6 +111,9 @@ pub(crate) fn run_with(
     let asks = text_of(&event, "hook_event_name") == "PermissionRequest";
     if let Some(Some(decision)) = asks.then(|| decide(&socket, env, &event, pause)).flatten() {
         let _ = writeln!(out, "{decision}");
+    }
+    if let Some(answer) = question::answer(&socket, env, &event, pause) {
+        let _ = writeln!(out, "{answer}");
     }
     ExitCode::SUCCESS
 }
