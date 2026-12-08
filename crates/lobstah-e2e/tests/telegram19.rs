@@ -127,6 +127,7 @@ fn interrupt<'a>(r: &Rig<'a>, d: &Daemon, tasks: &[Task]) -> Daemon<'a> {
     for t in tasks {
         poll("INTERRUPTED_WORK", || (field(r.sb, &t.id, "recovery") == "INTERRUPTED_WORK").then_some(()));
     }
+    wait_text(r.fake, "Lobstah recovered after a restart");
     again
 }
 
@@ -141,7 +142,6 @@ fn count(fake: &FakeBot, method: &str) -> usize {
 fn texts(fake: &FakeBot) -> Vec<String> {
     calls_of(fake, "sendMessage").iter().map(|b| b["text"].as_str().unwrap().to_owned()).collect()
 }
-
 fn answers(fake: &FakeBot) -> Vec<String> {
     calls_of(fake, "answerCallbackQuery").iter().map(|b| b["text"].as_str().unwrap().to_owned()).collect()
 }
@@ -238,7 +238,7 @@ fn r2_recover_in_general_lists_both_tasks_with_a_redacted_title() {
         r.sb.rpc("task.rename", &json!({"selector": t[1].id, "title": format!("beta {SECRET}")})).unwrap();
         let _again = interrupt(r, d, t);
         send(r.fake, None, "/recover");
-        let text = wait_text(r.fake, "2 task(s) need recovery:");
+        let text = poll("the list", || texts(r.fake).into_iter().find(|t| t.starts_with("2 task(s) need")));
         let lines: Vec<&str> = text.lines().collect();
         assert_eq!(lines.len(), 4, "{text}");
         assert!(lines[1].starts_with(&format!("{}  alpha job", t[0].short)), "{text}");

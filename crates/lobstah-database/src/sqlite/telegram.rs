@@ -9,6 +9,19 @@ use rusqlite::OptionalExtension;
 type IconDue = (String, i64, i64, lobstah_core::telegram::icon::Icon, bool);
 
 impl SqliteStore {
+    /// True when a General message row that starts with `prefix` was queued at or after `since_ms`, in any state.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`AppError::Storage`].
+    pub fn telegram_row_since(&self, prefix: &str, since_ms: i64) -> Result<bool, AppError> {
+        let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
+        let sql = "SELECT 1 FROM telegram_outbox WHERE task_id IS NULL AND kind = 'message' AND created_at >= ?2
+                   AND substr(text, 1, length(?1)) = ?1 LIMIT 1";
+        let found = conn.query_row(sql, rusqlite::params![prefix, since_ms], |_| Ok(())).optional();
+        found.map(|r| r.is_some()).map_err(|_| AppError::Storage)
+    }
+
     /// Chat id and thread id of the open topics whose task shows the typing indicator, at most `limit`, by task id.
     /// The SQL repeats `lobstah_core::telegram::typing::shows_activity`. Test `the_sql_and_shows_activity_agree` keeps them equal.
     ///

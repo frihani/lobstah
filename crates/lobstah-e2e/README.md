@@ -663,7 +663,7 @@ Not covered: a real Telegram client showing the icon, and the real sticker list.
 
 ## Stage 44: the /recover command
 
-Run `make acceptance-stage44`. The file is `tests/telegram19.rs`. Each case runs a daemon in a sandbox with a fake Bot API on loopback and the recording fake Claude. A task is cut off mid-turn and found `INTERRUPTED_WORK` after a daemon restart.
+Run `make acceptance-stage44`. The file is `tests/telegram19.rs`. Each case runs a daemon in a sandbox with a fake Bot API on loopback and the recording fake Claude. A task is cut off mid-turn and found `INTERRUPTED_WORK` after a daemon restart. Since stage 45 the rig waits for the recovery summary after that restart.
 
 1. r1: `/recover` in General with no interrupted task sends `Nothing needs recovery.` r2: with two, both are listed in order and a secret in a title is redacted.
 2. r3: `/recover` in the topic sends a card with three buttons in order and data `c:<id>:<n>`. r9: a live task gets the plain line and no card.
@@ -674,3 +674,14 @@ Run `make acceptance-stage44`. The file is `tests/telegram19.rs`. Each case runs
 
 Not covered: a real Telegram client, a failed resume, an e2e race between a CLI recover and a Mark Done tap (the unit tests of `complete_if_interrupted` cover the locked check), and a recovery of a task whose Claude never reports `SessionStart`.
 
+## Stage 45: recovery summary and /restart
+
+Run `make acceptance-stage45`. The file is `tests/telegram20.rs`. The rig is the one of stage 44: a fake Bot API on loopback and the recording fake Claude.
+
+1. s1: one interrupted task gets one summary in General, with the head line, the count, the task line and the hint. s2: with nothing to recover no summary is sent.
+2. s3: a secret in a title is replaced by `[redacted]` in the request body. s4: a second start in the window sends no second summary. s5: with polling off nothing is queued or sent.
+3. t1: `/restart` on a stopped task launches Claude with `--resume <stored id>`, never `--continue`, and sends the restarting line. t2: `/restart` in General gets the topic-only line and launches nothing.
+4. t3: `/restart` on a live task, waiting or working, launches nothing and keeps the session. t4: on an interrupted task it sends the recover card with three buttons and launches nothing.
+5. t5: on a done task it sends the done line and launches nothing. t6: the menu sent at start holds `restart`.
+
+Not covered: a real Telegram client, a failed attach, and `/restart` on an archived task.

@@ -15,6 +15,7 @@ pub enum Name {
     Rename,
     Run,
     Recover,
+    Restart,
 }
 
 impl Name {
@@ -51,7 +52,7 @@ pub fn passes_to_claude(text: &str, bot_username: Option<&str>) -> bool {
     !(name.eq_ignore_ascii_case("delete") || name.eq_ignore_ascii_case("purge"))
 }
 
-pub(crate) const NAMES: [(&str, Name); 12] = [
+pub(crate) const NAMES: [(&str, Name); 13] = [
     ("tasks", Name::Tasks),
     ("new", Name::New),
     ("help", Name::Help),
@@ -64,6 +65,7 @@ pub(crate) const NAMES: [(&str, Name); 12] = [
     ("rename", Name::Rename),
     ("run", Name::Run),
     ("recover", Name::Recover),
+    ("restart", Name::Restart),
 ];
 
 /// Splits a message text. The `@suffix` must equal `bot_username` without the case. The rest of the first line

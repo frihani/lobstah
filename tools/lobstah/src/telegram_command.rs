@@ -32,7 +32,7 @@ pub const ESC_IDLE: &str = "Claude is not working. Esc did nothing.";
 pub const ESC_FAILED: &str = "Esc did not reach Claude. Nothing changed.";
 pub const FAILED: &str = "Lobstah could not do that. Nothing changed.";
 pub const NO_OPEN_TASKS: &str = "No open tasks.";
-pub const HELP: &str = "General: /tasks, /new <prompt>, /recover, /help. Task topic: /status, /done, /archive, /reopen, /stop, /esc, /rename <title>, /run, /recover.";
+pub const HELP: &str = "General: /tasks, /new <prompt>, /recover, /help. Task topic: /status, /done, /archive, /reopen, /stop, /esc, /rename <title>, /run, /recover, /restart.";
 
 /// Most tasks one `/tasks` reply lists.
 const LIST_MAX: usize = 20;
@@ -106,6 +106,9 @@ impl Handler {
         };
         if name == Name::Run {
             return self.run_menu(to, thread, &id);
+        }
+        if name == Name::Restart {
+            return self.restart(to, thread, &id);
         }
         let tasks = self.state.tasks();
         let line = match name {

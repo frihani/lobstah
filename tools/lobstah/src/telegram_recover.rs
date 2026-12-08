@@ -149,6 +149,11 @@ pub(crate) fn recover_reply(done: &Result<Recovered, AppError>) -> (&'static str
     }
 }
 
+/// One redacted line per task, at most `LIST_MAX`.
+pub(crate) fn list_lines(tasks: &[TaskRecord]) -> Vec<Outgoing> {
+    tasks.iter().take(LIST_MAX).map(|t| Outgoing::new(&format!("{}  {}", t.short_id, list_title(&t.title)))).collect()
+}
+
 /// The text of the General list: a count, one line per task, the cap line and a footer. Each line is redacted alone.
 pub(crate) fn list_text(lines: &[Outgoing], total: usize) -> Outgoing {
     let head = Outgoing::new(&format!("{total} task(s) need recovery:"));
@@ -178,15 +183,10 @@ impl Handler {
         if tasks.is_empty() {
             return self.say(to, NONE_LINE);
         }
-        let lines: Vec<Outgoing> = tasks
-            .iter()
-            .take(LIST_MAX)
-            .map(|t| Outgoing::new(&format!("{}  {}", t.short_id, list_title(&t.title))))
-            .collect();
-        self.say_redacted(to, &list_text(&lines, tasks.len()));
+        self.say_redacted(to, &list_text(&list_lines(&tasks), tasks.len()));
     }
 
-    fn recover_card(&self, to: &To<'_>, thread: i64) {
+    pub(crate) fn recover_card(&self, to: &To<'_>, thread: i64) {
         let id = match self.store.telegram_task_of_thread(self.chat_id, thread) {
             Ok(Some(id)) => id,
             Ok(None) => return self.say(to, NO_TASK),

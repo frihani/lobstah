@@ -107,6 +107,7 @@ impl Telegram {
                 bot_username: Mutex::new(None),
             };
             crate::telegram_menu::install(&client, &*log);
+            handler.send_recovery_summary(crate::telegram_outbox::now_ms());
             let poller = Poller {
                 client: &client,
                 store: &offsets,
