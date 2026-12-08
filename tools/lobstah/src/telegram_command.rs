@@ -32,7 +32,7 @@ pub const ESC_IDLE: &str = "Claude is not working. Esc did nothing.";
 pub const ESC_FAILED: &str = "Esc did not reach Claude. Nothing changed.";
 pub const FAILED: &str = "Lobstah could not do that. Nothing changed.";
 pub const NO_OPEN_TASKS: &str = "No open tasks.";
-pub const HELP: &str = "General: /tasks, /new <prompt>, /help. Task topic: /status, /done, /archive, /reopen, /stop, /esc, /rename <title>, /run.";
+pub const HELP: &str = "General: /tasks, /new <prompt>, /recover, /help. Task topic: /status, /done, /archive, /reopen, /stop, /esc, /rename <title>, /run, /recover.";
 
 /// Most tasks one `/tasks` reply lists.
 const LIST_MAX: usize = 20;
@@ -80,6 +80,9 @@ impl Handler {
         let to = To::Thread(thread.unwrap_or(GENERAL));
         let Some(unlinked) = self.unlinked(thread) else { return };
         let outside = thread.is_none() || unlinked;
+        if name == Name::Recover {
+            return self.recover_command(thread, unlinked);
+        }
         match (outside, name.topic_only()) {
             (false, false) => return self.say(&to, GENERAL_ONLY),
             (true, true) => return self.say(&to, TOPIC_ONLY),
@@ -162,7 +165,7 @@ impl Handler {
     }
 
     /// Sends text that has passed redaction part by part. A task topic gets no reply here: `/tasks` runs in General.
-    fn say_redacted(&self, to: &To<'_>, text: &Outgoing) {
+    pub(crate) fn say_redacted(&self, to: &To<'_>, text: &Outgoing) {
         let queued = match to {
             To::Thread(thread) => self.notify.reply_out(if *thread == GENERAL { GENERAL_REPLY } else { *thread }, text),
             To::Task(_) => false,
@@ -185,11 +188,11 @@ fn task_line(short_id: &str, state: &str, queued: usize, title: &str) -> Outgoin
 }
 
 /// The title as the list shows it: redacted first, then cut on a character boundary.
-fn list_title(raw: &str) -> String {
+pub(crate) fn list_title(raw: &str) -> String {
     Outgoing::new(raw).as_str().chars().take(LIST_TITLE).collect()
 }
 
-fn lifecycle_error(e: &AppError) -> &'static str {
+pub(crate) fn lifecycle_error(e: &AppError) -> &'static str {
     match e {
         AppError::Working => WORKING,
         AppError::InvalidTransition => IS_ARCHIVED,

@@ -53,6 +53,7 @@ pub mod telegram_mirror;
 pub mod telegram_outbox;
 pub mod telegram_permission;
 mod telegram_photo;
+pub mod telegram_recover;
 pub mod telegram_reopen;
 pub mod telegram_thread;
 pub mod telegram_typing;

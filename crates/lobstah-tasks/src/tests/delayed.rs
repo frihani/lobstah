@@ -261,3 +261,6 @@ mod presence;
 
 #[path = "reopen.rs"]
 mod reopen;
+
+#[path = "complete_interrupted.rs"]
+mod complete_interrupted;

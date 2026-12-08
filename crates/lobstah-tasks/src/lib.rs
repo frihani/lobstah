@@ -50,7 +50,7 @@ pub use idle::{
 pub use inputs::{DELIVERED_KEPT, InputStore, MarkerRow, MemoryInputs, QueuedInput};
 pub use keep::{FolderDisk, Kept, Probe};
 pub use launch::{HELP_VERSION, flag_name, owned_advice, owned_flag};
-pub use lifecycle::Deleted;
+pub use lifecycle::{Closed, Deleted};
 pub use moves::{MoveFail, MoveReq, Parents};
 pub use notify::{NoNotifier, Notifier, Opened, Outcome};
 pub use ports::{

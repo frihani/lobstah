@@ -14,13 +14,14 @@ pub enum Name {
     Esc,
     Rename,
     Run,
+    Recover,
 }
 
 impl Name {
-    /// True for a command that works in a task topic only.
+    /// True for a command that works in a task topic only. `/recover` works in both places.
     #[must_use]
     pub const fn topic_only(self) -> bool {
-        !matches!(self, Self::Tasks | Self::New | Self::Help)
+        !matches!(self, Self::Tasks | Self::New | Self::Help | Self::Recover)
     }
 }
 
@@ -50,7 +51,7 @@ pub fn passes_to_claude(text: &str, bot_username: Option<&str>) -> bool {
     !(name.eq_ignore_ascii_case("delete") || name.eq_ignore_ascii_case("purge"))
 }
 
-pub(crate) const NAMES: [(&str, Name); 11] = [
+pub(crate) const NAMES: [(&str, Name); 12] = [
     ("tasks", Name::Tasks),
     ("new", Name::New),
     ("help", Name::Help),
@@ -62,6 +63,7 @@ pub(crate) const NAMES: [(&str, Name); 11] = [
     ("esc", Name::Esc),
     ("rename", Name::Rename),
     ("run", Name::Run),
+    ("recover", Name::Recover),
 ];
 
 /// Splits a message text. The `@suffix` must equal `bot_username` without the case. The rest of the first line
@@ -129,6 +131,8 @@ mod tests {
             ("/\u{1f99e}", Command::Unknown),
             ("/tasks", Command::Known(Name::Tasks, "")),
         ];
+        assert_eq!(parse_command("/Recover@lobstahbot", BOT), Command::Known(Name::Recover, ""));
+        assert!(!passes_to_claude("/recover", BOT));
         for (text, want) in cases {
             assert_eq!(parse_command(text, BOT), want, "{}", text.len());
         }
@@ -167,5 +171,6 @@ mod tests {
     fn scope() {
         assert!(Name::Done.topic_only() && Name::Run.topic_only());
         assert!(!Name::Tasks.topic_only() && !Name::Help.topic_only() && !Name::New.topic_only());
+        assert!(!Name::Recover.topic_only());
     }
 }

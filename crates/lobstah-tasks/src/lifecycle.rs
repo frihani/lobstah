@@ -6,7 +6,7 @@ use crate::notify::phase_of;
 use crate::ports::{Force, Moved, TaskRecord};
 use crate::tasks::Tasks;
 use lobstah_core::input::{QUEUE_MAX, Route};
-use lobstah_core::state::{Runtime, States, end_turn, needs_force, stop_states};
+use lobstah_core::state::{Recovery, Runtime, States, end_turn, needs_force, stop_states};
 use lobstah_core::task::{Action, Lifecycle, transition};
 
 const NEEDS_FULL_ID: AppError = AppError::InvalidInput("a confirmed delete needs the full task id");
@@ -20,7 +20,34 @@ pub enum Deleted {
     Removed(TaskRecord),
 }
 
+/// What `complete_if_interrupted` did.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Closed {
+    /// The task is not open interrupted work with an interrupted runtime. Nothing changed.
+    NotNeeded,
+    /// The task was completed.
+    Done(Box<Moved>),
+}
+
 impl Tasks {
+    /// Completes an open task whose work was interrupted and whose runtime is `INTERRUPTED`, and nothing else.
+    /// The check and the completion run under one lock, so a recover that starts the runtime cannot be killed.
+    ///
+    /// # Errors
+    ///
+    /// Fails with the lookup or store error. A task that fails the check is `Closed::NotNeeded`, not an error.
+    pub fn complete_if_interrupted(&self, selector: &str) -> Result<Closed, AppError> {
+        let _changing = self.guard()?;
+        let task = self.get_task(selector)?;
+        let needed = task.lifecycle == Lifecycle::Open
+            && task.recovery == Recovery::InterruptedWork
+            && task.runtime == Runtime::Interrupted;
+        if !needed {
+            return Ok(Closed::NotNeeded);
+        }
+        self.apply_locked(task.id.as_str(), Action::MarkDone, Force::Yes).map(|moved| Closed::Done(Box::new(moved)))
+    }
+
     /// Marks the task done and stops its session. The runtime becomes `NONE`.
     ///
     /// # Errors

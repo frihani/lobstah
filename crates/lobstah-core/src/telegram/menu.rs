@@ -19,7 +19,7 @@ pub const NAME_MAX: usize = 32;
 pub const TEXT_MAX: usize = 256;
 
 /// Commands the dispatcher handles (`command.rs`). Texts are Go's where the command exists in Go.
-pub const LOBSTAH: [Item; 11] = [
+pub const LOBSTAH: [Item; 12] = [
     item("tasks", "List open tasks"),
     item("new", "Start a new task"),
     item("status", "Show this task's state"),
@@ -29,6 +29,7 @@ pub const LOBSTAH: [Item; 11] = [
     item("stop", "Stop Claude but keep this task open"),
     item("esc", "Interrupt Claude's current turn"),
     item("rename", "Rename this task"),
+    item("recover", "Review interrupted work"),
     item("run", "Run a bash command, or pick one Claude suggested"),
     item("help", "Show what Lobstah can do"),
 ];
@@ -43,8 +44,8 @@ pub const CLAUDE: [Item; 5] = [
 ];
 
 /// Names that must never be in the menu: Go-only commands, danger commands and Claude commands that end or switch the session.
-pub const NEVER: [&str; 12] =
-    ["delete", "purge", "restart", "star", "unstar", "recover", "exit", "quit", "login", "logout", "resume", "start"];
+pub const NEVER: [&str; 11] =
+    ["delete", "purge", "restart", "star", "unstar", "exit", "quit", "login", "logout", "resume", "start"];
 
 #[cfg(test)]
 mod tests {

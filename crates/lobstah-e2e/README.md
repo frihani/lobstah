@@ -660,3 +660,17 @@ Run `make acceptance-stage43`. The files are `tests/telegram18.rs` and `tests/te
 8. i12: after archive from open and the close, no icon edit is sent for 10 seconds.
 
 Not covered: a real Telegram client showing the icon, and the real sticker list. The sweep skips closed topics, so the real Telegram answer to an icon edit on one is not tested. The recreated topic icon and the 429 wait have no case. The five minute retry after a failed list is a unit test of the rule only.
+
+## Stage 44: the /recover command
+
+Run `make acceptance-stage44`. The file is `tests/telegram19.rs`. Each case runs a daemon in a sandbox with a fake Bot API on loopback and the recording fake Claude. A task is cut off mid-turn and found `INTERRUPTED_WORK` after a daemon restart.
+
+1. r1: `/recover` in General with no interrupted task sends `Nothing needs recovery.` r2: with two, both are listed in order and a secret in a title is redacted.
+2. r3: `/recover` in the topic sends a card with three buttons in order and data `c:<id>:<n>`. r9: a live task gets the plain line and no card.
+3. r4: Recover resumes the stored session id with `--resume`, never `--continue`, and removes the buttons. r5: Leave Paused changes nothing. r6: Mark Done makes the task DONE.
+4. r7: a second tap answers `Already handled` and starts nothing. r8: a tap from a user off the allowlist does nothing, and the card still works after. r10: a card for a task that the CLI recovered does nothing.
+5. r11: the menu sent at start holds `recover` with Go's text.
+6. r12: `/run` cancels an open recover card. A tap on the old card answers `Already handled` and starts nothing.
+
+Not covered: a real Telegram client, a failed resume, an e2e race between a CLI recover and a Mark Done tap (the unit tests of `complete_if_interrupted` cover the locked check), and a recovery of a task whose Claude never reports `SessionStart`.
+

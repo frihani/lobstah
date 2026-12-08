@@ -20,6 +20,8 @@ pub enum Action {
     Perm,
     /// Answer a question card: the index is the option, counted from zero.
     Question,
+    /// Answer a recover card: index 0 recovers, 1 leaves the task paused, 2 marks it done.
+    Recover,
 }
 
 impl Action {
@@ -28,6 +30,7 @@ impl Action {
             Self::Run => 'r',
             Self::Perm => 'p',
             Self::Question => 'q',
+            Self::Recover => 'c',
         }
     }
 }
@@ -76,6 +79,7 @@ pub fn parse(data: &str) -> Option<Callback> {
         "r" => Action::Run,
         "p" => Action::Perm,
         "q" => Action::Question,
+        "c" => Action::Recover,
         _ => return None,
     };
     let card_id = number::<u64>(parts.next()?)?;
@@ -96,6 +100,17 @@ mod tests {
             let data = encode(Action::Run, card, index);
             assert_eq!(parse(&data), Some(Callback { action: Action::Run, card_id: card, index }), "{data}");
         }
+    }
+
+    #[test]
+    fn a_recover_value_round_trips_and_bad_input_is_refused() {
+        assert_eq!(encode(Action::Recover, 7, 2), "c:7:2");
+        assert_eq!(parse("c:7:2"), Some(Callback { action: Action::Recover, card_id: 7, index: 2 }));
+        assert!(encode(Action::Recover, u64::MAX, u32::MAX).len() <= DATA_MAX);
+        for bad in ["c:7", "c:7:2:1", "c::2", "c:7:", "c:-1:0", "C:7:2", "x:7:2", "c:7:2 ", "c:+7:2", ""] {
+            assert_eq!(parse(bad), None, "{bad}");
+        }
+        assert_eq!(parse(&alloc::format!("c:{}:0", "9".repeat(70))), None);
     }
 
     #[test]

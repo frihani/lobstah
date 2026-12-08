@@ -148,6 +148,11 @@ impl Handler {
         if let Some(reopen) = card.as_ref().filter(|c| c.kind == crate::telegram_reopen::REOPEN) {
             return self.reopen_tap(cb, reopen, &tap);
         }
+        if let Some(recover) = card.as_ref().filter(|c| {
+            c.kind == crate::telegram_recover::RECOVER && c.payload == crate::telegram_recover::RECOVER_PAYLOAD
+        }) {
+            return self.recover_tap(cb, recover, &tap);
+        }
         let Decision::Run { card_id, index } = decide(cb.data.as_deref(), card.as_ref(), &tap) else {
             return self.answer(cb, ANSWER_HANDLED);
         };
@@ -256,6 +261,20 @@ mod tests {
         }
         let unsent = CardRow { message_id: None, ..open };
         assert_eq!(decide(Some("r:4:0"), Some(&unsent), &TAP), Decision::Handled);
+    }
+
+    #[test]
+    fn a_tap_of_the_wrong_kind_on_a_card_row_is_refused() {
+        use crate::telegram_recover::{RECOVER_PAYLOAD, RecoverDecision, decide_recover};
+        let run = card("open");
+        let recover = CardRow { payload: RECOVER_PAYLOAD.into(), ..card("open") };
+        let reopen = CardRow { kind: crate::telegram_reopen::REOPEN.into(), payload: String::new(), ..card("open") };
+        assert_eq!(decide(Some("c:4:0"), Some(&run), &TAP), Decision::Handled);
+        assert_eq!(decide_recover(Some("c:4:0"), Some(&run), &TAP), RecoverDecision::Handled);
+        assert_eq!(decide(Some("r:4:0"), Some(&recover), &TAP), Decision::Handled);
+        assert_eq!(decide_recover(Some("r:4:0"), Some(&recover), &TAP), RecoverDecision::Handled);
+        assert_eq!(decide_recover(Some("c:4:0"), Some(&reopen), &TAP), RecoverDecision::Handled);
+        assert_eq!(decide(Some("c:4:0"), Some(&reopen), &TAP), Decision::Handled);
     }
 
     #[test]

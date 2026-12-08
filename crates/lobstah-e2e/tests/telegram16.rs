@@ -18,12 +18,12 @@ const TRUE: &str = r#"{"ok":true,"result":true}"#;
 const FAIL: &str = r#"{"ok":false,"error_code":500,"description":"fake failure"}"#;
 const SLOW: &str = r#"{"ok":false,"error_code":429,"description":"Too Many Requests","parameters":{"retry_after":7}}"#;
 const LIMIT: Duration = Duration::from_secs(20);
-const MENU: [&str; 16] = [
-    "tasks", "new", "status", "done", "archive", "reopen", "stop", "esc", "rename", "run", "help", "model", "clear",
-    "compact", "context", "cost",
+const MENU: [&str; 17] = [
+    "tasks", "new", "status", "done", "archive", "reopen", "stop", "esc", "rename", "recover", "run", "help", "model",
+    "clear", "compact", "context", "cost",
 ];
-const NEVER: [&str; 12] =
-    ["delete", "purge", "restart", "star", "unstar", "recover", "exit", "quit", "login", "logout", "resume", "start"];
+const NEVER: [&str; 11] =
+    ["delete", "purge", "restart", "star", "unstar", "exit", "quit", "login", "logout", "resume", "start"];
 
 struct Task {
     id: String,
