@@ -2,7 +2,7 @@
 
 A local task and session manager for Claude Code.
 
-The daemon runs and answers `list`, `rename`, `done`, `reopen`, `archive` and `hook`. It can also create and delete tasks over its local socket. `lobstah delete` asks first, removes the rows and the session, and keeps the folder. `lobstah purge` does the same for finished tasks that never got a prompt, after one list and one question. It never purges imported tasks or tasks with a folder.
+A local daemon keeps the task state in SQLite. You control a task from the terminal or from a Telegram topic.
 
 ## Features
 
@@ -17,7 +17,7 @@ The daemon runs and answers `list`, `rename`, `done`, `reopen`, `archive` and `h
 
 ### Telegram
 
-A Telegram forum topic is a second control surface for a task. Telegram is off by default. `lobstah setup` turns it on.
+A Telegram forum topic is a second control surface for a task. Telegram is off by default. `lobstah setup` writes `telegram.enabled`, `telegram.user_id` and `telegram.chat_id`. Set `telegram.poll: true` by hand to start polling.
 
 - A message in General creates a task and its topic. A message in a topic goes to Claude.
 - Claude's text shows in the topic as the turn runs. All text sent to Telegram passes redaction.
@@ -51,51 +51,136 @@ make install   # cargo install --locked --path tools/lobstah
 
 ## Usage
 
+A `<task>` is a task id, a short id, a slug or part of the title. Many commands take the task of the current terminal when you omit it. Lobstah reads it from `LOBSTAH_TASK_ID`.
+
+An unknown command or flag exits 2. Any other failure prints `lobstah: <message>` and exits 1. Task commands need a running daemon. They never start one.
+
+### Tasks
+
 ```sh
-lobstah daemon                   # run the daemon in the foreground
-lobstah version
-lobstah list [--json] [--all]
-lobstah rename <task> <title>
-lobstah done <task> [--force]   # mark done, stop its tmux session
-lobstah reopen <task>           # back to open, session not restarted
-lobstah attach <task> [--reopen]  # attach this terminal, resume Claude if the session is gone
-lobstah recover [task] [--yes]    # show interrupted work, then recover it or leave it paused
-lobstah import --from <db> [--dry-run] [--skip-invalid]   # copy tasks and history once from an original database
-lobstah archive <task> [--force]  # archive, stop its tmux session
-lobstah hook                    # Claude hook: reads one event on stdin, always exits 0
-lobstah runtime --task-id <id> --runtime-id <id> -- <claude...>   # session wrapper
-lobstah help
+lobstah                                  # on a terminal, start a task here. Otherwise print help
+lobstah new [--no-attach] [--cwd <dir>] [--json] [-- <claude args>]   # start a task and attach
+lobstah list [--json] [--all]            # --all adds done and archived tasks
+lobstah rename <task> <title...>
+lobstah done <task...> [--current] [--force]      # mark done, stop its session
+lobstah archive <task...> [--current] [--force]   # archive, stop its session
+lobstah reopen <task...>                 # back to open, session not restarted
+lobstah delete [<task...>] [--yes] [--json]   # remove rows and session, keep the folder, ask first
+lobstah purge [--yes] [--json]           # delete finished tasks never prompted, ask first
+lobstah keep [<task...>] [--json]        # make the task folder and task.md, print the path
+lobstah import --from <db> [--dry-run] [--skip-invalid]   # copy tasks and history once
 ```
 
-The daemon does not detach yet. Start it from a service manager or tmux.
+`--force` stops a task while Claude is working. `--current` uses the task of this terminal. Lobstah sets `--resume` itself, so `new` refuses it in the Claude arguments.
 
-The daemon stores tasks in SQLite. `task.create` starts a tmux session that runs Claude.
-`list`, `rename`, `done`, `reopen` and `archive` work on these tasks.
-`--force` stops a task while Claude is working on it. `hook` and `runtime` run inside the task's session, not by hand.
+### Sessions
 
-Each session runs `lobstah runtime`, which runs Claude as a child process.
-When Claude exits with status 0, the task is marked done. Any other exit leaves the task open.
-`attach` needs a terminal. It returns a live session and starts nothing. It resumes a stopped task with `claude --resume`.
-`import` copies tasks and history once from an original lobstah database into a new `state.db`. Run it with no daemon and no tmux session. It refuses a target that already holds tasks. It never writes to the original file. `--dry-run` prints counts and writes nothing.
+```sh
+lobstah attach <task...> [--reopen]      # attach this terminal, resume Claude if the session is gone
+lobstah recover [<task...>] [--yes]      # show interrupted work, then recover it or leave it paused
+lobstah stop [<task...>] [--json]        # end the session, keep the task open
+lobstah esc [<task...>] [--restart] [--json]   # Ctrl-C the current turn
+lobstah sync [--dry-run] [--json]        # match task state to the live tmux sessions
+lobstah run [<task...>] [--yes|-y] [--json] -- '<command>'   # type "! command" into the Claude pane
+lobstah run [<task...>] --list [--limit <n>] [--json]        # list the commands run offers
+lobstah run [<task...>] --pick <n> [--yes|-y]                # send entry n of the offer
+lobstah send-photo <path> [caption...]   # send an image to this task's Telegram topic
+```
 
-After a daemon restart, a task whose session is gone is paused. If Claude was working, `attach` refuses it. `recover` resumes it after you choose.
-A daemon start or stop never kills a tmux session.
-`lobstah stop [task]` ends the session and keeps the task open. `attach` resumes it. It never asks.
-`lobstah esc [task]` presses Ctrl-C in the pane of a working task and marks the turn as waiting at once. `lobstah esc --restart [task]` also stops and resumes the session, for a session that hangs.
+### Search and reminders
 
-`lobstah sync [--dry-run] [--json]` marks open tasks whose tmux session ended while the daemon ran, so `recover` or `attach` can resume them. It never starts or ends a session.
-`lobstah find [-n N] [--reindex] [--json] <words...>` searches finished turns and task documents through the daemon index. It prints two lines per turn hit and three per document hit. See DESIGN.md, section find.
-A resume passes the Claude options given at creation, such as `--model opus`. It does not send the first prompt again.
-The daemon writes `claude-settings.json` in the config directory at start. It holds only the hooks.
+```sh
+lobstah find [-n|--limit <n>] [--reindex] [--json] <words...>   # search finished turns and task documents
+lobstah remind <task> [--at <time>] [--every <rule>] [--keep-open] <prompt...>   # record a reminder
+lobstah reminders [--all] [--json]       # list reminders. --all adds fired reminders
+lobstah unremind <id>                    # cancel a pending reminder
+lobstah maintain [--dry-run] [--phase <name>] [--json]   # deliver due reminders
+```
+
+### Setup and service
+
+```sh
+lobstah daemon [--detached]              # run the daemon in the foreground
+lobstah setup [--label <name>] [--dry-run] [--remove] [--non-interactive]
+lobstah doctor [--json]                  # check this machine, read only
+lobstah version
+lobstah help [<command>]
+```
+
+### Internal commands
+
+Lobstah runs these inside a session. Do not run them by hand.
+
+```sh
+lobstah hook                             # read one Claude hook event on stdin, always exit 0
+lobstah runtime --task-id <id> --runtime-id <id> -- <claude...>   # run Claude in the tmux pane
+```
+
+### Notes
+
+- `daemon --detached` exits 0 when a daemon already runs. It does not detach. Start the daemon with `lobstah setup` or from tmux.
+- Each session runs `lobstah runtime`, which runs Claude as a child process. A clean exit marks an open task done. Any other exit leaves it open.
+- `attach` needs a terminal. It joins the live session. With no live session, it starts one that resumes Claude.
+- `stop` never asks. `attach` resumes the task later.
+- `esc --restart` also stops and resumes the session, for a session that hangs.
+- `delete` and `purge` keep the task folder. `purge` skips imported tasks and tasks with a folder.
+- `delete --yes` needs a task. Without a terminal and without `--yes`, `delete` and `purge` change nothing.
+- `import` copies into a new `state.db`. It stops when a daemon runs, and it refuses a target that already holds tasks. `--dry-run` writes nothing.
+- A daemon start or stop never kills a tmux session.
+- `sync` never kills or creates a session.
+- The daemon writes `claude-settings.json` in the config directory at start.
+
+## Service
+
+`lobstah setup` installs `lobstah daemon` as a service and starts it.
+
+- Linux: a systemd user unit, `lobstah.service` by default, in `~/.config/systemd/user`. Setup runs `systemctl --user daemon-reload` and `systemctl --user enable --now`.
+- macOS: a launchd agent in `~/Library/LaunchAgents`.
+
+The service restarts the daemon after a failure and writes `daemon.log`. Stopping the service leaves tmux and Claude running. `--label` sets the unit name or the launchd label. `LOBSTAH_SERVICE_LABEL` does the same. `--remove` unloads the job and deletes its file. `--dry-run` prints the file and the commands and changes nothing.
+
+Setup then offers the Telegram step. `--non-interactive` skips it.
+
+`lobstah doctor` checks the binary, the config and state directories, `tmux`, `claude`, the daemon and the database. It also checks the tmux server and options, `claude-settings.json`, `PATH`, the service, `config.yaml` and Telegram. It exits 1 when a required check fails.
 
 ## Configuration
 
-No configuration file is read yet. The planned locations are below. When both `~/.lobstah` and the legacy `~/.config/lobstah` exist, `~/.lobstah` wins.
+The daemon reads `config.yaml` in the config directory. A missing file means all defaults. A bad value is an error that names the key and the line.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `workspace.tasks` | unset | Tasks root. Unset turns task folders off. |
+| `workspace.task_directory` | `{date}-{slug}` | Folder name template. |
+| `tasks.create_folder` | `on_demand` | `on_demand` or `always`. |
+| `tasks.archive_folder` | `true` | Move the folder when a task is archived. |
+| `tasks.archive_dir` | `{tasks}/archive/{yyyy}` | Archive location. Tokens: `{tasks}`, `{yyyy}`, `{mm}`. |
+| `tasks.rename_folder` | `true` | Rename the folder when a task is renamed. |
+| `telegram.enabled` | `false` | Turn Telegram on. |
+| `telegram.poll` | `false` | Start polling. Needs `enabled`, both ids and a token. |
+| `telegram.user_id` | unset | Your Telegram user id. |
+| `telegram.chat_id` | unset | The forum chat id. |
+| `telegram.permission_cards` | `false` | Answer permission requests from Telegram. |
+| `telegram.token_file` | `~/.config/lobstah/telegram.token` | Path of the bot token file. |
+| `telegram.close_finished_topics_after` | `240h` | Age at which `maintain` closes the topic of a finished task. `0` turns it off. |
+| `recovery.terminal_presence` | `5m` | How long a terminal counts as active. `0` turns presence routing off. |
+
+The bot token lives in its own file, never in `config.yaml`. The file must have mode `0600`. `LOBSTAH_TELEGRAM_TOKEN_FILE` overrides `telegram.token_file`.
 
 | What | Default | Override |
 |---|---|---|
 | Config directory | `~/.lobstah`, or an existing `$XDG_CONFIG_HOME/lobstah` (default `~/.config/lobstah`) | `LOBSTAH_CONFIG_DIR` |
 | State directory | `~/.local/state/lobstah` | `LOBSTAH_STATE_DIR`, `XDG_STATE_HOME` |
+
+When both `~/.lobstah` and the legacy `~/.config/lobstah` exist, `~/.lobstah` wins.
+
+## Reminders
+
+- `lobstah maintain` delivers due reminders, then stops reminder sessions that sit idle. A stopped task stays open.
+- A due reminder waits when its task needs recovery or its last turn failed. `maintain` says so.
+- `maintain` also queues the close of finished Telegram topics.
+- `--phase` takes `reminders`, `idle-sessions` or `topics`. Any other phase name prints `<name>: not built`.
+
+Times are UTC. No timer runs `maintain`. Run it by hand or from your own timer.
 
 ## Development
 
@@ -103,19 +188,10 @@ No configuration file is read yet. The planned locations are below. When both `~
 make check
 ```
 
-This runs format, clippy, tests and two repo checks. The workspace has one library crate per capability in `crates/` and the `lobstah` tool in `tools/`. Read [AGENTS.md](AGENTS.md) for the
+This runs format, clippy, tests and three repo checks. The workspace has one library crate per capability in `crates/` and the `lobstah` tool in `tools/`. Read [AGENTS.md](AGENTS.md) for the
 crate map and conventions.
 
 ## License
 
 Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or
 [MIT license](LICENSE-MIT) at your option.
-
-## Reminders (part 1, no firing yet)
-
-- `lobstah remind <task> [--at <time>] [--every <rule>] [--keep-open] "<prompt>"` records a reminder.
-- `lobstah reminders [--all] [--json]` lists reminders.
-- `lobstah unremind <id>` cancels a pending reminder.
-- `lobstah maintain [--dry-run] [--phase <name>] [--json]` fires due reminders, then stops reminder sessions that are idle for 10 minutes. Only the `reminders` and `idle-sessions` phases are built. No timer runs it.
-
-Times are UTC. `lobstah maintain` delivers due reminders and stops idle reminder sessions when a person runs it. A stopped task stays open. No timer runs it.
