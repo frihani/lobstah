@@ -4,16 +4,33 @@ A local task and session manager for Claude Code.
 
 The daemon runs and answers `list`, `rename`, `done`, `reopen`, `archive` and `hook`. It can also create and delete tasks over its local socket. `lobstah delete` asks first, removes the rows and the session, and keeps the folder. `lobstah purge` does the same for finished tasks that never got a prompt, after one list and one question. It never purges imported tasks or tasks with a folder.
 
-## Planned features
-
-None of these exist yet.
+## Features
 
 - Run many independent Claude Code tasks on one machine, each in its own tmux session.
 - Keep the real interactive `claude` as the session, not a wrapper around the API.
-- Resume work after a closed terminal, a daemon restart or a reboot.
+- Resume work after a closed terminal or a daemon restart. `lobstah recover` shows interrupted work and resumes it after you choose.
 - Follow what Claude does through its hook events, not by reading the terminal.
-- Control the same task from a terminal and from Telegram topics.
-- Run as a systemd user service on Linux or a launchd agent on macOS.
+- Search finished turns and task documents with `lobstah find`.
+- Record reminders and deliver them with `lobstah maintain`.
+- Import tasks and history once from an original lobstah database.
+- Run as a systemd user service on Linux or a launchd agent on macOS. `lobstah setup` installs the service and `lobstah doctor` checks it.
+
+### Telegram
+
+A Telegram forum topic is a second control surface for a task. Telegram is off by default. `lobstah setup` turns it on.
+
+- A message in General creates a task and its topic. A message in a topic goes to Claude.
+- Claude's text shows in the topic as the turn runs. All text sent to Telegram passes redaction.
+- Commands: `/tasks`, `/new`, `/help`, `/status`, `/done`, `/archive`, `/reopen`, `/stop`, `/esc`, `/rename`, `/run`, `/recover` and `/restart`. Other slash commands go to Claude as typed.
+- A typing indicator shows while Claude works. The topic icon shows the task state.
+- After a daemon restart, General gets a summary of interrupted tasks.
+- Permission, question and plan cards let you answer from the phone. They are off by default (`telegram.permission_cards`). A card never offers always-allow. A card that ends loses its buttons. A waiting card moves to the terminal when you are active there.
+
+### Not built
+
+- A timer that runs `lobstah maintain`.
+- A status message per topic, `/star`, and the `notifications` config block.
+- `/delete` and `/purge` from Telegram. These stay in the terminal by design.
 
 ## Installation
 
