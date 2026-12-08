@@ -336,9 +336,10 @@ fn q05_a_foreign_user_or_chat_gets_no_answer_and_resolves_nothing() {
 #[test]
 fn q06_unsupported_shapes_give_no_decision_and_send_no_card() {
     rig_with(Mode::Normal, |r| {
-        let two = json!([one_question(&options("none"), false), one_question(&options("none"), false)]);
+        let five: Vec<Value> = (0..5).map(|_| one_question(&options("none"), false)).collect();
+        let many = json!(five);
         let multi = json!([one_question(&options("none"), true)]);
-        for (i, questions) in [two, multi].iter().enumerate() {
+        for (i, questions) in [many, multi].iter().enumerate() {
             let payload = event(r, questions);
             let (code, out) = r.sb.hook_stdout(&format!("shape{i}"), &r.t.id, &r.t.runtime_id, &payload).unwrap();
             assert_eq!((code, out.as_str()), (Some(0), ""));

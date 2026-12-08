@@ -362,7 +362,8 @@ impl SqliteStore {
     /// Fails with [`AppError::Storage`].
     pub fn interaction_cancel_all(&self, now_ms: i64) -> Result<usize, AppError> {
         let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
-        let sql = "UPDATE interactions SET state = 'cancelled', resolved_at = ?1 WHERE state = 'pending'";
+        let sql =
+            "UPDATE interactions SET state = 'cancelled', resolved_at = ?1, message_id = NULL WHERE state = 'pending'";
         conn.execute(sql, [now_ms]).map_err(|_| AppError::Storage)
     }
 

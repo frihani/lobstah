@@ -13,6 +13,8 @@ use crate::error::TelegramError;
 pub const SEND_TIMEOUT: Duration = Duration::from_secs(30);
 /// The timeout of the icon calls. The icon is cosmetic and must not hold the send loop.
 pub const ICON_TIMEOUT: Duration = Duration::from_secs(5);
+/// The timeout of the clear call of the card-end pass, so a slow reply cannot hold the send loop.
+pub const CLEAR_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// A topic that was created. `thread_id` is Telegram's `message_thread_id`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -73,6 +75,16 @@ impl<T: BotTransport> BotClient<T> {
     pub fn set_topic_icon(&self, chat_id: i64, thread_id: i64, icon_id: &str) -> Result<(), TelegramError> {
         let body = json!({"chat_id": chat_id, "message_thread_id": thread_id, "icon_custom_emoji_id": icon_id});
         result_of(self.transport().call("editForumTopic", &body, ICON_TIMEOUT)?).map(|_| ())
+    }
+
+    /// Removes the inline buttons of one message with the short [`CLEAR_TIMEOUT`]. Used by the card-end pass only.
+    ///
+    /// # Errors
+    ///
+    /// Fails with the mapped transport or API error.
+    pub fn clear_buttons_quick(&self, chat_id: i64, message_id: i64) -> Result<(), TelegramError> {
+        let body = json!({"chat_id": chat_id, "message_id": message_id, "reply_markup": {"inline_keyboard": []}});
+        result_of(self.transport().call("editMessageReplyMarkup", &body, CLEAR_TIMEOUT)?).map(|_| ())
     }
 
     /// The icons Telegram allows for a topic, as (emoji, custom emoji id) pairs.

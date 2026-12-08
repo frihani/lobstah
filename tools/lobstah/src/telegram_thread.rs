@@ -120,15 +120,18 @@ impl Telegram {
             };
             poller.run();
         });
+        let end_wake = self.notify.wake.clone();
         let (send_stop, db, woken) = (Arc::clone(stop), Db { store: self.store, chat_id: allowed.chat_id }, self.woken);
         let send = std::thread::Builder::new().name("telegram-send".to_owned()).spawn(move || {
             let typing_client = BotClient::new(Arc::clone(&transport));
             let icon_client = BotClient::new(Arc::clone(&transport));
+            let end_client = BotClient::new(Arc::clone(&transport));
             let client = BotClient::new(transport);
             let log = log_sink();
             let typing = crate::telegram_typing::Typing::new(Arc::clone(&db.store), typing_client);
             let icons = crate::telegram_icon::Icons::new(Arc::clone(&db.store), icon_client);
-            let rest = ChannelRest(woken, Some(typing), Some(icons));
+            let ends = crate::telegram_card_end::CardEnd::new(Arc::clone(&db.store), end_client, end_wake);
+            let rest = ChannelRest(woken, Some(typing), Some(icons), Some(ends));
             let sender = SendLoop {
                 client: &client,
                 outbox: &db,

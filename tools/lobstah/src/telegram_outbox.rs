@@ -130,6 +130,7 @@ pub struct ChannelRest(
     pub Receiver<()>,
     pub Option<crate::telegram_typing::Typing>,
     pub Option<crate::telegram_icon::Icons>,
+    pub Option<crate::telegram_card_end::CardEnd>,
 );
 
 impl Rest for ChannelRest {
@@ -144,6 +145,9 @@ impl Rest for ChannelRest {
         }
         if !woke && let Some(icons) = &self.2 {
             icons.tick(now_ms());
+        }
+        if !woke && let Some(ends) = &self.3 {
+            ends.tick(now_ms());
         }
         woke
     }

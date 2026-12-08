@@ -199,3 +199,61 @@ fn a_note_is_a_cancelled_row_with_one_plain_message_and_nothing_to_tap() {
     assert_eq!(store.interaction_row_card(queued[0].id).unwrap(), None);
     assert_eq!((queued[0].chat_id, queued[0].thread_id), (5, 7));
 }
+
+#[test]
+fn an_ended_card_is_taken_once_and_a_resolved_card_never() {
+    let (_s, store, task) = open("ended");
+    let make = |expires_at| {
+        let new = NewPermission { task_id: &task, session_id: "s", chat_id: 5, thread_id: 7, now_ms: 100, expires_at };
+        let id = store.interaction_open_permission(&new, &Outgoing::new("Claude asks"), |id| format!("k{id}")).unwrap();
+        store.interaction_set_message(id, 900 + id).unwrap();
+        id
+    };
+    let (expired, resolved, pending) = (make(1000), make(100_000), make(100_000));
+    assert!(store.interaction_resolve(resolved, "allow", "telegram", 150).unwrap());
+    let taken = store.interaction_take_ended(2000).unwrap();
+    assert_eq!(taken.iter().map(|r| (r.id, r.state.as_str())).collect::<Vec<_>>(), [(expired, "expired")]);
+    assert!(store.interaction_take_ended(3000).unwrap().is_empty());
+    assert_eq!(store.interaction_cancel_task(&task, 4000).unwrap(), 1);
+    let again = store.interaction_take_ended(4001).unwrap();
+    assert_eq!(again.iter().map(|r| (r.id, r.state.as_str())).collect::<Vec<_>>(), [(pending, "cancelled")]);
+    assert!(store.interaction_take_ended(4002).unwrap().is_empty());
+}
+
+fn ended_card(store: &SqliteStore, task: &str, n: i64, expires_at: i64) -> i64 {
+    let new = NewPermission { task_id: task, session_id: "s", chat_id: 5, thread_id: 7, now_ms: 100, expires_at };
+    let id = store.interaction_open_permission(&new, &Outgoing::new("Claude asks"), |id| format!("k{id}")).unwrap();
+    store.interaction_set_message(id, 900 + n).unwrap();
+    id
+}
+
+#[test]
+fn a_card_that_ended_before_the_window_is_never_taken() {
+    let (_s, store, task) = open("window");
+    let old = ended_card(&store, &task, 1, 1000);
+    assert_eq!(store.interaction_cancel_task(&task, 2000).unwrap(), 1);
+    let now = 2000 + super::interactions_end::ENDED_WINDOW_MS + 1;
+    assert!(store.interaction_take_ended(now).unwrap().is_empty());
+    assert!(store.interaction_take_ended(now + 1).unwrap().is_empty());
+    assert_eq!(store.interaction(old).unwrap().unwrap().state, "cancelled");
+}
+
+#[test]
+fn one_call_takes_at_most_the_limit_and_the_rest_wait() {
+    let (_s, store, task) = open("limit");
+    let ids: Vec<i64> = (0..5).map(|n| ended_card(&store, &task, n, 1000)).collect();
+    let first = store.interaction_take_ended(2000).unwrap();
+    assert_eq!(first.iter().map(|r| r.id).collect::<Vec<_>>(), ids[..3]);
+    let second = store.interaction_take_ended(2001).unwrap();
+    assert_eq!(second.iter().map(|r| r.id).collect::<Vec<_>>(), ids[3..]);
+    assert!(store.interaction_take_ended(2002).unwrap().is_empty());
+}
+
+#[test]
+fn a_tap_after_the_take_does_not_resolve_an_ended_card() {
+    let (_s, store, task) = open("tapafter");
+    let id = ended_card(&store, &task, 1, 1000);
+    assert_eq!(store.interaction_take_ended(2000).unwrap().len(), 1);
+    assert!(!store.interaction_resolve(id, "allow", "telegram", 2001).unwrap());
+    assert_eq!(store.interaction(id).unwrap().unwrap().state, "expired");
+}

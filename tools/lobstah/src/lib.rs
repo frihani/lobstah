@@ -44,6 +44,7 @@ pub mod setup_telegram_write;
 pub mod stop_cmd;
 pub mod sync_cmd;
 pub mod telegram_card;
+pub mod telegram_card_end;
 pub mod telegram_command;
 pub mod telegram_display;
 pub mod telegram_handler;

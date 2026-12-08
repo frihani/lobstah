@@ -685,3 +685,24 @@ Run `make acceptance-stage45`. The file is `tests/telegram20.rs`. The rig is the
 5. t5: on a done task it sends the done line and launches nothing. t6: the menu sent at start holds `restart`.
 
 Not covered: a real Telegram client, a failed attach, and `/restart` on an archived task.
+
+## Stage 46
+
+File `telegram21.rs`. Run with `make acceptance-stage46`. The end of a permission card without a tap.
+
+Cases:
+1. `h1`: an expired card loses its buttons once and the expiry line arrives once.
+2. `h2`: a `UserPromptSubmit` while the card waits ends the hook with no decision. The buttons go once and the closing line arrives once.
+3. `h3b`: an own-session `Stop` while the card waits ends the hook with no decision. The buttons go once and the closing line arrives once.
+4. `h4`: a tap after the card ended answers `Already answered.`, makes no decision and clears nothing again.
+5. `h5`: a card resolved by its own tap is cleared once and gets no end line.
+
+File `telegram21b.rs`, same command. Question cards for several questions:
+1. `m1`: two questions. Card 2 arrives only after the tap on card 1. The hook prints one reply with both answers.
+2. `m2`: card 2 shows `Question 2 of 2`.
+3. `m3`: one multi-select question opens no card and prints nothing.
+4. `m4`: card 2 expires. The hook prints nothing and card 2 loses its buttons once.
+5. `m5`: five questions open no card and print nothing.
+6. `m6`: a tap on card 1 after the call ended answers `Already answered.` and opens nothing.
+
+Not covered: `h3` (superseded card by a newer request), `h6` (plan cards) and `h7` (hand-over while the hook waits, not built).

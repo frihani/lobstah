@@ -19,6 +19,7 @@ pub mod permission;
 pub mod photo;
 pub mod plan;
 pub mod question;
+pub mod questions;
 mod route;
 mod title;
 pub mod typing;
