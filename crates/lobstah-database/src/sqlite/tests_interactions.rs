@@ -257,3 +257,29 @@ fn a_tap_after_the_take_does_not_resolve_an_ended_card() {
     assert!(!store.interaction_resolve(id, "allow", "telegram", 2001).unwrap());
     assert_eq!(store.interaction(id).unwrap().unwrap().state, "expired");
 }
+
+#[test]
+fn a_hand_over_cancels_only_a_pending_row_once_and_the_take_names_it() {
+    let (_s, store, task) = open("handover");
+    let pending = ended_card(&store, &task, 1, 100_000);
+    let tapped = ended_card(&store, &task, 2, 100_000);
+    assert!(store.interaction_resolve(tapped, "allow", "telegram", 150).unwrap());
+    assert!(!store.interaction_hand_over(tapped, 200).unwrap());
+    assert_eq!(store.interaction(tapped).unwrap().unwrap().state, "resolved");
+    assert!(store.interaction_hand_over(pending, 300).unwrap());
+    assert!(!store.interaction_hand_over(pending, 400).unwrap());
+    assert_eq!(store.interaction(pending).unwrap().unwrap().state, "cancelled");
+    assert!(!store.interaction_resolve(pending, "allow", "telegram", 500).unwrap());
+    let taken = store.interaction_take_ended(600).unwrap();
+    assert_eq!(taken.iter().map(|r| (r.id, r.state.as_str())).collect::<Vec<_>>(), [(pending, "handover")]);
+    assert!(store.interaction_take_ended(601).unwrap().is_empty());
+}
+
+#[test]
+fn a_turn_end_cancel_keeps_the_plain_cancelled_state_in_the_take() {
+    let (_s, store, task) = open("plaincancel");
+    let id = ended_card(&store, &task, 1, 100_000);
+    assert_eq!(store.interaction_cancel_task(&task, 300).unwrap(), 1);
+    let taken = store.interaction_take_ended(400).unwrap();
+    assert_eq!(taken.iter().map(|r| (r.id, r.state.as_str())).collect::<Vec<_>>(), [(id, "cancelled")]);
+}

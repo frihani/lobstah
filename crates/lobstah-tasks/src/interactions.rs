@@ -154,6 +154,18 @@ impl Tasks {
         self.store.set_states(&task.id, task.runtime, Turn::Working, &self.clock.now())
     }
 
+    /// The task, session and creation time (ms) of a pending card.
+    #[must_use]
+    pub fn pending_card(&self, id: i64) -> Option<(TaskId, String, i64)> {
+        self.notifier.pending_card(id)
+    }
+
+    /// Hands a pending card to the terminal. True only when this call won.
+    #[must_use]
+    pub fn hand_over_card(&self, id: i64, now_ms: i64) -> bool {
+        self.notifier.hand_over(id, now_ms)
+    }
+
     /// The outcome of an interaction, for the waiting hook.
     #[must_use]
     pub fn interaction_outcome(&self, id: i64) -> Outcome {

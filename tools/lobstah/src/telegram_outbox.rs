@@ -335,6 +335,14 @@ impl Notifier for Notify {
         self.note_permission(id, session, tool, detail);
     }
 
+    fn pending_card(&self, id: i64) -> Option<(TaskId, String, i64)> {
+        self.pending_card_of(id)
+    }
+
+    fn hand_over(&self, id: i64, now_ms: i64) -> bool {
+        self.hand_over_row(id, now_ms)
+    }
+
     fn interaction_outcome(&self, id: i64) -> lobstah_tasks::Outcome {
         self.outcome_of(id)
     }

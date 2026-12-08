@@ -3,6 +3,9 @@
 use super::*;
 use lobstah_tasks::Outcome;
 
+#[path = "handover.rs"]
+mod handover;
+
 #[derive(Deserialize)]
 pub(super) struct OpenParams {
     #[serde(default)]
@@ -78,6 +81,7 @@ pub(super) fn open_response(tasks: &Tasks, p: &OpenParams) -> Result<Value, AppE
 }
 
 pub(super) fn outcome_response(tasks: &Tasks, p: &OutcomeParams) -> Value {
+    handover::check(tasks, p.id);
     let state = match tasks.interaction_outcome(p.id) {
         Outcome::Choice(index) => return json!({"state": "choice", "index": index}),
         Outcome::Pending => "pending",

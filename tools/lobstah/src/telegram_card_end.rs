@@ -15,6 +15,8 @@ use lobstah_telegram::{BotClient, UreqTransport};
 pub const EXPIRED_LINE: &str = "This prompt expired. Claude asks in the terminal.";
 /// The line after the buttons of a cancelled card are removed: the turn moved on or the runtime ended.
 pub const CLOSED_LINE: &str = "No longer waiting for an answer here. Check the terminal.";
+/// The line after the buttons of a card are removed because the owner came to the terminal.
+pub const HANDOVER_LINE: &str = "This prompt moved to the terminal, where someone is active. Answer it there.";
 /// The pause between two passes.
 const PERIOD_MS: i64 = 1000;
 
@@ -24,6 +26,7 @@ pub fn end_line(state: &str) -> Option<&'static str> {
     match state {
         "expired" => Some(EXPIRED_LINE),
         "cancelled" => Some(CLOSED_LINE),
+        "handover" => Some(HANDOVER_LINE),
         _ => None,
     }
 }
@@ -68,6 +71,7 @@ mod tests {
     fn each_ended_state_has_one_fixed_line_and_a_tap_state_has_none() {
         assert_eq!(end_line("expired"), Some(EXPIRED_LINE));
         assert_eq!(end_line("cancelled"), Some(CLOSED_LINE));
+        assert_eq!(end_line("handover"), Some(HANDOVER_LINE));
         for state in ["resolved", "pending", ""] {
             assert_eq!(end_line(state), None, "{state}");
         }
@@ -75,7 +79,7 @@ mod tests {
 
     #[test]
     fn the_lines_are_plain_and_short() {
-        for line in [EXPIRED_LINE, CLOSED_LINE] {
+        for line in [EXPIRED_LINE, CLOSED_LINE, HANDOVER_LINE] {
             assert!(!line.contains('\u{2014}') && line.split('.').all(|s| s.split_whitespace().count() <= 20));
         }
     }

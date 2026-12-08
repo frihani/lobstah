@@ -104,6 +104,16 @@ pub trait Notifier: Send + Sync {
         Outcome::NoDecision
     }
 
+    /// The task, session and creation time (ms) of a pending card. The default knows none.
+    fn pending_card(&self, _id: i64) -> Option<(TaskId, String, i64)> {
+        None
+    }
+
+    /// Hands a pending card over to the terminal. True only when this call won against a tap. The default does nothing.
+    fn hand_over(&self, _id: i64, _now_ms: i64) -> bool {
+        false
+    }
+
     /// The turn of the task ended or the session went away. Its pending interactions are cancelled.
     fn turn_ended(&self, _id: &TaskId) {}
 

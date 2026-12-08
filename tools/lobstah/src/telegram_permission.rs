@@ -90,6 +90,17 @@ impl Notify {
         }
     }
 
+    /// The task, session and creation time (ms) of a pending card.
+    pub(crate) fn pending_card_of(&self, id: i64) -> Option<(TaskId, String, i64)> {
+        let (task, session, created) = self.store.interaction_pending_card(id).ok().flatten()?;
+        Some((TaskId::parse(&task).ok()?, session, created))
+    }
+
+    /// Hands a pending card over. A store failure counts as not handed over.
+    pub(crate) fn hand_over_row(&self, id: i64, now_ms: i64) -> bool {
+        self.store.interaction_hand_over(id, now_ms).unwrap_or(false)
+    }
+
     /// Where the interaction stands. A pending row past its expiry becomes expired first.
     pub(crate) fn outcome_of(&self, id: i64) -> Outcome {
         if self.store.interaction_expire_due(now_ms()).is_err() {

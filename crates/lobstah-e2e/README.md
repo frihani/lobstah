@@ -705,4 +705,16 @@ File `telegram21b.rs`, same command. Question cards for several questions:
 5. `m5`: five questions open no card and print nothing.
 6. `m6`: a tap on card 1 after the call ended answers `Already answered.` and opens nothing.
 
-Not covered: `h3` (superseded card by a newer request), `h6` (plan cards) and `h7` (hand-over while the hook waits, not built).
+Not covered: `h3` (superseded card by a newer request), and `h6` (plan cards). Stage 47 covers `h7` (hand-over while the hook waits).
+
+## Stage 47
+
+File `telegram22.rs`. Run with `make acceptance-stage47`. A permission card moves to the terminal when someone becomes active there.
+
+Cases:
+1. `o1`: activity after the card opens. The hook prints nothing. The buttons go once and the hand-over line arrives once, with no closing line.
+2. `o2`: old activity before the card. The card stays open for 3 seconds and a tap prints the allow decision.
+3. `o3`: presence routing off. Activity appears, the card stays and a tap prints the allow decision.
+4. `o4`: a tap after the hand-over answers `Already answered.` and makes no decision.
+
+Not covered: question and plan cards (same code path, no e2e), activity from a real terminal client, and activity inside the presence window before the card opens (it opens no card).
