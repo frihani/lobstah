@@ -161,7 +161,8 @@ fn t03_a_restart_sends_the_stored_offset_and_handles_nothing_twice() {
     d.stop().unwrap();
     let before = fake.calls().len();
     let _again = common::started(&sb);
-    wait_for("a poll after the restart", Duration::from_secs(10), || fake.calls().len() > before);
+    // The menu call can come first, so wait for a poll, not for any call.
+    wait_for("a poll after the restart", Duration::from_secs(10), || !offsets(&fake.calls()[before..]).is_empty());
     let after = offsets(&fake.calls()[before..]);
     assert_eq!(after[0], 303, "{after:?}");
     let l = log(&sb);

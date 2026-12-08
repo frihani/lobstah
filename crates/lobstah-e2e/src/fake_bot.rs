@@ -30,17 +30,32 @@ pub struct Reply {
     pub times: Option<usize>,
     /// How long the server waits before it answers, like a long poll.
     pub hold: Duration,
+    /// The `message_thread_id` the call must carry. `None` means any call of the method.
+    pub thread: Option<i64>,
 }
 
 impl Reply {
     pub fn new(api_method: &str, status: u16, body: &str) -> Self {
-        Self { api_method: api_method.to_owned(), status, body: body.to_owned(), times: None, hold: Duration::ZERO }
+        Self {
+            api_method: api_method.to_owned(),
+            status,
+            body: body.to_owned(),
+            times: None,
+            hold: Duration::ZERO,
+            thread: None,
+        }
     }
 
     /// Answers the next `n` calls of the method, then the next reply in the script takes over.
     #[must_use]
     pub fn times(self, n: usize) -> Self {
         Self { times: Some(n), ..self }
+    }
+
+    /// Answers only the calls whose body has this `message_thread_id`.
+    #[must_use]
+    pub fn thread(self, id: i64) -> Self {
+        Self { thread: Some(id), ..self }
     }
 
     /// Waits `ms` milliseconds before the answer. A stopped server ends the wait.
@@ -117,9 +132,12 @@ fn answer(s: &mut TcpStream, status: u16, body: &str) {
 }
 
 /// The first reply for the method with uses left. A reply with a count loses one use.
-fn pick(script: &Mutex<Vec<Reply>>, method: &str) -> Option<Reply> {
+fn pick(script: &Mutex<Vec<Reply>>, method: &str, body: &str) -> Option<Reply> {
+    let thread = serde_json::from_str::<serde_json::Value>(body).ok().and_then(|b| b["message_thread_id"].as_i64());
     let mut replies = script.lock().unwrap_or_else(PoisonError::into_inner); // no-mut: a count goes down
-    let found = replies.iter_mut().find(|r| r.api_method == method && r.times != Some(0))?;
+    let found = replies
+        .iter_mut()
+        .find(|r| r.api_method == method && r.times != Some(0) && r.thread.is_none_or(|t| Some(t) == thread))?;
     let out = found.clone();
     found.times = found.times.map(|n| n - 1);
     Some(out)
@@ -132,12 +150,16 @@ fn wait(hold: Duration, stop: &AtomicBool) {
     }
 }
 
+/// The default sticker list: working, needs you, error and done. Each id is made up.
+pub const ICON_STICKERS: &str = r#"{"ok":true,"result":[{"emoji":"⚡️","custom_emoji_id":"icon-working"},{"emoji":"❗️","custom_emoji_id":"icon-needs"},{"emoji":"‼️","custom_emoji_id":"icon-error"},{"emoji":"💼","custom_emoji_id":"icon-done"}]}"#;
+
 /// The answer for a send method with no script left: a growing topic id or message id, or `true`.
 fn default_body(method: &str, counter: &AtomicI64) -> Option<String> {
     let n = counter.fetch_add(1, Ordering::SeqCst);
     match method {
         "createForumTopic" => Some(format!(r#"{{"ok":true,"result":{{"message_thread_id":{}}}}}"#, 1000 + n)),
         "sendMessage" | "sendPhoto" => Some(format!(r#"{{"ok":true,"result":{{"message_id":{}}}}}"#, 1 + n)),
+        "getForumTopicIconStickers" => Some(ICON_STICKERS.to_owned()),
         "editForumTopic"
         | "closeForumTopic"
         | "reopenForumTopic"
@@ -165,7 +187,7 @@ fn serve(
         let _ = s.set_nonblocking(false);
         let _ = s.set_read_timeout(Some(Duration::from_secs(5)));
         let call = parse(&read_request(&mut s));
-        let found = pick(script, &call.method);
+        let found = pick(script, &call.method, &call.body);
         let call_method = call.method.clone();
         calls.lock().unwrap_or_else(PoisonError::into_inner).push(call);
         match found {

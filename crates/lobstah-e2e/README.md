@@ -645,3 +645,18 @@ Run `make acceptance-stage42`. The file is `tests/telegram17.rs`. Each case runs
 6. d9: the settings file holds `MessageDisplay` once, also after a second task is created.
 
 Not covered: a real Claude emitting `MessageDisplay`, so the real field values and flush timing are not checked. A daemon restart between a display and a `Stop` is not tested. The 200 message cap under a burst is not tested here. The assembly caps are unit tests only. A late repeated flush and a turn end dropping open messages are unit tests only. A turn started from Telegram is not told apart from one started at the terminal, so it has no case.
+
+## Stage 43: the topic icon by task state
+
+Run `make acceptance-stage43`. The files are `tests/telegram18.rs` and `tests/telegram18b.rs`. Each case runs a daemon in a sandbox with a fake Bot API on loopback. The fake answers `getForumTopicIconStickers` with four made-up ids. Each case reads the recorded `editForumTopic` bodies.
+
+1. i1: a working turn sends the working id with chat 22 and thread 501, and no name. i2: the end of the turn sends an empty id.
+2. i3: a permission card sends the needs-you id, and the next turn sends the working id. i4: an error stop sends the error id.
+3. i5: complete sends the done id. Archive closes the topic. Reopen sends an empty id.
+4. i6: repeated prompts in the same state cause no more `editForumTopic` call. i7: four icon changes fetch the list once.
+5. i8: a list that fails with 500 sets no icon, is fetched once in ten seconds, and a rename still reaches the topic. i9: a list with only the done emoji sends no working icon, and done still sends its id.
+6. i10: a 400 `TOPIC_ID_INVALID` on one thread gets no repeat in ten seconds, a second topic still gets its icon, and a state change sends a new call.
+7. i11: a 500 on every edit of one thread does not stop a second topic from getting its icon.
+8. i12: after archive from open and the close, no icon edit is sent for 10 seconds.
+
+Not covered: a real Telegram client showing the icon, and the real sticker list. The sweep skips closed topics, so the real Telegram answer to an icon edit on one is not tested. The recreated topic icon and the 429 wait have no case. The five minute retry after a failed list is a unit test of the rule only.

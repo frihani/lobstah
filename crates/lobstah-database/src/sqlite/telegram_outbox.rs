@@ -298,7 +298,7 @@ impl SqliteStore {
                    ON CONFLICT(task_id) DO UPDATE SET chat_id = excluded.chat_id, thread_id = excluded.thread_id,
                    current_title = excluded.current_title, closed = excluded.closed,
                    recreate_ok_at = excluded.recreate_ok_at, created_at = excluded.created_at,
-                   updated_at = excluded.updated_at";
+                   updated_at = excluded.updated_at, icon = 0";
         let args = params![
             task_id,
             t.chat_id,

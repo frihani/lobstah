@@ -11,6 +11,8 @@ use crate::error::TelegramError;
 
 /// The timeout of one send attempt (SPEC 81.4 rule 11).
 pub const SEND_TIMEOUT: Duration = Duration::from_secs(30);
+/// The timeout of the icon calls. The icon is cosmetic and must not hold the send loop.
+pub const ICON_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// A topic that was created. `thread_id` is Telegram's `message_thread_id`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -61,6 +63,29 @@ impl<T: BotTransport> BotClient<T> {
     pub fn edit_forum_topic(&self, chat_id: i64, thread_id: i64, title: &Title) -> Result<(), TelegramError> {
         let body = json!({"chat_id": chat_id, "message_thread_id": thread_id, "name": title.as_str()});
         self.call("editForumTopic", &body).map(|_| ())
+    }
+
+    /// Sets the icon of a topic. An empty `icon_id` removes the icon (Go `SetTopicIcon`). The name is not sent.
+    ///
+    /// # Errors
+    ///
+    /// Fails with the mapped transport or API error.
+    pub fn set_topic_icon(&self, chat_id: i64, thread_id: i64, icon_id: &str) -> Result<(), TelegramError> {
+        let body = json!({"chat_id": chat_id, "message_thread_id": thread_id, "icon_custom_emoji_id": icon_id});
+        result_of(self.transport().call("editForumTopic", &body, ICON_TIMEOUT)?).map(|_| ())
+    }
+
+    /// The icons Telegram allows for a topic, as (emoji, custom emoji id) pairs.
+    ///
+    /// # Errors
+    ///
+    /// Fails with the mapped transport or API error, or `BadResponse` when the reply is not a list.
+    pub fn forum_topic_icon_stickers(&self) -> Result<Vec<(String, String)>, TelegramError> {
+        let r = result_of(self.transport().call("getForumTopicIconStickers", &json!({}), ICON_TIMEOUT)?)?;
+        let list = r.as_array().ok_or(TelegramError::BadResponse)?;
+        let pair =
+            |s: &Value| Some((s.get("emoji")?.as_str()?.to_owned(), s.get("custom_emoji_id")?.as_str()?.to_owned()));
+        Ok(list.iter().filter_map(pair).collect())
     }
 
     /// # Errors

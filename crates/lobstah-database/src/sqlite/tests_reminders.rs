@@ -92,7 +92,7 @@ fn migration_twelve_adds_the_table_and_keeps_tasks_and_turns() {
     .unwrap();
     drop(conn);
     let store = SqliteStore::open(&path).unwrap();
-    assert_eq!(store.schema_version().unwrap(), 21);
+    assert_eq!(store.schema_version().unwrap(), 22);
     let tasks: i64 = store.conn.lock().unwrap().query_row("SELECT count(*) FROM tasks", [], |r| r.get(0)).unwrap();
     let turns: i64 = store.conn.lock().unwrap().query_row("SELECT count(*) FROM turns", [], |r| r.get(0)).unwrap();
     assert_eq!((tasks, turns, count(&store)), (1, 1, 0));

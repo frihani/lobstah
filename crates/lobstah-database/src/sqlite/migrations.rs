@@ -180,4 +180,6 @@ pub(super) const MIGRATIONS: &[&str] = &[
     // Question cards: the chosen option index and the options as received (local only). `answer` stays NULL.
     "ALTER TABLE interactions ADD COLUMN choice INTEGER;
     ALTER TABLE interactions ADD COLUMN payload TEXT;",
+    // The topic icon last set, as `Icon::code`. 0 means not known: the icon pass sets it at its next run.
+    "ALTER TABLE telegram_topics ADD COLUMN icon INTEGER NOT NULL DEFAULT 0;",
 ];

@@ -10,6 +10,7 @@ pub mod callback;
 mod command;
 pub mod display;
 mod errors;
+pub mod icon;
 mod keys;
 pub mod menu;
 pub mod nudge;

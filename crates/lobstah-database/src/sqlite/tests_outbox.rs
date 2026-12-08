@@ -7,7 +7,7 @@ use lobstah_core::telegram::Outgoing;
 use std::fs;
 use std::path::PathBuf;
 
-struct Scratch(PathBuf);
+pub(super) struct Scratch(pub(super) PathBuf);
 
 impl Drop for Scratch {
     fn drop(&mut self) {
@@ -15,14 +15,14 @@ impl Drop for Scratch {
     }
 }
 
-fn scratch(name: &str) -> Scratch {
+pub(super) fn scratch(name: &str) -> Scratch {
     let tail = format!("outbox-{name}-{}", std::process::id());
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/test-tmp").join(tail);
     fs::create_dir_all(&dir).unwrap();
     Scratch(dir)
 }
 
-fn task(n: u8) -> TaskRecord {
+pub(super) fn task(n: u8) -> TaskRecord {
     let id = TaskId::from_bytes([n; 16]);
     TaskRecord {
         short_id: id.short_id(),
@@ -46,7 +46,7 @@ fn task(n: u8) -> TaskRecord {
     }
 }
 
-fn open(s: &Scratch) -> (SqliteStore, String) {
+pub(super) fn open(s: &Scratch) -> (SqliteStore, String) {
     let store = SqliteStore::open(&s.0.join("state.db")).unwrap();
     let t = task(1);
     store.insert_provisional(&t).unwrap();
@@ -66,7 +66,7 @@ fn migrations_seventeen_and_eighteen_apply_to_a_version_sixteen_database() {
     conn.execute_batch(&format!("{old}\nPRAGMA application_id = {APPLICATION_ID}; PRAGMA user_version = 16;")).unwrap();
     drop(conn);
     let store = SqliteStore::open(&path).unwrap();
-    assert_eq!(store.schema_version().unwrap(), 21);
+    assert_eq!(store.schema_version().unwrap(), 22);
     let t = task(2);
     store.insert_provisional(&t).unwrap();
     let id = t.id.as_str();
@@ -332,6 +332,31 @@ fn only_open_unclosed_topics_of_working_or_starting_tasks_are_listed() {
     set("UPDATE tasks SET lifecycle = 'OPEN'");
     set("UPDATE telegram_topics SET closed = 1");
     assert_eq!(store.telegram_topics_working(5).unwrap(), [], "closed");
+}
+
+#[test]
+fn the_icon_column_follows_the_state_and_a_new_topic_forgets_it() {
+    use lobstah_core::state::Turn;
+    use lobstah_core::task::Lifecycle;
+    use lobstah_core::telegram::icon::icon_for;
+    let s = scratch("icon");
+    let (store, task) = open(&s);
+    let topic =
+        TopicRow { chat_id: 5, thread_id: 7, title: "t".to_owned(), closed: false, created_at: 1, recreate_ok_at: 0 };
+    store.telegram_save_topic(&task, &topic, 1).unwrap();
+    let turns = [Turn::New, Turn::Working, Turn::Waiting, Turn::Question, Turn::Permission, Turn::Error];
+    for l in [Lifecycle::Open, Lifecycle::Done, Lifecycle::Archived] {
+        for t in turns {
+            let sql = format!("UPDATE tasks SET lifecycle = '{}', turn = '{}'", l.as_str(), t.as_str());
+            store.conn.lock().unwrap().execute(&sql, []).unwrap();
+            let want = icon_for(l, t);
+            let due = store.telegram_icons_due(5).unwrap();
+            assert_eq!(due, [(task.clone(), 5, 7, want, true)], "{l:?} {t:?} unknown");
+            store.telegram_icon_set(&task, want).unwrap();
+            assert_eq!(store.telegram_icons_due(5).unwrap(), [], "{l:?} {t:?} set");
+            store.telegram_save_topic(&task, &topic, 2).unwrap();
+        }
+    }
 }
 
 #[test]

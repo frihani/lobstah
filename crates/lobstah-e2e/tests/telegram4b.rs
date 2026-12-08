@@ -27,6 +27,13 @@ fn c11_a_text_from_a_foreign_user_or_chat_is_dropped_before_anything_reads_it() 
         wait_for_poll(&fake);
         hook(&sb, &t, &json!({"hook_event_name": "UserPromptSubmit", "session_id": t.sid, "prompt": "start"}));
         poll("WORKING", || (field(&sb, &t.id, "turn") == "WORKING").then_some(()));
+        // The working turn sets the topic icon on its own: let that call land before the baseline.
+        poll("the working icon", || {
+            fake.calls()
+                .iter()
+                .any(|c| c.method == "editForumTopic" && c.body.contains("icon_custom_emoji_id"))
+                .then_some(())
+        });
         let other = "FOREIGN-TEXT-NEVER-READ";
         let tasks =
             |sb: &Sandbox| sb.rpc("task.list", &json!({"all": true})).unwrap()["tasks"].as_array().unwrap().clone();

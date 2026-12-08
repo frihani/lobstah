@@ -361,6 +361,8 @@ pub use telegram_outbox::{Enqueued, OUTBOX_CAP_PER_TASK, OutboxRow, TopicRow};
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_icons;
+#[cfg(test)]
 mod tests_inputs;
 #[cfg(test)]
 mod tests_interactions;
