@@ -242,9 +242,7 @@ fn flow(
         write_keep_mode(path, &new)?;
     }
     output::line(out, &format!("  Authorized user {} in chat {}. Telegram is enabled.", found.0, found.1))?;
-    if !config::parse(&new).is_ok_and(|c| c.telegram.poll) {
-        output::line(out, rules::NO_POLL)?;
-    }
+    output::line(out, rules::POLL_ON_RESTART)?;
     Ok(())
 }
 

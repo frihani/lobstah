@@ -17,7 +17,7 @@ A local daemon keeps the task state in SQLite. You control a task from the termi
 
 ### Telegram
 
-A Telegram forum topic is a second control surface for a task. Telegram is off by default. `lobstah setup` writes `telegram.enabled`, `telegram.user_id` and `telegram.chat_id`. Set `telegram.poll: true` by hand to start polling.
+A Telegram forum topic is a second control surface for a task. Telegram is off by default. After you confirm with `y`, `lobstah setup` writes `telegram.enabled`, `telegram.user_id`, `telegram.chat_id` and `telegram.poll: true`. Polling starts when the daemon restarts.
 
 - A message in General creates a task and its topic. A message in a topic goes to Claude.
 - Claude's text shows in the topic as the turn runs. All text sent to Telegram passes redaction.
@@ -156,7 +156,7 @@ The daemon reads `config.yaml` in the config directory. A missing file means all
 | `tasks.archive_dir` | `{tasks}/archive/{yyyy}` | Archive location. Tokens: `{tasks}`, `{yyyy}`, `{mm}`. |
 | `tasks.rename_folder` | `true` | Rename the folder when a task is renamed. |
 | `telegram.enabled` | `false` | Turn Telegram on. |
-| `telegram.poll` | `false` | Start polling. Needs `enabled`, both ids and a token. |
+| `telegram.poll` | `false` | Start polling. Needs `enabled`, both ids and a token. `lobstah setup` sets it to true. |
 | `telegram.user_id` | unset | Your Telegram user id. |
 | `telegram.chat_id` | unset | The forum chat id. |
 | `telegram.permission_cards` | `false` | Answer permission requests from Telegram. |

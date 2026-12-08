@@ -43,7 +43,18 @@ fn run_with(me: Reply, first: &[Value], stdin: &str, mode: (bool, bool)) -> Opti
     go(&["setup"], me, first, stdin, mode)
 }
 
-fn go(args: &[&str], me: Reply, first: &[Value], stdin: &str, (tty, set_up): (bool, bool)) -> Option<Run> {
+fn go(args: &[&str], me: Reply, first: &[Value], stdin: &str, mode: (bool, bool)) -> Option<Run> {
+    go_with(CONFIG_TAIL, args, me, first, (stdin, mode))
+}
+
+/// `tail` is the last config line of the `telegram:` block before the run.
+fn go_with(
+    tail: &str,
+    args: &[&str],
+    me: Reply,
+    first: &[Value],
+    (stdin, (tty, set_up)): (&str, (bool, bool)),
+) -> Option<Run> {
     let bin = common::bin()?;
     if lobstah_e2e::original() {
         return None;
@@ -59,7 +70,7 @@ fn go(args: &[&str], me: Reply, first: &[Value], stdin: &str, (tty, set_up): (bo
     let config = sb.root().join("c").join("config.yaml");
     let token_file = sb.root().join("c").join("token");
     let ids = if set_up { "  enabled: true\n  user_id: 7\n  chat_id: 22\n" } else { "" };
-    let before = format!("telegram:\n{ids}  token_file: {}\n{CONFIG_TAIL}", token_file.display());
+    let before = format!("telegram:\n{ids}  token_file: {}\n{tail}", token_file.display());
     fs::write(&config, &before).unwrap();
     fs::set_permissions(&config, fs::Permissions::from_mode(0o640)).unwrap();
     if set_up {
@@ -190,6 +201,10 @@ fn start_is_shown_and_after_y_the_ids_are_written() {
     let config = fs::read_to_string(&r.config).unwrap();
     assert!(config.contains("  user_id: 7\n") && config.contains("  chat_id: 22\n"), "{config}");
     assert!(config.contains("  enabled: true\n") && config.contains(CONFIG_TAIL), "{config}");
+    // The existing `poll: true` line keeps its comment and is the only poll line.
+    assert_eq!(config.matches("poll:").count(), 1, "{config}");
+    assert!(r.out.stdout.contains("Polling starts when the daemon restarts."), "{}", r.out.stdout);
+    assert!(!r.out.stdout.contains("by hand") && !r.out.stderr.contains("by hand"), "{}", r.out.stdout);
     assert_eq!(fs::metadata(&r.config).unwrap().permissions().mode() & 0o777, 0o640);
     // u4: the token is only in the token file, and that file is 0600.
     assert!(fs::read_to_string(&r.token_file).unwrap().contains(SECRET));
@@ -201,6 +216,32 @@ fn start_is_shown_and_after_y_the_ids_are_written() {
     let m = methods(&r);
     assert!(!m.iter().any(|x| x == "sendMessage" || x == "deleteForumTopic"), "{m:?}");
     assert!(r.sb.root().exists());
+}
+
+/// The rig runs no daemon after setup, so this case asserts on the written config only.
+#[test]
+fn after_y_poll_false_becomes_true_with_no_hand_edit() {
+    let first = [text(1, 7, false, 22, "/start")];
+    let Some(r) = go_with("  poll: false\n", &["setup"], me_ok(), &first, (&answers("y"), (true, false))) else {
+        return;
+    };
+    let config = fs::read_to_string(&r.config).unwrap();
+    assert!(config.contains("  poll: true\n"), "{config}");
+    assert!(!config.contains("poll: false"), "{config}");
+    assert_eq!(config.matches("poll:").count(), 1, "{config}");
+    assert!(!config.contains("permission_cards"), "{config}");
+    assert!(r.out.stdout.contains("Polling starts when the daemon restarts."), "{}", r.out.stdout);
+}
+
+#[test]
+fn n_leaves_poll_false_as_it_was() {
+    let first = [text(1, 7, false, 22, "/start")];
+    let Some(r) = go_with("  poll: false\n", &["setup"], me_ok(), &first, (&answers("n"), (true, false))) else {
+        return;
+    };
+    let config = fs::read_to_string(&r.config).unwrap();
+    assert_eq!(config, r.before);
+    assert!(config.contains("  poll: false\n"), "{config}");
 }
 
 #[test]

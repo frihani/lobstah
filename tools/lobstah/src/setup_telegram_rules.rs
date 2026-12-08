@@ -32,7 +32,7 @@ pub const DAEMON_POLLING: &str = "  The daemon is polling Telegram now. Stop the
                                   `lobstah setup --remove` stops it and removes the service.\n  \
                                   The Telegram settings are unchanged.";
 pub const CONFLICT: &str = "another program is polling this bot; stop it and run `lobstah setup` again";
-pub const NO_POLL: &str = "  The daemon does not poll Telegram until `telegram.poll: true` is set in config.yaml.";
+pub const POLL_ON_RESTART: &str = "  Polling starts when the daemon restarts.";
 pub const CANNOT_EDIT_EARLY: &str = "config.yaml has a telegram block this program cannot edit; edit it by hand";
 pub const NO_DIR: &str = "the config directory is missing or not writable; fix it first";
 
@@ -40,7 +40,7 @@ pub const NO_DIR: &str = "the config directory is missing or not writable; fix i
 #[must_use]
 pub fn cannot_edit(path: &std::path::Path, user: i64, chat: i64) -> String {
     format!(
-        "{} cannot be edited safely. Set telegram.enabled: true, telegram.user_id: {user} and telegram.chat_id: {chat} by hand",
+        "{} cannot be edited safely. Set telegram.enabled: true, telegram.user_id: {user}, telegram.chat_id: {chat} and telegram.poll: true by hand",
         path.display()
     )
 }

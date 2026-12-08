@@ -26,16 +26,20 @@ fn indent_of(line: &str) -> &str {
     &line[..line.len() - line.trim_start().len()]
 }
 
-/// Sets the three keys, then reads the new text back with the daemon's parser.
+/// Sets the keys, then reads the new text back with the daemon's parser. `poll` becomes true; a line that is already true stays as is.
 ///
 /// # Errors
 ///
 /// Fails when the block cannot be edited, or when the new text does not read back with these values.
 pub fn edit_checked(text: &str, user: i64, chat: i64) -> Result<String, NotBlock> {
-    let pairs = [("enabled", "true".to_owned()), ("user_id", user.to_string()), ("chat_id", chat.to_string())];
+    let mut pairs = vec![("enabled", "true".to_owned()), ("user_id", user.to_string()), ("chat_id", chat.to_string())]; // no-mut: poll is appended
+    if !lobstah_core::config::parse(text).is_ok_and(|c| c.telegram.poll) {
+        pairs.push(("poll", "true".to_owned()));
+    }
     let new = set_keys(text, &pairs)?;
-    let same = lobstah_core::config::parse(&new)
-        .is_ok_and(|c| c.telegram.enabled && c.telegram.user_id == user && c.telegram.chat_id == chat);
+    let same = lobstah_core::config::parse(&new).is_ok_and(|c| {
+        c.telegram.enabled && c.telegram.poll && c.telegram.user_id == user && c.telegram.chat_id == chat
+    });
     if same { Ok(new) } else { Err(NotBlock) }
 }
 
@@ -145,14 +149,14 @@ mod tests {
     #[test]
     fn a_nested_key_is_left_alone() {
         let src = "telegram:\n  extra:\n    user_id: 5\n  user_id: 0\n";
-        let want = "telegram:\n  enabled: true\n  chat_id: 22\n  extra:\n    user_id: 5\n  user_id: 7\n";
+        let want = "telegram:\n  enabled: true\n  chat_id: 22\n  poll: true\n  extra:\n    user_id: 5\n  user_id: 7\n";
         assert_eq!(edit_checked(src, 7, 22), Ok(want.to_owned()));
     }
 
     #[test]
     fn a_quoted_key_is_the_same_key() {
         let src = "telegram:\n  \"user_id\": 5\n  enabled: false\n";
-        let want = "telegram:\n  chat_id: 22\n  user_id: 7\n  enabled: true\n";
+        let want = "telegram:\n  chat_id: 22\n  poll: true\n  user_id: 7\n  enabled: true\n";
         assert_eq!(edit_checked(src, 7, 22), Ok(want.to_owned()));
     }
 
@@ -170,6 +174,31 @@ mod tests {
     }
 
     #[test]
+    fn an_absent_poll_is_added_after_chat_id() {
+        let want = "telegram:\n  enabled: true\n  user_id: 7\n  chat_id: 22\n  poll: true\n  token_file: t\n";
+        assert_eq!(edit_checked("telegram:\n  token_file: t\n", 7, 22), Ok(want.to_owned()));
+    }
+
+    #[test]
+    fn poll_false_becomes_true() {
+        let want = "telegram:\n  enabled: true\n  user_id: 7\n  chat_id: 22\n  poll: true\n";
+        assert_eq!(edit_checked("telegram:\n  poll: false\n", 7, 22), Ok(want.to_owned()));
+    }
+
+    #[test]
+    fn poll_true_keeps_its_line_and_comment() {
+        let out = edit_checked("telegram:\n  poll: true # keep\n  enabled: false\n", 7, 22).unwrap();
+        assert!(out.lines().any(|l| l == "  poll: true # keep"), "{out}");
+        assert_eq!(out.matches("poll").count(), 1);
+    }
+
+    #[test]
+    fn crlf_is_kept_when_poll_is_added() {
+        let want = "telegram:\r\n  enabled: true\r\n  user_id: 7\r\n  chat_id: 22\r\n  poll: true\r\n  x: 1\r\n";
+        assert_eq!(edit_checked("telegram:\r\n  poll: false\r\n  x: 1\r\n", 7, 22), Ok(want.to_owned()));
+    }
+
+    #[test]
     fn a_tab_in_the_indent_is_refused() {
         assert_eq!(edit_checked("telegram:\n\tpoll: true\n", 7, 22), Err(NotBlock));
     }
@@ -182,7 +211,7 @@ mod tests {
 
     #[test]
     fn no_block_appends_one() {
-        let want = "telegram:\n  enabled: true\n  user_id: 7\n  chat_id: 22\n";
+        let want = "telegram:\n  enabled: true\n  user_id: 7\n  chat_id: 22\n  poll: true\n";
         assert_eq!(edit_checked("", 7, 22), Ok(want.to_owned()));
         assert_eq!(edit_checked("# note\n", 7, 22), Ok(format!("# note\n{want}")));
     }
