@@ -14,7 +14,7 @@ INSERT INTO telegram_outbox (id, task_id, chat_id, thread_id, kind, text, event_
   VALUES (4, NULL, 0, 0, 'farewell', 'bye', NULL, 'queued', 0, 0, 54),
          (5, 't1', -1001234567890, 7, 'message', 'big', 'ev-5', 'queued', 0, 0, 55);";
 
-fn rows(conn: &Connection, sql: &str) -> Vec<Vec<String>> {
+pub(super) fn rows(conn: &Connection, sql: &str) -> Vec<Vec<String>> {
     // no-mut: rusqlite statements need &mut to query
     let mut st = conn.prepare(sql).unwrap();
     let n = st.column_count();
@@ -31,7 +31,7 @@ fn v22_with_extras(path: &Path) {
     open_raw(path).execute_batch(EXTRA).unwrap();
 }
 
-fn migrate_to_24(path: &Path) {
+pub(super) fn migrate_to_24(path: &Path) {
     let conn = open_raw(path);
     conn.execute_batch(&format!("BEGIN; {}\nPRAGMA user_version = 24; COMMIT;", MIGRATIONS[23])).unwrap();
 }
@@ -53,7 +53,7 @@ const NEW_CARDS: &str =
     "SELECT id, task_id, kind, channel, area_ref, thread_ref, message_ref, payload, state, created_at
     FROM channel_cards ORDER BY id";
 
-fn text(s: &str) -> String {
+pub(super) fn text(s: &str) -> String {
     format!("Text({s:?})")
 }
 
@@ -86,8 +86,8 @@ fn migration_twenty_four_keeps_every_row_column_link_and_sequence() {
     );
     assert_eq!(area("SELECT cursor FROM channel_state"), [[text("4242")]]);
     assert_eq!(
-        area("SELECT task_id, header_ref, closed, recreate_ok_at, icon FROM channel_surfaces ORDER BY task_id")[1][2..],
-        ["Integer(1)", "Integer(-1)", "Integer(0)"]
+        area("SELECT task_id, header_ref, closed, recreate_ok_at, icon FROM channel_surfaces ORDER BY task_id")[1][1..],
+        [text(""), "Integer(1)".into(), "Integer(-1)".into(), "Integer(0)".into()]
     );
     assert_eq!(area("SELECT card_id, interaction_id FROM channel_outbox WHERE id = 2"), [["Integer(1)", "Integer(1)"]]);
     assert_eq!(count(&conn, "SELECT count(*) FROM channel_outbox WHERE task_id IS NULL"), 2);
@@ -192,4 +192,49 @@ fn ids_round_trip_through_the_store_and_the_offset_keeps_the_larger_value() {
     store.telegram_enqueue_direct(BIG, 0, &lobstah_core::telegram::Outgoing::new("hi"), 1).unwrap();
     let conn = open_raw(&d.0.join("state.db"));
     assert_eq!(rows(&conn, "SELECT area_ref, thread_ref FROM channel_outbox"), [[text("-1001234567890"), text("")]]);
+}
+
+#[test]
+fn an_emptied_outbox_keeps_its_sequence_through_the_upgrade() {
+    let d = dir("m24empty");
+    let path = d.0.join("state.db");
+    build_v22(&path);
+    let conn = open_raw(&path);
+    assert_eq!(count(&conn, "SELECT seq FROM sqlite_sequence WHERE name = 'telegram_outbox'"), 9);
+    conn.execute("DELETE FROM telegram_outbox", []).unwrap();
+    assert_eq!(count(&conn, "SELECT count(*) FROM telegram_outbox"), 0);
+    assert_eq!(count(&conn, "SELECT seq FROM sqlite_sequence WHERE name = 'telegram_outbox'"), 9);
+    conn.execute_batch(&format!("BEGIN; {}\nPRAGMA user_version = 23; COMMIT;", MIGRATIONS[22])).unwrap();
+    drop(conn);
+    migrate_to_24(&path);
+    let conn = open_raw(&path);
+    assert_eq!(count(&conn, "SELECT count(*) FROM channel_outbox"), 0);
+    assert_eq!(count(&conn, "SELECT seq FROM sqlite_sequence WHERE name = 'channel_outbox'"), 9);
+    conn.execute(
+        "INSERT INTO channel_outbox (task_id, kind, text, created_at) VALUES ('t1', 'message', 'next', 60)",
+        [],
+    )
+    .unwrap();
+    assert_eq!(conn.last_insert_rowid(), 10);
+}
+
+#[test]
+fn an_old_farewell_row_still_blocks_a_second_farewell_after_the_upgrade() {
+    let d = dir("m24farewell");
+    let path = d.0.join("state.db");
+    build_v22(&path);
+    let conn = open_raw(&path);
+    conn.execute_batch(
+        "INSERT INTO telegram_outbox (task_id, chat_id, thread_id, kind, text, event_key, state, attempts, next_try_at,
+            created_at) VALUES (NULL, -100, 11, 'farewell', 'bye', 'farewell:-100:11', 'queued', 0, 0, 70);",
+    )
+    .unwrap();
+    conn.execute_batch(&format!("BEGIN; {}\nPRAGMA user_version = 23; COMMIT;", MIGRATIONS[22])).unwrap();
+    drop(conn);
+    migrate_to_24(&path);
+    let before = count(&open_raw(&path), "SELECT count(*) FROM channel_outbox");
+    let store = SqliteStore::open(&path).unwrap();
+    let queued = store.telegram_queue_farewell("t1", &lobstah_core::telegram::Outgoing::new("bye"), 99).unwrap();
+    assert!(!queued, "the old farewell key still dedups");
+    assert_eq!(count(&open_raw(&path), "SELECT count(*) FROM channel_outbox"), before);
 }

@@ -24,7 +24,11 @@ pub struct InteractionRow {
     pub expires_at: i64,
 }
 
-const COLS: &str = "id, task_id, session_id, kind, state, answer, chat_id, thread_id, message_id, expires_at";
+const COLS: &str = concat!(
+    "id, task_id, session_id, kind, state, answer, area_ref, thread_ref, ",
+    refs::message_id_sql!(),
+    ", expires_at"
+);
 
 fn row(r: &rusqlite::Row<'_>) -> rusqlite::Result<InteractionRow> {
     Ok(InteractionRow {
@@ -34,8 +38,8 @@ fn row(r: &rusqlite::Row<'_>) -> rusqlite::Result<InteractionRow> {
         kind: r.get(3)?,
         state: r.get(4)?,
         answer: r.get(5)?,
-        chat_id: r.get(6)?,
-        thread_id: r.get(7)?,
+        chat_id: refs::col(r, 6)?,
+        thread_id: refs::col(r, 7)?,
         message_id: r.get(8)?,
         expires_at: r.get(9)?,
     })
@@ -80,10 +84,17 @@ impl SqliteStore {
         let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
         let tx = super::write_tx::write_tx(&conn)?;
         let sql =
-            "INSERT INTO interactions (task_id, session_id, kind, summary, chat_id, thread_id, created_at, expires_at)
+            "INSERT INTO interactions (task_id, session_id, kind, summary, area_ref, thread_ref, created_at, expires_at)
                    VALUES (?1, ?2, 'permission', ?3, ?4, ?5, ?6, ?7)";
-        let made =
-            params![new.task_id, new.session_id, text.as_str(), new.chat_id, new.thread_id, new.now_ms, new.expires_at];
+        let made = params![
+            new.task_id,
+            new.session_id,
+            text.as_str(),
+            Opt(new.chat_id),
+            Opt(new.thread_id),
+            new.now_ms,
+            new.expires_at
+        ];
         tx.execute(sql, made).map_err(|_| AppError::Storage)?;
         let id = tx.last_insert_rowid();
         let card = "INSERT INTO channel_outbox (task_id, kind, text, area_ref, thread_ref, keyboard, interaction_id, event_key, alert, created_at)
@@ -104,10 +115,17 @@ impl SqliteStore {
     pub fn interaction_note_permission(&self, new: &NewPermission<'_>, text: &Outgoing) -> Result<i64, AppError> {
         let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
         let tx = super::write_tx::write_tx(&conn)?;
-        let sql = "INSERT INTO interactions (task_id, session_id, kind, summary, state, chat_id, thread_id, created_at, expires_at, resolved_at)
+        let sql = "INSERT INTO interactions (task_id, session_id, kind, summary, state, area_ref, thread_ref, created_at, expires_at, resolved_at)
                    VALUES (?1, ?2, 'permission', ?3, 'cancelled', ?4, ?5, ?6, ?7, ?6)";
-        let made =
-            params![new.task_id, new.session_id, text.as_str(), new.chat_id, new.thread_id, new.now_ms, new.expires_at];
+        let made = params![
+            new.task_id,
+            new.session_id,
+            text.as_str(),
+            Opt(new.chat_id),
+            Opt(new.thread_id),
+            new.now_ms,
+            new.expires_at
+        ];
         tx.execute(sql, made).map_err(|_| AppError::Storage)?;
         let id = tx.last_insert_rowid();
         let note = "INSERT INTO channel_outbox (task_id, kind, text, area_ref, thread_ref, keyboard, interaction_id, event_key, alert, created_at)
@@ -134,15 +152,15 @@ impl SqliteStore {
     ) -> Result<i64, AppError> {
         let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
         let tx = super::write_tx::write_tx(&conn)?;
-        let sql = "INSERT INTO interactions (task_id, session_id, kind, summary, payload, chat_id, thread_id, created_at, expires_at)
+        let sql = "INSERT INTO interactions (task_id, session_id, kind, summary, payload, area_ref, thread_ref, created_at, expires_at)
                    VALUES (?1, ?2, 'question', ?3, ?4, ?5, ?6, ?7, ?8)";
         let made = params![
             new.task_id,
             new.session_id,
             text.as_str(),
             payload,
-            new.chat_id,
-            new.thread_id,
+            Opt(new.chat_id),
+            Opt(new.thread_id),
             new.now_ms,
             new.expires_at
         ];
@@ -166,10 +184,17 @@ impl SqliteStore {
     pub fn interaction_note_question(&self, new: &NewPermission<'_>, text: &Outgoing) -> Result<i64, AppError> {
         let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
         let tx = super::write_tx::write_tx(&conn)?;
-        let sql = "INSERT INTO interactions (task_id, session_id, kind, summary, state, chat_id, thread_id, created_at, expires_at, resolved_at)
+        let sql = "INSERT INTO interactions (task_id, session_id, kind, summary, state, area_ref, thread_ref, created_at, expires_at, resolved_at)
                    VALUES (?1, ?2, 'question', ?3, 'cancelled', ?4, ?5, ?6, ?7, ?6)";
-        let made =
-            params![new.task_id, new.session_id, text.as_str(), new.chat_id, new.thread_id, new.now_ms, new.expires_at];
+        let made = params![
+            new.task_id,
+            new.session_id,
+            text.as_str(),
+            Opt(new.chat_id),
+            Opt(new.thread_id),
+            new.now_ms,
+            new.expires_at
+        ];
         tx.execute(sql, made).map_err(|_| AppError::Storage)?;
         let id = tx.last_insert_rowid();
         let note = "INSERT INTO channel_outbox (task_id, kind, text, area_ref, thread_ref, keyboard, interaction_id, event_key, alert, created_at)
@@ -195,10 +220,17 @@ impl SqliteStore {
         let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
         let tx = super::write_tx::write_tx(&conn)?;
         let sql =
-            "INSERT INTO interactions (task_id, session_id, kind, summary, chat_id, thread_id, created_at, expires_at)
+            "INSERT INTO interactions (task_id, session_id, kind, summary, area_ref, thread_ref, created_at, expires_at)
                    VALUES (?1, ?2, 'plan', ?3, ?4, ?5, ?6, ?7)";
-        let made =
-            params![new.task_id, new.session_id, text.as_str(), new.chat_id, new.thread_id, new.now_ms, new.expires_at];
+        let made = params![
+            new.task_id,
+            new.session_id,
+            text.as_str(),
+            Opt(new.chat_id),
+            Opt(new.thread_id),
+            new.now_ms,
+            new.expires_at
+        ];
         tx.execute(sql, made).map_err(|_| AppError::Storage)?;
         let id = tx.last_insert_rowid();
         let card = "INSERT INTO channel_outbox (task_id, kind, text, area_ref, thread_ref, keyboard, interaction_id, event_key, alert, created_at)
@@ -219,10 +251,17 @@ impl SqliteStore {
     pub fn interaction_note_plan(&self, new: &NewPermission<'_>, text: &Outgoing) -> Result<i64, AppError> {
         let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
         let tx = super::write_tx::write_tx(&conn)?;
-        let sql = "INSERT INTO interactions (task_id, session_id, kind, summary, state, chat_id, thread_id, created_at, expires_at, resolved_at)
+        let sql = "INSERT INTO interactions (task_id, session_id, kind, summary, state, area_ref, thread_ref, created_at, expires_at, resolved_at)
                    VALUES (?1, ?2, 'plan', ?3, 'cancelled', ?4, ?5, ?6, ?7, ?6)";
-        let made =
-            params![new.task_id, new.session_id, text.as_str(), new.chat_id, new.thread_id, new.now_ms, new.expires_at];
+        let made = params![
+            new.task_id,
+            new.session_id,
+            text.as_str(),
+            Opt(new.chat_id),
+            Opt(new.thread_id),
+            new.now_ms,
+            new.expires_at
+        ];
         tx.execute(sql, made).map_err(|_| AppError::Storage)?;
         let id = tx.last_insert_rowid();
         let note = "INSERT INTO channel_outbox (task_id, kind, text, area_ref, thread_ref, keyboard, interaction_id, event_key, alert, created_at)
@@ -332,65 +371,5 @@ impl SqliteStore {
             conn.execute(late, params![id, now_ms]).map_err(|_| AppError::Storage)?;
         }
         Ok(won > 0)
-    }
-
-    /// Marks every pending interaction past its expiry `expired`.
-    ///
-    /// # Errors
-    ///
-    /// Fails with [`AppError::Storage`].
-    pub fn interaction_expire_due(&self, now_ms: i64) -> Result<usize, AppError> {
-        let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
-        let sql =
-            "UPDATE interactions SET state = 'expired', resolved_at = ?1 WHERE state = 'pending' AND expires_at <= ?1";
-        conn.execute(sql, [now_ms]).map_err(|_| AppError::Storage)
-    }
-
-    /// Marks the pending interactions of one task `cancelled` and returns how many.
-    ///
-    /// # Errors
-    ///
-    /// Fails with [`AppError::Storage`].
-    pub fn interaction_cancel_task(&self, task_id: &str, now_ms: i64) -> Result<usize, AppError> {
-        let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
-        let sql =
-            "UPDATE interactions SET state = 'cancelled', resolved_at = ?2 WHERE task_id = ?1 AND state = 'pending'";
-        conn.execute(sql, params![task_id, now_ms]).map_err(|_| AppError::Storage)
-    }
-
-    /// Marks every pending interaction `cancelled`. The daemon calls it at start: a waiting hook died or lost its daemon.
-    ///
-    /// # Errors
-    ///
-    /// Fails with [`AppError::Storage`].
-    pub fn interaction_cancel_all(&self, now_ms: i64) -> Result<usize, AppError> {
-        let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
-        let sql =
-            "UPDATE interactions SET state = 'cancelled', resolved_at = ?1, message_id = NULL WHERE state = 'pending'";
-        conn.execute(sql, [now_ms]).map_err(|_| AppError::Storage)
-    }
-
-    /// Stores the id of the message that shows the card.
-    ///
-    /// # Errors
-    ///
-    /// Fails with [`AppError::Storage`].
-    pub fn interaction_set_message(&self, id: i64, message_id: i64) -> Result<(), AppError> {
-        let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
-        conn.execute("UPDATE interactions SET message_id = ?2 WHERE id = ?1", params![id, message_id])
-            .map(|_| ())
-            .map_err(|_| AppError::Storage)
-    }
-
-    /// The keyboard of the queued row of an interaction, when it has one.
-    ///
-    /// # Errors
-    ///
-    /// Fails with [`AppError::Storage`].
-    pub fn interaction_row_card(&self, row_id: i64) -> Result<Option<(i64, String)>, AppError> {
-        let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
-        let sql = "SELECT interaction_id, keyboard FROM channel_outbox
-                   WHERE id = ?1 AND interaction_id IS NOT NULL AND keyboard IS NOT NULL";
-        conn.query_row(sql, [row_id], |r| Ok((r.get(0)?, r.get(1)?))).optional().map_err(|_| AppError::Storage)
     }
 }

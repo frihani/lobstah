@@ -38,3 +38,12 @@ pub(super) fn col(r: &Row<'_>, i: usize) -> rusqlite::Result<i64> {
 pub(super) fn col_opt(r: &Row<'_>, i: usize) -> rusqlite::Result<Option<i64>> {
     r.get::<_, Option<String>>(i)?.map(|t| parse(&t, i)).transpose()
 }
+
+/// The old signed message id of an interaction: a cleared card reads as the negative id. The one read boundary.
+macro_rules! message_id_sql {
+    () => {
+        "CASE WHEN message_ref IS NULL THEN NULL WHEN cleared = 1 THEN -CAST(message_ref AS INTEGER)
+         ELSE CAST(message_ref AS INTEGER) END"
+    };
+}
+pub(super) use message_id_sql;

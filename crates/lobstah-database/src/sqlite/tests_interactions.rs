@@ -7,7 +7,7 @@ use lobstah_core::telegram::Outgoing;
 use std::fs;
 use std::path::PathBuf;
 
-struct Scratch(PathBuf);
+pub(super) struct Scratch(pub(super) PathBuf);
 
 impl Drop for Scratch {
     fn drop(&mut self) {
@@ -15,7 +15,7 @@ impl Drop for Scratch {
     }
 }
 
-fn open(name: &str) -> (Scratch, SqliteStore, String) {
+pub(super) fn open(name: &str) -> (Scratch, SqliteStore, String) {
     let tail = format!("inter-{name}-{}", std::process::id());
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/test-tmp").join(tail);
     fs::create_dir_all(&dir).unwrap();
@@ -220,7 +220,7 @@ fn an_ended_card_is_taken_once_and_a_resolved_card_never() {
     assert!(store.interaction_take_ended(4002).unwrap().is_empty());
 }
 
-fn ended_card(store: &SqliteStore, task: &str, n: i64, expires_at: i64) -> i64 {
+pub(super) fn ended_card(store: &SqliteStore, task: &str, n: i64, expires_at: i64) -> i64 {
     let new = NewPermission { task_id: task, session_id: "s", chat_id: 5, thread_id: 7, now_ms: 100, expires_at };
     let id = store.interaction_open_permission(&new, &Outgoing::new("Claude asks"), |id| format!("k{id}")).unwrap();
     store.interaction_set_message(id, 900 + n).unwrap();

@@ -334,10 +334,13 @@ impl TaskStore for SqliteStore {
 
 mod activity;
 mod adopt;
+mod channel_seen;
 mod import;
 mod inputs;
 mod interactions;
 mod interactions_end;
+mod interactions_state;
+mod migration25;
 mod migrations;
 mod owner;
 mod refs;
@@ -366,6 +369,8 @@ mod tests;
 mod tests_channel;
 #[cfg(test)]
 mod tests_channel24;
+#[cfg(test)]
+mod tests_channel25;
 #[cfg(test)]
 mod tests_icons;
 #[cfg(test)]

@@ -288,4 +288,6 @@ pub(super) const MIGRATIONS: &[&str] = &[
     INSERT INTO channel_state_n (channel, cursor) SELECT channel, CAST(next_offset AS TEXT) FROM channel_state;
     DROP TABLE channel_state;
     ALTER TABLE channel_state_n RENAME TO channel_state;",
+    // Interaction ids as text, the `cleared` column, the `slack` source, `channel_seen` (CHANNEL_PLAN slice S2b).
+    super::migration25::SQL,
 ];
