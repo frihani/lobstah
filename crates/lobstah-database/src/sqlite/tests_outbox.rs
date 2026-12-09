@@ -66,7 +66,7 @@ fn migrations_seventeen_and_eighteen_apply_to_a_version_sixteen_database() {
     conn.execute_batch(&format!("{old}\nPRAGMA application_id = {APPLICATION_ID}; PRAGMA user_version = 16;")).unwrap();
     drop(conn);
     let store = SqliteStore::open(&path).unwrap();
-    assert_eq!(store.schema_version().unwrap(), 22);
+    assert_eq!(store.schema_version().unwrap(), 23);
     let t = task(2);
     store.insert_provisional(&t).unwrap();
     let id = t.id.as_str();
@@ -330,7 +330,7 @@ fn only_open_unclosed_topics_of_working_or_starting_tasks_are_listed() {
     set("UPDATE tasks SET runtime = 'LIVE', lifecycle = 'DONE'");
     assert_eq!(store.telegram_topics_working(5).unwrap(), [], "done");
     set("UPDATE tasks SET lifecycle = 'OPEN'");
-    set("UPDATE telegram_topics SET closed = 1");
+    set("UPDATE channel_surfaces SET closed = 1");
     assert_eq!(store.telegram_topics_working(5).unwrap(), [], "closed");
 }
 

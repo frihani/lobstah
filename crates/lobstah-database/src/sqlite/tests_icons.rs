@@ -21,11 +21,11 @@ fn the_icon_sql_and_the_core_rule_agree() {
             let sql = format!("UPDATE tasks SET lifecycle = '{}', turn = '{}'", l.as_str(), t.as_str());
             store.conn.lock().unwrap().execute(&sql, []).unwrap();
             for stored in 0..=6_i64 {
-                let set = format!("UPDATE telegram_topics SET icon = {stored}, closed = 0");
+                let set = format!("UPDATE channel_surfaces SET icon = {stored}, closed = 0");
                 store.conn.lock().unwrap().execute(&set, []).unwrap();
                 let due = !store.telegram_icons_due(5).unwrap().is_empty();
                 assert_eq!(due, icon_for(l, t).code() != stored, "{l:?} {t:?} {stored}");
-                store.conn.lock().unwrap().execute("UPDATE telegram_topics SET closed = 1", []).unwrap();
+                store.conn.lock().unwrap().execute("UPDATE channel_surfaces SET closed = 1", []).unwrap();
                 assert_eq!(store.telegram_icons_due(5).unwrap(), [], "{l:?} {t:?} {stored} closed");
             }
         }

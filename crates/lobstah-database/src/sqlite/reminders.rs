@@ -152,9 +152,9 @@ impl SqliteStore {
         let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
         let sql = "SELECT t.id, t.title, t.lifecycle,
                    CASE WHEN t.completed_at <> '' THEN t.completed_at ELSE t.updated_at END
-                   FROM tasks t JOIN telegram_topics p ON p.task_id = t.id
+                   FROM tasks t JOIN channel_surfaces p ON p.task_id = t.id
                    WHERE p.closed = 0 AND t.lifecycle IN ('DONE', 'ARCHIVED')
-                   AND NOT EXISTS (SELECT 1 FROM telegram_outbox o
+                   AND NOT EXISTS (SELECT 1 FROM channel_outbox o
                                    WHERE o.task_id = t.id AND o.state = 'queued' AND o.kind LIKE 'topic%')
                    ORDER BY 4, t.id";
         let map = |r: &Row<'_>| {

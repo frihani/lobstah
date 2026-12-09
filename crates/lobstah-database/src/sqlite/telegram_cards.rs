@@ -1,4 +1,4 @@
-//! The `telegram_cards` table: inline-button cards (TELEGRAM_PLAN slice T6).
+//! The `channel_cards` table: inline-button cards (TELEGRAM_PLAN slice T6).
 //!
 //! A card is `open` until one tap (`used`) or a replacement (`cancelled`). `take` is one atomic update.
 //! `payload` is local only and never sent. The outbox row of a card holds the keyboard.
@@ -61,7 +61,7 @@ impl SqliteStore {
         now_ms: i64,
     ) -> Result<i64, AppError> {
         let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
-        let sql = "INSERT INTO telegram_cards (task_id, kind, chat_id, thread_id, payload, created_at)
+        let sql = "INSERT INTO channel_cards (task_id, kind, chat_id, thread_id, payload, created_at)
                    VALUES (?1, ?2, ?3, ?4, ?5, ?6)";
         conn.execute(sql, params![task_id, kind, chat_id, thread_id, payload, now_ms])
             .map_err(|_| AppError::Storage)?;
@@ -75,7 +75,7 @@ impl SqliteStore {
     /// Fails with [`AppError::Storage`].
     pub fn telegram_card_set_message(&self, id: i64, message_id: i64) -> Result<(), AppError> {
         let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
-        conn.execute("UPDATE telegram_cards SET message_id = ?2 WHERE id = ?1", params![id, message_id])
+        conn.execute("UPDATE channel_cards SET message_id = ?2 WHERE id = ?1", params![id, message_id])
             .map(|_| ())
             .map_err(|_| AppError::Storage)
     }
@@ -87,7 +87,7 @@ impl SqliteStore {
     /// Fails with [`AppError::Storage`].
     pub fn telegram_card(&self, id: i64) -> Result<Option<CardRow>, AppError> {
         let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
-        let sql = format!("SELECT {COLS} FROM telegram_cards WHERE id = ?1");
+        let sql = format!("SELECT {COLS} FROM channel_cards WHERE id = ?1");
         conn.query_row(&sql, [id], card).optional().map_err(|_| AppError::Storage)
     }
 
@@ -106,7 +106,7 @@ impl SqliteStore {
     ) -> Result<Option<CardRow>, AppError> {
         let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
         let sql = format!(
-            "UPDATE telegram_cards SET state = 'used'
+            "UPDATE channel_cards SET state = 'used'
              WHERE id = ?1 AND state = 'open' AND chat_id = ?2 AND thread_id = ?3 AND message_id = ?4
              RETURNING {COLS}"
         );
@@ -123,7 +123,7 @@ impl SqliteStore {
     pub fn telegram_card_latest_open(&self, task_id: &str, kind: &str) -> Result<Option<CardRow>, AppError> {
         let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
         let sql = format!(
-            "SELECT {COLS} FROM telegram_cards WHERE task_id = ?1 AND kind = ?2 AND state = 'open'
+            "SELECT {COLS} FROM channel_cards WHERE task_id = ?1 AND kind = ?2 AND state = 'open'
              ORDER BY id DESC LIMIT 1"
         );
         conn.query_row(&sql, params![task_id, kind], card).optional().map_err(|_| AppError::Storage)
@@ -137,7 +137,7 @@ impl SqliteStore {
     pub fn telegram_card_cancel_open(&self, task_id: &str, kind: &str) -> Result<Vec<CardRow>, AppError> {
         let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
         let sql = format!(
-            "UPDATE telegram_cards SET state = 'cancelled' WHERE task_id = ?1 AND kind = ?2 AND state = 'open'
+            "UPDATE channel_cards SET state = 'cancelled' WHERE task_id = ?1 AND kind = ?2 AND state = 'open'
              RETURNING {COLS}"
         );
         let mut stmt = conn.prepare(&sql).map_err(|_| AppError::Storage)?; // no-mut: query_map needs a mutable statement
@@ -161,7 +161,7 @@ impl SqliteStore {
         now_ms: i64,
     ) -> Result<(), AppError> {
         let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
-        let sql = "INSERT INTO telegram_outbox (task_id, kind, text, chat_id, thread_id, keyboard, card_id, created_at)
+        let sql = "INSERT INTO channel_outbox (task_id, kind, text, chat_id, thread_id, keyboard, card_id, created_at)
                    VALUES (NULL, 'message', ?1, ?2, ?3, ?4, ?5, ?6)";
         conn.execute(sql, params![text.as_str(), chat_id, thread_id, keyboard, card_id, now_ms])
             .map(|_| ())
@@ -175,7 +175,7 @@ impl SqliteStore {
     /// Fails with [`AppError::Storage`].
     pub fn telegram_row_card(&self, row_id: i64) -> Result<Option<RowCard>, AppError> {
         let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
-        let sql = "SELECT card_id, keyboard FROM telegram_outbox WHERE id = ?1 AND card_id IS NOT NULL AND keyboard IS NOT NULL";
+        let sql = "SELECT card_id, keyboard FROM channel_outbox WHERE id = ?1 AND card_id IS NOT NULL AND keyboard IS NOT NULL";
         conn.query_row(sql, [row_id], |r| Ok(RowCard { card_id: r.get(0)?, keyboard: r.get(1)? }))
             .optional()
             .map_err(|_| AppError::Storage)

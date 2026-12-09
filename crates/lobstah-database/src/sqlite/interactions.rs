@@ -58,7 +58,7 @@ impl SqliteStore {
     /// Fails with [`AppError::Storage`].
     pub fn telegram_topic_thread(&self, task_id: &str) -> Result<Option<(i64, i64)>, AppError> {
         let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
-        let sql = "SELECT chat_id, thread_id FROM telegram_topics WHERE task_id = ?1 AND closed = 0";
+        let sql = "SELECT chat_id, thread_id FROM channel_surfaces WHERE task_id = ?1 AND closed = 0";
         conn.query_row(sql, [task_id], |r| Ok((r.get(0)?, r.get(1)?))).optional().map_err(|_| AppError::Storage)
     }
 
@@ -83,7 +83,7 @@ impl SqliteStore {
             params![new.task_id, new.session_id, text.as_str(), new.chat_id, new.thread_id, new.now_ms, new.expires_at];
         tx.execute(sql, made).map_err(|_| AppError::Storage)?;
         let id = tx.last_insert_rowid();
-        let card = "INSERT INTO telegram_outbox (task_id, kind, text, chat_id, thread_id, keyboard, interaction_id, event_key, alert, created_at)
+        let card = "INSERT INTO channel_outbox (task_id, kind, text, chat_id, thread_id, keyboard, interaction_id, event_key, alert, created_at)
                     VALUES (NULL, 'message', ?1, ?2, ?3, ?4, ?5, ?6, 1, ?7)";
         let key = format!("permission:{id}");
         let queued = params![text.as_str(), new.chat_id, new.thread_id, keyboard_of(id), id, key, new.now_ms];
@@ -107,7 +107,7 @@ impl SqliteStore {
             params![new.task_id, new.session_id, text.as_str(), new.chat_id, new.thread_id, new.now_ms, new.expires_at];
         tx.execute(sql, made).map_err(|_| AppError::Storage)?;
         let id = tx.last_insert_rowid();
-        let note = "INSERT INTO telegram_outbox (task_id, kind, text, chat_id, thread_id, keyboard, interaction_id, event_key, alert, created_at)
+        let note = "INSERT INTO channel_outbox (task_id, kind, text, chat_id, thread_id, keyboard, interaction_id, event_key, alert, created_at)
                     VALUES (NULL, 'message', ?1, ?2, ?3, NULL, NULL, ?4, 1, ?5)";
         let key = format!("permission:{id}");
         tx.execute(note, params![text.as_str(), new.chat_id, new.thread_id, key, new.now_ms])
@@ -145,7 +145,7 @@ impl SqliteStore {
         ];
         tx.execute(sql, made).map_err(|_| AppError::Storage)?;
         let id = tx.last_insert_rowid();
-        let card = "INSERT INTO telegram_outbox (task_id, kind, text, chat_id, thread_id, keyboard, interaction_id, event_key, alert, created_at)
+        let card = "INSERT INTO channel_outbox (task_id, kind, text, chat_id, thread_id, keyboard, interaction_id, event_key, alert, created_at)
                     VALUES (NULL, 'message', ?1, ?2, ?3, ?4, ?5, ?6, 1, ?7)";
         let key = format!("question:{id}");
         let queued = params![text.as_str(), new.chat_id, new.thread_id, keyboard_of(id), id, key, new.now_ms];
@@ -169,7 +169,7 @@ impl SqliteStore {
             params![new.task_id, new.session_id, text.as_str(), new.chat_id, new.thread_id, new.now_ms, new.expires_at];
         tx.execute(sql, made).map_err(|_| AppError::Storage)?;
         let id = tx.last_insert_rowid();
-        let note = "INSERT INTO telegram_outbox (task_id, kind, text, chat_id, thread_id, keyboard, interaction_id, event_key, alert, created_at)
+        let note = "INSERT INTO channel_outbox (task_id, kind, text, chat_id, thread_id, keyboard, interaction_id, event_key, alert, created_at)
                     VALUES (NULL, 'message', ?1, ?2, ?3, NULL, NULL, ?4, 1, ?5)";
         let key = format!("question:{id}");
         tx.execute(note, params![text.as_str(), new.chat_id, new.thread_id, key, new.now_ms])
@@ -198,7 +198,7 @@ impl SqliteStore {
             params![new.task_id, new.session_id, text.as_str(), new.chat_id, new.thread_id, new.now_ms, new.expires_at];
         tx.execute(sql, made).map_err(|_| AppError::Storage)?;
         let id = tx.last_insert_rowid();
-        let card = "INSERT INTO telegram_outbox (task_id, kind, text, chat_id, thread_id, keyboard, interaction_id, event_key, alert, created_at)
+        let card = "INSERT INTO channel_outbox (task_id, kind, text, chat_id, thread_id, keyboard, interaction_id, event_key, alert, created_at)
                     VALUES (NULL, 'message', ?1, ?2, ?3, ?4, ?5, ?6, 1, ?7)";
         let key = format!("plan:{id}");
         let queued = params![text.as_str(), new.chat_id, new.thread_id, keyboard_of(id), id, key, new.now_ms];
@@ -222,7 +222,7 @@ impl SqliteStore {
             params![new.task_id, new.session_id, text.as_str(), new.chat_id, new.thread_id, new.now_ms, new.expires_at];
         tx.execute(sql, made).map_err(|_| AppError::Storage)?;
         let id = tx.last_insert_rowid();
-        let note = "INSERT INTO telegram_outbox (task_id, kind, text, chat_id, thread_id, keyboard, interaction_id, event_key, alert, created_at)
+        let note = "INSERT INTO channel_outbox (task_id, kind, text, chat_id, thread_id, keyboard, interaction_id, event_key, alert, created_at)
                     VALUES (NULL, 'message', ?1, ?2, ?3, NULL, NULL, ?4, 1, ?5)";
         let key = format!("plan:{id}");
         tx.execute(note, params![text.as_str(), new.chat_id, new.thread_id, key, new.now_ms])
@@ -386,7 +386,7 @@ impl SqliteStore {
     /// Fails with [`AppError::Storage`].
     pub fn interaction_row_card(&self, row_id: i64) -> Result<Option<(i64, String)>, AppError> {
         let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
-        let sql = "SELECT interaction_id, keyboard FROM telegram_outbox
+        let sql = "SELECT interaction_id, keyboard FROM channel_outbox
                    WHERE id = ?1 AND interaction_id IS NOT NULL AND keyboard IS NOT NULL";
         conn.query_row(sql, [row_id], |r| Ok((r.get(0)?, r.get(1)?))).optional().map_err(|_| AppError::Storage)
     }

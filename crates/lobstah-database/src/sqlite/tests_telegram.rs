@@ -42,9 +42,9 @@ fn the_table_holds_one_row_only() {
     store.set_telegram_offset(4).unwrap();
     drop(store);
     let conn = Connection::open(&path).unwrap();
-    let rows: i64 = conn.query_row("SELECT count(*) FROM telegram_state", [], |r| r.get(0)).unwrap();
+    let rows: i64 = conn.query_row("SELECT count(*) FROM channel_state", [], |r| r.get(0)).unwrap();
     assert_eq!(rows, 1);
-    assert!(conn.execute("INSERT INTO telegram_state (id, next_offset) VALUES (2, 1)", []).is_err());
+    assert!(conn.execute("INSERT INTO channel_state (channel, next_offset) VALUES ('telegram', 1)", []).is_err());
 }
 
 #[test]
@@ -56,8 +56,8 @@ fn migration_sixteen_adds_the_table_to_a_version_fifteen_database() {
     conn.execute_batch(&format!("{old}\nPRAGMA application_id = {APPLICATION_ID}; PRAGMA user_version = 15;")).unwrap();
     drop(conn);
     let store = SqliteStore::open(&path).unwrap();
-    assert_eq!(store.schema_version().unwrap(), 22);
-    assert_eq!(MIGRATIONS.len(), 22);
+    assert_eq!(store.schema_version().unwrap(), 23);
+    assert_eq!(MIGRATIONS.len(), 23);
     store.set_telegram_offset(5).unwrap();
     assert_eq!(store.telegram_offset().unwrap(), 5);
 }

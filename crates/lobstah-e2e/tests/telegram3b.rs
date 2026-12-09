@@ -157,7 +157,7 @@ fn with_the_switch_off_delete_and_purge_call_nothing_and_no_row_exists() {
         std::thread::sleep(Duration::from_secs(1));
         assert!(fake.calls().is_empty(), "{:?}", fake.calls());
         let dump = db_dump(&sb);
-        assert!(!dump.contains("INSERT INTO telegram_outbox"), "an outbox row exists");
-        assert!(!dump.contains("INSERT INTO telegram_topics"), "a topic row exists");
+        assert!(!dump.contains("INSERT INTO channel_outbox"), "an outbox row exists");
+        assert!(!dump.contains("INSERT INTO channel_surfaces"), "a topic row exists");
     });
 }

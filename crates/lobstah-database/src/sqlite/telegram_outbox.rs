@@ -1,4 +1,4 @@
-//! The `telegram_topics` and `telegram_outbox` tables (TELEGRAM_PLAN slice T3). The outbox holds redacted text only:
+//! The `channel_surfaces` and `channel_outbox` tables (TELEGRAM_PLAN slice T3). The outbox holds redacted text only:
 //! every write takes an [`Outgoing`]. Times are Unix milliseconds. Both tables cascade with the task.
 
 use super::SqliteStore;
@@ -58,7 +58,7 @@ fn storage<T>(r: rusqlite::Result<T>) -> Result<T, AppError> {
 }
 
 const ROW: &str = "SELECT id, task_id, group_id, kind, text, alert, attempts, created_at, chat_id, thread_id, step
-                   FROM telegram_outbox";
+                   FROM channel_outbox";
 
 /// One head per task, and every farewell row is its own head.
 const HEAD_KEY: &str = "coalesce(task_id, 'f' || id)";
@@ -66,7 +66,7 @@ const HEAD_KEY: &str = "coalesce(task_id, 'f' || id)";
 /// Drops the oldest whole messages of plain text over the cap. Returns the ids of the rows removed.
 fn drop_over_cap(tx: &rusqlite::Transaction<'_>, task_id: &str) -> Result<Vec<i64>, AppError> {
     let cap = i64::try_from(OUTBOX_CAP_PER_TASK).unwrap_or(i64::MAX);
-    let sql = "SELECT group_id FROM telegram_outbox WHERE task_id = ?1 AND state = 'queued' AND kind = 'message'
+    let sql = "SELECT group_id FROM channel_outbox WHERE task_id = ?1 AND state = 'queued' AND kind = 'message'
                GROUP BY group_id ORDER BY group_id DESC LIMIT -1 OFFSET ?2";
     // no-mut: query_map needs &mut
     let mut stmt = storage(tx.prepare(sql))?;
@@ -76,12 +76,12 @@ fn drop_over_cap(tx: &rusqlite::Transaction<'_>, task_id: &str) -> Result<Vec<i6
     for g in groups {
         // no-mut: query_map needs &mut
         let mut ids = storage(tx.prepare(
-            "SELECT id FROM telegram_outbox WHERE task_id = ?1 AND group_id = ?2 AND kind = 'message' AND state = 'queued'",
+            "SELECT id FROM channel_outbox WHERE task_id = ?1 AND group_id = ?2 AND kind = 'message' AND state = 'queued'",
         ))?;
         let found: Vec<i64> = storage(storage(ids.query_map(params![task_id, g], |r| r.get(0)))?.collect())?;
         drop(ids);
         storage(tx.execute(
-            "DELETE FROM telegram_outbox WHERE task_id = ?1 AND group_id = ?2 AND kind = 'message' AND state = 'queued'",
+            "DELETE FROM channel_outbox WHERE task_id = ?1 AND group_id = ?2 AND kind = 'message' AND state = 'queued'",
             params![task_id, g],
         ))?;
         gone.extend(found);
@@ -125,7 +125,7 @@ impl SqliteStore {
         let tx = super::write_tx::write_tx(&conn)?;
         if let Some(k) = key {
             let used: Option<i64> = storage(
-                tx.query_row("SELECT id FROM telegram_outbox WHERE event_key = ?1", [k], |r| r.get(0)).optional(),
+                tx.query_row("SELECT id FROM channel_outbox WHERE event_key = ?1", [k], |r| r.get(0)).optional(),
             )?;
             if used.is_some() {
                 return Ok(Enqueued::default());
@@ -134,12 +134,12 @@ impl SqliteStore {
         let mut out = Enqueued::default(); // no-mut: filled row by row
         for (i, chunk) in chunks.iter().enumerate() {
             let key = if i == 0 { key } else { None };
-            let sql = "INSERT INTO telegram_outbox (task_id, kind, text, event_key, alert, created_at)
+            let sql = "INSERT INTO channel_outbox (task_id, kind, text, event_key, alert, created_at)
                        VALUES (?1, ?2, ?3, ?4, ?5, ?6)";
             storage(tx.execute(sql, params![task_id, kind, chunk.as_str(), key, i64::from(alert), now_ms]))?;
             let id = tx.last_insert_rowid();
             let group = out.ids.first().copied().unwrap_or(id);
-            storage(tx.execute("UPDATE telegram_outbox SET group_id = ?1 WHERE id = ?2", [group, id]))?;
+            storage(tx.execute("UPDATE channel_outbox SET group_id = ?1 WHERE id = ?2", [group, id]))?;
             out.ids.push(id);
         }
         out.dropped = drop_over_cap(&tx, task_id)?;
@@ -157,9 +157,9 @@ impl SqliteStore {
     pub fn telegram_queue_farewell(&self, task_id: &str, title: &Outgoing, now_ms: i64) -> Result<bool, AppError> {
         let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
         let sql =
-            "INSERT OR IGNORE INTO telegram_outbox (task_id, kind, text, event_key, chat_id, thread_id, created_at)
+            "INSERT OR IGNORE INTO channel_outbox (task_id, kind, text, event_key, chat_id, thread_id, created_at)
                    SELECT NULL, 'farewell', ?2, 'farewell:' || chat_id || ':' || thread_id, chat_id, thread_id, ?3
-                   FROM telegram_topics WHERE task_id = ?1";
+                   FROM channel_surfaces WHERE task_id = ?1";
         let n = storage(conn.execute(sql, params![task_id, title.as_str(), now_ms]))?;
         Ok(n > 0)
     }
@@ -171,7 +171,7 @@ impl SqliteStore {
     /// Fails with [`AppError::Storage`].
     pub fn telegram_set_step(&self, id: i64, step: u32) -> Result<(), AppError> {
         let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
-        storage(conn.execute("UPDATE telegram_outbox SET step = ?1 WHERE id = ?2", params![i64::from(step), id]))
+        storage(conn.execute("UPDATE channel_outbox SET step = ?1 WHERE id = ?2", params![i64::from(step), id]))
             .map(|_| ())
     }
 
@@ -184,7 +184,7 @@ impl SqliteStore {
         let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
         let sql = format!(
             "{ROW} WHERE state = 'queued' AND next_try_at <= ?1 AND id IN
-             (SELECT min(id) FROM telegram_outbox WHERE state = 'queued' GROUP BY {HEAD_KEY}) ORDER BY id"
+             (SELECT min(id) FROM channel_outbox WHERE state = 'queued' GROUP BY {HEAD_KEY}) ORDER BY id"
         );
         // no-mut: query_map needs &mut
         let mut stmt = storage(conn.prepare(&sql))?;
@@ -198,8 +198,8 @@ impl SqliteStore {
     /// Fails with [`AppError::Storage`].
     pub fn telegram_next_due(&self) -> Result<Option<i64>, AppError> {
         let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
-        let sql = "SELECT min(next_try_at) FROM telegram_outbox WHERE state = 'queued' AND id IN
-                   (SELECT min(id) FROM telegram_outbox WHERE state = 'queued' GROUP BY coalesce(task_id, 'f' || id))";
+        let sql = "SELECT min(next_try_at) FROM channel_outbox WHERE state = 'queued' AND id IN
+                   (SELECT min(id) FROM channel_outbox WHERE state = 'queued' GROUP BY coalesce(task_id, 'f' || id))";
         storage(conn.query_row(sql, [], |r| r.get::<_, Option<i64>>(0)))
     }
 
@@ -210,9 +210,9 @@ impl SqliteStore {
     /// Fails with [`AppError::Storage`].
     pub fn telegram_mark_sent(&self, id: i64) -> Result<(), AppError> {
         let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
-        storage(conn.execute("UPDATE telegram_outbox SET state = 'sent' WHERE id = ?1", [id]))?;
-        let prune = "DELETE FROM telegram_outbox WHERE state = 'sent' AND id <=
-                     (SELECT max(id) FROM telegram_outbox WHERE state = 'sent') - ?1";
+        storage(conn.execute("UPDATE channel_outbox SET state = 'sent' WHERE id = ?1", [id]))?;
+        let prune = "DELETE FROM channel_outbox WHERE state = 'sent' AND id <=
+                     (SELECT max(id) FROM channel_outbox WHERE state = 'sent') - ?1";
         storage(conn.execute(prune, [SENT_KEPT])).map(|_| ())
     }
 
@@ -223,7 +223,7 @@ impl SqliteStore {
     /// Fails with [`AppError::Storage`].
     pub fn telegram_retry(&self, id: i64, attempts: u32, next_try_ms: i64) -> Result<(), AppError> {
         let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
-        let sql = "UPDATE telegram_outbox SET attempts = ?1, next_try_at = ?2 WHERE id = ?3";
+        let sql = "UPDATE channel_outbox SET attempts = ?1, next_try_at = ?2 WHERE id = ?3";
         storage(conn.execute(sql, params![i64::from(attempts), next_try_ms, id])).map(|_| ())
     }
 
@@ -234,7 +234,7 @@ impl SqliteStore {
     /// Fails with [`AppError::Storage`].
     pub fn telegram_drop(&self, id: i64) -> Result<(), AppError> {
         let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
-        storage(conn.execute("DELETE FROM telegram_outbox WHERE id = ?1 AND state = 'queued'", [id])).map(|_| ())
+        storage(conn.execute("DELETE FROM channel_outbox WHERE id = ?1 AND state = 'queued'", [id])).map(|_| ())
     }
 
     /// Drops the queued rows of one message: the rows of the task with that group id.
@@ -244,7 +244,7 @@ impl SqliteStore {
     /// Fails with [`AppError::Storage`].
     pub fn telegram_drop_group(&self, task_id: &str, group_id: i64) -> Result<usize, AppError> {
         let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
-        let sql = "DELETE FROM telegram_outbox WHERE task_id = ?1 AND group_id = ?2 AND state = 'queued'";
+        let sql = "DELETE FROM channel_outbox WHERE task_id = ?1 AND group_id = ?2 AND state = 'queued'";
         storage(conn.execute(sql, params![task_id, group_id]))
     }
 
@@ -256,7 +256,7 @@ impl SqliteStore {
     pub fn telegram_queued(&self, task_id: &str) -> Result<usize, AppError> {
         let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
         let n: i64 = storage(conn.query_row(
-            "SELECT count(*) FROM telegram_outbox WHERE task_id = ?1 AND state = 'queued'",
+            "SELECT count(*) FROM channel_outbox WHERE task_id = ?1 AND state = 'queued'",
             [task_id],
             |r| r.get(0),
         ))?;
@@ -271,7 +271,7 @@ impl SqliteStore {
     pub fn telegram_topic(&self, task_id: &str) -> Result<Option<TopicRow>, AppError> {
         let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
         let sql = "SELECT chat_id, thread_id, current_title, closed, created_at, recreate_ok_at
-                   FROM telegram_topics WHERE task_id = ?1";
+                   FROM channel_surfaces WHERE task_id = ?1";
         let found = conn.query_row(sql, [task_id], |r| {
             Ok(TopicRow {
                 chat_id: r.get(0)?,
@@ -292,7 +292,7 @@ impl SqliteStore {
     /// Fails with [`AppError::Storage`].
     pub fn telegram_save_topic(&self, task_id: &str, t: &TopicRow, now_ms: i64) -> Result<(), AppError> {
         let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
-        let sql = "INSERT INTO telegram_topics
+        let sql = "INSERT INTO channel_surfaces
                    (task_id, chat_id, thread_id, current_title, closed, recreate_ok_at, created_at, updated_at)
                    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
                    ON CONFLICT(task_id) DO UPDATE SET chat_id = excluded.chat_id, thread_id = excluded.thread_id,
@@ -326,10 +326,10 @@ impl SqliteStore {
         now_ms: i64,
     ) -> Result<bool, AppError> {
         let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
-        let sql = "INSERT INTO telegram_topics
+        let sql = "INSERT INTO channel_surfaces
                    (task_id, chat_id, thread_id, current_title, closed, recreate_ok_at, created_at, updated_at)
                    SELECT ?1, ?2, ?3, '', 0, 0, ?4, ?4
-                   WHERE NOT EXISTS (SELECT 1 FROM telegram_topics WHERE chat_id = ?2 AND thread_id = ?3)
+                   WHERE NOT EXISTS (SELECT 1 FROM channel_surfaces WHERE chat_id = ?2 AND thread_id = ?3)
                    ON CONFLICT(task_id) DO NOTHING";
         let n = storage(conn.execute(sql, params![task_id, chat_id, thread_id, now_ms]))?;
         Ok(n > 0)
@@ -342,7 +342,7 @@ impl SqliteStore {
     /// Fails with [`AppError::Storage`].
     pub fn telegram_forget_topic(&self, task_id: &str) -> Result<(), AppError> {
         let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
-        storage(conn.execute("DELETE FROM telegram_topics WHERE task_id = ?1", [task_id])).map(|_| ())
+        storage(conn.execute("DELETE FROM channel_surfaces WHERE task_id = ?1", [task_id])).map(|_| ())
     }
 
     /// Stores the title Telegram confirmed.
@@ -352,7 +352,7 @@ impl SqliteStore {
     /// Fails with [`AppError::Storage`].
     pub fn telegram_set_title(&self, task_id: &str, title: &str, now_ms: i64) -> Result<(), AppError> {
         let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
-        let sql = "UPDATE telegram_topics SET current_title = ?1, updated_at = ?2 WHERE task_id = ?3";
+        let sql = "UPDATE channel_surfaces SET current_title = ?1, updated_at = ?2 WHERE task_id = ?3";
         storage(conn.execute(sql, params![title, now_ms, task_id])).map(|_| ())
     }
 
@@ -363,7 +363,7 @@ impl SqliteStore {
     /// Fails with [`AppError::Storage`].
     pub fn telegram_set_closed(&self, task_id: &str, closed: bool, now_ms: i64) -> Result<(), AppError> {
         let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
-        let sql = "UPDATE telegram_topics SET closed = ?1, updated_at = ?2 WHERE task_id = ?3";
+        let sql = "UPDATE channel_surfaces SET closed = ?1, updated_at = ?2 WHERE task_id = ?3";
         storage(conn.execute(sql, params![i64::from(closed), now_ms, task_id])).map(|_| ())
     }
 
@@ -374,7 +374,7 @@ impl SqliteStore {
     /// Fails with [`AppError::Storage`].
     pub fn telegram_set_recreate_ok_at(&self, task_id: &str, at_ms: i64, now_ms: i64) -> Result<(), AppError> {
         let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
-        let sql = "UPDATE telegram_topics SET recreate_ok_at = ?1, updated_at = ?2 WHERE task_id = ?3";
+        let sql = "UPDATE channel_surfaces SET recreate_ok_at = ?1, updated_at = ?2 WHERE task_id = ?3";
         storage(conn.execute(sql, params![at_ms, now_ms, task_id])).map(|_| ())
     }
 

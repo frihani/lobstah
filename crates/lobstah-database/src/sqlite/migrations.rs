@@ -182,4 +182,23 @@ pub(super) const MIGRATIONS: &[&str] = &[
     ALTER TABLE interactions ADD COLUMN payload TEXT;",
     // The topic icon last set, as `Icon::code`. 0 means not known: the icon pass sets it at its next run.
     "ALTER TABLE telegram_topics ADD COLUMN icon INTEGER NOT NULL DEFAULT 0;",
+    // Channel tables (CHANNEL_PLAN slice S1): the four `telegram_*` tables get `channel_*` names and a `channel` column.
+    // Existing rows are Telegram rows. Renames rewrite the foreign keys that point at the tables. Indexes are
+    // recreated under new names. `channel_state` holds one cursor row per channel: it is rebuilt, rows copied first.
+    "ALTER TABLE telegram_cards RENAME TO channel_cards;
+    ALTER TABLE telegram_outbox RENAME TO channel_outbox;
+    ALTER TABLE telegram_topics RENAME TO channel_surfaces;
+    ALTER TABLE channel_cards ADD COLUMN channel TEXT NOT NULL DEFAULT 'telegram';
+    ALTER TABLE channel_outbox ADD COLUMN channel TEXT NOT NULL DEFAULT 'telegram';
+    ALTER TABLE channel_surfaces ADD COLUMN channel TEXT NOT NULL DEFAULT 'telegram';
+    DROP INDEX telegram_outbox_task;
+    CREATE INDEX channel_outbox_task ON channel_outbox (task_id, state, id);
+    DROP INDEX telegram_cards_task;
+    CREATE INDEX channel_cards_task ON channel_cards (task_id, kind, state);
+    CREATE TABLE channel_state (
+        channel TEXT NOT NULL PRIMARY KEY,
+        next_offset INTEGER NOT NULL
+    ) STRICT;
+    INSERT INTO channel_state (channel, next_offset) SELECT 'telegram', next_offset FROM telegram_state;
+    DROP TABLE telegram_state;",
 ];
