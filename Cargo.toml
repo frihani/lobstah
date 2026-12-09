@@ -21,7 +21,7 @@ lobstah-telegram = { path = "crates/lobstah-telegram", version = "0.1.0" }
 serde_json = "=1.0.157"
 rustix = { version = "=1.1.6", features = ["fs", "process"] }
 signal-hook = "=0.3.18"
-serde = { version = "=1.0.229", features = ["derive"] }
+serde = { version = "=1.0.230", features = ["derive"] }
 rusqlite = { version = "=0.41.0", features = ["bundled"] }
 # ureq: blocking HTTP. rustls only (no gzip, cookies, charset, native-tls, socks), ring provider, bundled webpki roots.
 ureq = { version = "=3.5.0", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
