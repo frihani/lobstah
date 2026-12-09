@@ -67,7 +67,7 @@ fn migration_thirteen_keeps_tasks_turns_and_reminders() {
     .unwrap();
     drop(conn);
     let store = SqliteStore::open(&path).unwrap();
-    assert_eq!(store.schema_version().unwrap(), 23);
+    assert_eq!(store.schema_version().unwrap(), 24);
     let got = (rows(&store, "tasks"), rows(&store, "turns"), rows(&store, "reminders"));
     assert_eq!(got, (1, 1, 1));
     assert_eq!((rows(&store, "queued_inputs"), rows(&store, "injection_markers")), (0, 0));

@@ -4,6 +4,7 @@
 //! `payload` is local only and never sent. The outbox row of a card holds the keyboard.
 
 use super::SqliteStore;
+use super::refs::{self, Opt, Ref};
 use lobstah_core::telegram::Outgoing;
 use lobstah_tasks::AppError;
 use rusqlite::{OptionalExtension, params};
@@ -29,16 +30,16 @@ pub struct RowCard {
     pub keyboard: String,
 }
 
-const COLS: &str = "id, task_id, kind, chat_id, thread_id, message_id, payload, state, created_at";
+const COLS: &str = "id, task_id, kind, area_ref, thread_ref, message_ref, payload, state, created_at";
 
 fn card(r: &rusqlite::Row<'_>) -> rusqlite::Result<CardRow> {
     Ok(CardRow {
         id: r.get(0)?,
         task_id: r.get(1)?,
         kind: r.get(2)?,
-        chat_id: r.get(3)?,
-        thread_id: r.get(4)?,
-        message_id: r.get(5)?,
+        chat_id: refs::col(r, 3)?,
+        thread_id: refs::col(r, 4)?,
+        message_id: refs::col_opt(r, 5)?,
         payload: r.get(6)?,
         state: r.get(7)?,
         created_at: r.get(8)?,
@@ -61,9 +62,9 @@ impl SqliteStore {
         now_ms: i64,
     ) -> Result<i64, AppError> {
         let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
-        let sql = "INSERT INTO channel_cards (task_id, kind, chat_id, thread_id, payload, created_at)
+        let sql = "INSERT INTO channel_cards (task_id, kind, area_ref, thread_ref, payload, created_at)
                    VALUES (?1, ?2, ?3, ?4, ?5, ?6)";
-        conn.execute(sql, params![task_id, kind, chat_id, thread_id, payload, now_ms])
+        conn.execute(sql, params![task_id, kind, Ref(chat_id), Ref(thread_id), payload, now_ms])
             .map_err(|_| AppError::Storage)?;
         Ok(conn.last_insert_rowid())
     }
@@ -75,7 +76,7 @@ impl SqliteStore {
     /// Fails with [`AppError::Storage`].
     pub fn telegram_card_set_message(&self, id: i64, message_id: i64) -> Result<(), AppError> {
         let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
-        conn.execute("UPDATE channel_cards SET message_id = ?2 WHERE id = ?1", params![id, message_id])
+        conn.execute("UPDATE channel_cards SET message_ref = ?2 WHERE id = ?1", params![id, Ref(message_id)])
             .map(|_| ())
             .map_err(|_| AppError::Storage)
     }
@@ -107,10 +108,10 @@ impl SqliteStore {
         let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
         let sql = format!(
             "UPDATE channel_cards SET state = 'used'
-             WHERE id = ?1 AND state = 'open' AND chat_id = ?2 AND thread_id = ?3 AND message_id = ?4
+             WHERE id = ?1 AND state = 'open' AND area_ref = ?2 AND thread_ref = ?3 AND message_ref = ?4
              RETURNING {COLS}"
         );
-        conn.query_row(&sql, params![id, chat_id, thread_id, message_id], card)
+        conn.query_row(&sql, params![id, Ref(chat_id), Ref(thread_id), Ref(message_id)], card)
             .optional()
             .map_err(|_| AppError::Storage)
     }
@@ -161,9 +162,10 @@ impl SqliteStore {
         now_ms: i64,
     ) -> Result<(), AppError> {
         let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
-        let sql = "INSERT INTO channel_outbox (task_id, kind, text, chat_id, thread_id, keyboard, card_id, created_at)
+        let sql =
+            "INSERT INTO channel_outbox (task_id, kind, text, area_ref, thread_ref, keyboard, card_id, created_at)
                    VALUES (NULL, 'message', ?1, ?2, ?3, ?4, ?5, ?6)";
-        conn.execute(sql, params![text.as_str(), chat_id, thread_id, keyboard, card_id, now_ms])
+        conn.execute(sql, params![text.as_str(), Opt(chat_id), Opt(thread_id), keyboard, card_id, now_ms])
             .map(|_| ())
             .map_err(|_| AppError::Storage)
     }

@@ -6,7 +6,7 @@ use rusqlite::types::Value;
 use std::fs;
 use std::path::PathBuf;
 
-struct Dir(PathBuf);
+pub(super) struct Dir(pub(super) PathBuf);
 
 impl Drop for Dir {
     fn drop(&mut self) {
@@ -14,7 +14,7 @@ impl Drop for Dir {
     }
 }
 
-fn dir(name: &str) -> Dir {
+pub(super) fn dir(name: &str) -> Dir {
     let d = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../target/test-tmp")
         .join(format!("chan-{}-{name}", std::process::id()));
@@ -45,12 +45,20 @@ INSERT INTO telegram_outbox (id, task_id, chat_id, thread_id, kind, text, event_
          (9, 't2', -100, 12, 'message', 'gone', 'ev-9', 'sent', 0, 0, 53, NULL, 2, NULL);
 DELETE FROM telegram_outbox WHERE id = 9;";
 
-fn build_v22(path: &Path) {
+pub(super) fn build_v22(path: &Path) {
     let old = MIGRATIONS[..22].join("\n");
     let conn = Connection::open(path).unwrap();
     conn.pragma_update(None, "foreign_keys", true).unwrap();
     conn.execute_batch(&format!("{old}\nPRAGMA application_id = {APPLICATION_ID}; PRAGMA user_version = 22;")).unwrap();
     conn.execute_batch(ROWS).unwrap();
+}
+
+/// Builds a version 22 database and applies only migration 23.
+pub(super) fn build_v23(path: &Path) {
+    build_v22(path);
+    let conn = open_raw(path);
+    let sql = format!("BEGIN; {}\nPRAGMA user_version = 23; COMMIT;", MIGRATIONS[22]);
+    conn.execute_batch(&sql).unwrap();
 }
 
 fn dump(conn: &Connection, table: &str, keep: usize) -> Vec<Vec<String>> {
@@ -65,11 +73,11 @@ fn dump(conn: &Connection, table: &str, keep: usize) -> Vec<Vec<String>> {
     rows.map(|r| r.unwrap().into_iter().take(keep).collect()).collect()
 }
 
-fn count(conn: &Connection, sql: &str) -> i64 {
+pub(super) fn count(conn: &Connection, sql: &str) -> i64 {
     conn.query_row(sql, [], |r| r.get(0)).unwrap()
 }
 
-fn open_raw(path: &Path) -> Connection {
+pub(super) fn open_raw(path: &Path) -> Connection {
     let conn = Connection::open(path).unwrap();
     conn.pragma_update(None, "foreign_keys", true).unwrap();
     conn
@@ -87,11 +95,9 @@ fn migration_twenty_three_keeps_every_row_and_value() {
         .collect();
     assert_eq!(old[1].0.len(), 3);
     drop(before);
-    let store = SqliteStore::open(&path).unwrap();
-    assert_eq!(store.schema_version().unwrap(), 23);
-    assert_eq!(store.telegram_offset().unwrap(), 4242);
-    drop(store);
     let conn = open_raw(&path);
+    conn.execute_batch(&format!("BEGIN; {}\nPRAGMA user_version = 23; COMMIT;", MIGRATIONS[22])).unwrap();
+    assert_eq!(count(&conn, "PRAGMA user_version"), 23);
     for (i, new) in NEW_TABLES.iter().enumerate() {
         assert_eq!(dump(&conn, new, old[i].1), old[i].0, "{new} rows");
         assert_eq!(
@@ -115,8 +121,7 @@ fn migration_twenty_three_keeps_every_row_and_value() {
 fn the_outbox_sequence_continues_after_migration_twenty_three() {
     let d = dir("seq");
     let path = d.0.join("state.db");
-    build_v22(&path);
-    drop(SqliteStore::open(&path).unwrap());
+    build_v23(&path);
     let conn = open_raw(&path);
     conn.execute(
         "INSERT INTO channel_outbox (task_id, kind, text, created_at) VALUES ('t1', 'message', 'next', 60)",
@@ -133,8 +138,7 @@ fn the_outbox_sequence_continues_after_migration_twenty_three() {
 fn foreign_keys_still_hold_after_migration_twenty_three() {
     let d = dir("fk");
     let path = d.0.join("state.db");
-    build_v22(&path);
-    drop(SqliteStore::open(&path).unwrap());
+    build_v23(&path);
     let conn = open_raw(&path);
     assert_eq!(count(&conn, "SELECT count(*) FROM pragma_foreign_key_check"), 0);
     let targets = |table: &str| -> Vec<String> {

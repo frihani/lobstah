@@ -30,13 +30,13 @@ impl SqliteStore {
     /// Fails with [`AppError::Storage`].
     pub fn telegram_topics_working(&self, limit: usize) -> Result<Vec<(i64, i64)>, AppError> {
         let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
-        let sql = "SELECT tt.chat_id, tt.thread_id FROM tasks t JOIN channel_surfaces tt ON tt.task_id = t.id
+        let sql = "SELECT tt.area_ref, tt.thread_ref FROM tasks t JOIN channel_surfaces tt ON tt.task_id = t.id
                    WHERE t.lifecycle = 'OPEN' AND tt.closed = 0
                      AND (t.runtime = 'STARTING' OR (t.runtime = 'LIVE' AND t.turn = 'WORKING'))
                    ORDER BY t.id LIMIT ?1";
         let mut stmt = conn.prepare(sql).map_err(|_| AppError::Storage)?; // no-mut: query_map needs &mut
         let rows = stmt
-            .query_map([i64::try_from(limit).unwrap_or(i64::MAX)], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))
+            .query_map([i64::try_from(limit).unwrap_or(i64::MAX)], |r| Ok((refs::col(r, 0)?, refs::col(r, 1)?)))
             .map_err(|_| AppError::Storage)?;
         rows.collect::<Result<Vec<_>, _>>().map_err(|_| AppError::Storage)
     }
@@ -73,14 +73,14 @@ impl SqliteStore {
             def = Icon::Default.code(),
         );
         let sql = format!(
-            "SELECT tt.task_id, tt.chat_id, tt.thread_id, t.lifecycle, t.turn, tt.icon
+            "SELECT tt.task_id, tt.area_ref, tt.thread_ref, t.lifecycle, t.turn, tt.icon
              FROM tasks t JOIN channel_surfaces tt ON tt.task_id = t.id
              WHERE tt.closed = 0 AND tt.icon <> ({wanted}) ORDER BY t.id LIMIT ?1"
         );
         let mut stmt = conn.prepare(&sql).map_err(|_| AppError::Storage)?; // no-mut: query_map needs &mut
         let rows = stmt
             .query_map([i64::try_from(limit).unwrap_or(i64::MAX)], |r| {
-                let ids = (r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?);
+                let ids = (r.get::<_, String>(0)?, refs::col(r, 1)?, refs::col(r, 2)?);
                 Ok((ids, r.get::<_, String>(3)?, r.get::<_, String>(4)?, r.get::<_, i64>(5)?))
             })
             .map_err(|_| AppError::Storage)?;
@@ -116,7 +116,7 @@ impl SqliteStore {
     /// Fails with [`AppError::Storage`].
     pub fn telegram_offset(&self) -> Result<i64, AppError> {
         let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
-        conn.query_row("SELECT next_offset FROM channel_state WHERE channel = 'telegram'", [], |r| r.get::<_, i64>(0))
+        conn.query_row("SELECT cursor FROM channel_state WHERE channel = 'telegram'", [], |r| refs::col(r, 0))
             .optional()
             .map(|v| v.unwrap_or(0))
             .map_err(|_| AppError::Storage)
@@ -130,15 +130,17 @@ impl SqliteStore {
     pub fn set_telegram_offset(&self, next: i64) -> Result<(), AppError> {
         let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
         conn.execute(
-            "INSERT INTO channel_state (channel, next_offset) VALUES ('telegram', ?1)
-             ON CONFLICT(channel) DO UPDATE SET next_offset = max(next_offset, excluded.next_offset)",
-            [next],
+            "INSERT INTO channel_state (channel, cursor) VALUES ('telegram', ?1)
+             ON CONFLICT(channel) DO UPDATE SET cursor = CASE
+               WHEN CAST(excluded.cursor AS INTEGER) > CAST(cursor AS INTEGER) THEN excluded.cursor ELSE cursor END",
+            [next.to_string()],
         )
         .map(|_| ())
         .map_err(|_| AppError::Storage)
     }
 }
 
+use super::refs::{self, Opt, Ref};
 use lobstah_core::telegram::Outgoing;
 use rusqlite::params;
 
@@ -150,8 +152,10 @@ impl SqliteStore {
     /// Fails with [`AppError::Storage`].
     pub fn telegram_task_of_thread(&self, chat_id: i64, thread_id: i64) -> Result<Option<String>, AppError> {
         let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
-        let sql = "SELECT task_id FROM channel_surfaces WHERE chat_id = ?1 AND thread_id = ?2";
-        conn.query_row(sql, params![chat_id, thread_id], |r| r.get(0)).optional().map_err(|_| AppError::Storage)
+        let sql = "SELECT task_id FROM channel_surfaces WHERE area_ref = ?1 AND thread_ref = ?2";
+        conn.query_row(sql, params![Ref(chat_id), Ref(thread_id)], |r| r.get(0))
+            .optional()
+            .map_err(|_| AppError::Storage)
     }
 
     /// Queues one silent-by-default reply for a chat and thread. The row has no task, so a delete removes nothing.
@@ -167,8 +171,10 @@ impl SqliteStore {
         now_ms: i64,
     ) -> Result<(), AppError> {
         let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
-        let sql = "INSERT INTO channel_outbox (task_id, kind, text, chat_id, thread_id, created_at)
+        let sql = "INSERT INTO channel_outbox (task_id, kind, text, area_ref, thread_ref, created_at)
                    VALUES (NULL, 'message', ?1, ?2, ?3, ?4)";
-        conn.execute(sql, params![text.as_str(), chat_id, thread_id, now_ms]).map(|_| ()).map_err(|_| AppError::Storage)
+        conn.execute(sql, params![text.as_str(), Opt(chat_id), Opt(thread_id), now_ms])
+            .map(|_| ())
+            .map_err(|_| AppError::Storage)
     }
 }

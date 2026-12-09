@@ -340,6 +340,7 @@ mod interactions;
 mod interactions_end;
 mod migrations;
 mod owner;
+mod refs;
 mod reminders;
 mod remove;
 mod rows;
@@ -363,6 +364,8 @@ pub use telegram_outbox::{Enqueued, OUTBOX_CAP_PER_TASK, OutboxRow, TopicRow};
 mod tests;
 #[cfg(test)]
 mod tests_channel;
+#[cfg(test)]
+mod tests_channel24;
 #[cfg(test)]
 mod tests_icons;
 #[cfg(test)]

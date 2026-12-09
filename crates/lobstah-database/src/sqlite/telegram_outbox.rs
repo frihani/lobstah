@@ -2,6 +2,7 @@
 //! every write takes an [`Outgoing`]. Times are Unix milliseconds. Both tables cascade with the task.
 
 use super::SqliteStore;
+use super::refs::{self, Ref};
 use lobstah_core::telegram::Outgoing;
 use lobstah_tasks::AppError;
 use rusqlite::{OptionalExtension, params};
@@ -57,7 +58,7 @@ fn storage<T>(r: rusqlite::Result<T>) -> Result<T, AppError> {
     r.map_err(|_| AppError::Storage)
 }
 
-const ROW: &str = "SELECT id, task_id, group_id, kind, text, alert, attempts, created_at, chat_id, thread_id, step
+const ROW: &str = "SELECT id, task_id, group_id, kind, text, alert, attempts, created_at, area_ref, thread_ref, step
                    FROM channel_outbox";
 
 /// One head per task, and every farewell row is its own head.
@@ -93,8 +94,8 @@ fn row(r: &rusqlite::Row<'_>) -> rusqlite::Result<OutboxRow> {
     Ok(OutboxRow {
         id: r.get(0)?,
         task_id: r.get::<_, Option<String>>(1)?.unwrap_or_default(),
-        chat_id: r.get(8)?,
-        thread_id: r.get(9)?,
+        chat_id: refs::col(r, 8)?,
+        thread_id: refs::col(r, 9)?,
         step: u32::try_from(r.get::<_, i64>(10)?).unwrap_or(0),
         group_id: r.get(2)?,
         kind: r.get(3)?,
@@ -157,8 +158,8 @@ impl SqliteStore {
     pub fn telegram_queue_farewell(&self, task_id: &str, title: &Outgoing, now_ms: i64) -> Result<bool, AppError> {
         let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
         let sql =
-            "INSERT OR IGNORE INTO channel_outbox (task_id, kind, text, event_key, chat_id, thread_id, created_at)
-                   SELECT NULL, 'farewell', ?2, 'farewell:' || chat_id || ':' || thread_id, chat_id, thread_id, ?3
+            "INSERT OR IGNORE INTO channel_outbox (task_id, kind, text, event_key, area_ref, thread_ref, created_at)
+                   SELECT NULL, 'farewell', ?2, 'farewell:' || area_ref || ':' || thread_ref, area_ref, thread_ref, ?3
                    FROM channel_surfaces WHERE task_id = ?1";
         let n = storage(conn.execute(sql, params![task_id, title.as_str(), now_ms]))?;
         Ok(n > 0)
@@ -270,12 +271,12 @@ impl SqliteStore {
     /// Fails with [`AppError::Storage`].
     pub fn telegram_topic(&self, task_id: &str) -> Result<Option<TopicRow>, AppError> {
         let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
-        let sql = "SELECT chat_id, thread_id, current_title, closed, created_at, recreate_ok_at
+        let sql = "SELECT area_ref, thread_ref, current_title, closed, created_at, recreate_ok_at
                    FROM channel_surfaces WHERE task_id = ?1";
         let found = conn.query_row(sql, [task_id], |r| {
             Ok(TopicRow {
-                chat_id: r.get(0)?,
-                thread_id: r.get(1)?,
+                chat_id: refs::col(r, 0)?,
+                thread_id: refs::col(r, 1)?,
                 title: r.get(2)?,
                 closed: r.get::<_, i64>(3)? != 0,
                 created_at: r.get(4)?,
@@ -293,16 +294,16 @@ impl SqliteStore {
     pub fn telegram_save_topic(&self, task_id: &str, t: &TopicRow, now_ms: i64) -> Result<(), AppError> {
         let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
         let sql = "INSERT INTO channel_surfaces
-                   (task_id, chat_id, thread_id, current_title, closed, recreate_ok_at, created_at, updated_at)
+                   (task_id, area_ref, thread_ref, current_title, closed, recreate_ok_at, created_at, updated_at)
                    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
-                   ON CONFLICT(task_id) DO UPDATE SET chat_id = excluded.chat_id, thread_id = excluded.thread_id,
+                   ON CONFLICT(task_id, channel) DO UPDATE SET area_ref = excluded.area_ref, thread_ref = excluded.thread_ref,
                    current_title = excluded.current_title, closed = excluded.closed,
                    recreate_ok_at = excluded.recreate_ok_at, created_at = excluded.created_at,
                    updated_at = excluded.updated_at, icon = 0";
         let args = params![
             task_id,
-            t.chat_id,
-            t.thread_id,
+            Ref(t.chat_id),
+            Ref(t.thread_id),
             t.title,
             i64::from(t.closed),
             t.recreate_ok_at,
@@ -327,11 +328,11 @@ impl SqliteStore {
     ) -> Result<bool, AppError> {
         let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
         let sql = "INSERT INTO channel_surfaces
-                   (task_id, chat_id, thread_id, current_title, closed, recreate_ok_at, created_at, updated_at)
+                   (task_id, area_ref, thread_ref, current_title, closed, recreate_ok_at, created_at, updated_at)
                    SELECT ?1, ?2, ?3, '', 0, 0, ?4, ?4
-                   WHERE NOT EXISTS (SELECT 1 FROM channel_surfaces WHERE chat_id = ?2 AND thread_id = ?3)
-                   ON CONFLICT(task_id) DO NOTHING";
-        let n = storage(conn.execute(sql, params![task_id, chat_id, thread_id, now_ms]))?;
+                   WHERE NOT EXISTS (SELECT 1 FROM channel_surfaces WHERE area_ref = ?2 AND thread_ref = ?3)
+                   ON CONFLICT(task_id, channel) DO NOTHING";
+        let n = storage(conn.execute(sql, params![task_id, Ref(chat_id), Ref(thread_id), now_ms]))?;
         Ok(n > 0)
     }
 

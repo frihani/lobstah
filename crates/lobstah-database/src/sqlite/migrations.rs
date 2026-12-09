@@ -201,4 +201,91 @@ pub(super) const MIGRATIONS: &[&str] = &[
     ) STRICT;
     INSERT INTO channel_state (channel, next_offset) SELECT 'telegram', next_offset FROM telegram_state;
     DROP TABLE telegram_state;",
+    // Channel ids as text (CHANNEL_PLAN slice S2a). `chat_id`, `thread_id`, `message_id` become `area_ref`, `thread_ref`,
+    // `message_ref` TEXT, `next_offset` becomes the text `cursor`. An outbox 0 (none) becomes ''. Each table is
+    // copied, dropped and renamed. The outbox goes first to a holding table without foreign keys: dropping `channel_cards`
+    // then cannot null `card_id`. The outbox sequence is carried so a deleted top id is never reused.
+    "CREATE TABLE channel_surfaces_n (
+        task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+        channel TEXT NOT NULL DEFAULT 'telegram',
+        area_ref TEXT NOT NULL,
+        thread_ref TEXT NOT NULL,
+        header_ref TEXT NOT NULL DEFAULT '',
+        current_title TEXT NOT NULL,
+        closed INTEGER NOT NULL DEFAULT 0 CHECK (closed IN (0, 1)),
+        recreate_ok_at INTEGER NOT NULL DEFAULT 0,
+        icon INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (task_id, channel)
+    ) STRICT;
+    INSERT INTO channel_surfaces_n (task_id, channel, area_ref, thread_ref, current_title, closed, recreate_ok_at, icon,
+        created_at, updated_at)
+        SELECT task_id, channel, CAST(chat_id AS TEXT), CAST(thread_id AS TEXT), current_title, closed, recreate_ok_at,
+        icon, created_at, updated_at FROM channel_surfaces;
+    DROP TABLE channel_surfaces;
+    ALTER TABLE channel_surfaces_n RENAME TO channel_surfaces;
+    CREATE TABLE channel_outbox_hold AS SELECT id, task_id, channel, chat_id, thread_id, step, group_id, kind, text,
+        event_key, alert, state, attempts, next_try_at, created_at, keyboard, card_id, interaction_id FROM channel_outbox;
+    CREATE TABLE channel_outbox_seq_hold AS
+        SELECT coalesce((SELECT seq FROM sqlite_sequence WHERE name = 'channel_outbox'), 0) AS seq;
+    DROP TABLE channel_outbox;
+    CREATE TABLE channel_cards_n (
+        id INTEGER PRIMARY KEY,
+        task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL CHECK (kind IN ('run', 'reopen')),
+        area_ref TEXT NOT NULL,
+        thread_ref TEXT NOT NULL,
+        message_ref TEXT,
+        payload TEXT NOT NULL,
+        state TEXT NOT NULL DEFAULT 'open' CHECK (state IN ('open', 'used', 'cancelled')),
+        created_at INTEGER NOT NULL,
+        channel TEXT NOT NULL DEFAULT 'telegram'
+    ) STRICT;
+    INSERT INTO channel_cards_n (id, task_id, kind, area_ref, thread_ref, message_ref, payload, state, created_at, channel)
+        SELECT id, task_id, kind, CAST(chat_id AS TEXT), CAST(thread_id AS TEXT), CAST(message_id AS TEXT), payload,
+        state, created_at, channel FROM channel_cards;
+    DROP TABLE channel_cards;
+    ALTER TABLE channel_cards_n RENAME TO channel_cards;
+    CREATE INDEX channel_cards_task ON channel_cards (task_id, kind, state);
+    CREATE TABLE channel_outbox (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        task_id TEXT REFERENCES tasks(id) ON DELETE CASCADE,
+        area_ref TEXT NOT NULL DEFAULT '',
+        thread_ref TEXT NOT NULL DEFAULT '',
+        step INTEGER NOT NULL DEFAULT 0 CHECK (step BETWEEN 0 AND 2),
+        group_id INTEGER NOT NULL DEFAULT 0,
+        kind TEXT NOT NULL CHECK (kind IN ('message', 'topic_active', 'topic_done', 'topic_archived', 'farewell')),
+        text TEXT NOT NULL,
+        event_key TEXT,
+        alert INTEGER NOT NULL DEFAULT 0 CHECK (alert IN (0, 1)),
+        state TEXT NOT NULL DEFAULT 'queued' CHECK (state IN ('queued', 'sent')),
+        attempts INTEGER NOT NULL DEFAULT 0,
+        next_try_at INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL,
+        keyboard TEXT,
+        card_id INTEGER REFERENCES channel_cards(id) ON DELETE SET NULL,
+        interaction_id INTEGER REFERENCES interactions(id) ON DELETE SET NULL,
+        channel TEXT NOT NULL DEFAULT 'telegram',
+        UNIQUE (channel, event_key)
+    ) STRICT;
+    INSERT INTO channel_outbox (id, task_id, area_ref, thread_ref, step, group_id, kind, text, event_key, alert, state,
+        attempts, next_try_at, created_at, keyboard, card_id, interaction_id, channel)
+        SELECT id, task_id, CASE WHEN chat_id = 0 THEN '' ELSE CAST(chat_id AS TEXT) END,
+        CASE WHEN thread_id = 0 THEN '' ELSE CAST(thread_id AS TEXT) END, step, group_id, kind, text, event_key, alert,
+        state, attempts, next_try_at, created_at, keyboard, card_id, interaction_id, channel FROM channel_outbox_hold;
+    CREATE INDEX channel_outbox_task ON channel_outbox (task_id, state, id);
+    DELETE FROM sqlite_sequence WHERE name = 'channel_outbox';
+    INSERT INTO sqlite_sequence (name, seq)
+        SELECT 'channel_outbox', max(seq, coalesce((SELECT max(id) FROM channel_outbox), 0)) FROM channel_outbox_seq_hold
+        WHERE max(seq, coalesce((SELECT max(id) FROM channel_outbox), 0)) > 0;
+    DROP TABLE channel_outbox_hold;
+    DROP TABLE channel_outbox_seq_hold;
+    CREATE TABLE channel_state_n (
+        channel TEXT NOT NULL PRIMARY KEY,
+        cursor TEXT NOT NULL
+    ) STRICT;
+    INSERT INTO channel_state_n (channel, cursor) SELECT channel, CAST(next_offset AS TEXT) FROM channel_state;
+    DROP TABLE channel_state;
+    ALTER TABLE channel_state_n RENAME TO channel_state;",
 ];
