@@ -2,11 +2,12 @@
 
 use super::migrations::MIGRATIONS;
 use super::tests_channel::{build_v22, count, dir, open_raw};
-use super::tests_channel_port::ch;
+use super::tests_channel_port::{ch, tg};
 use super::tests_channel24::{migrate_to_24, rows, text};
 use super::tests_interactions::{ended_card, open};
 use super::*;
-use lobstah_tasks::ChannelState;
+use lobstah_core::channel::ids::MessageId;
+use lobstah_tasks::{ChannelInteractionEnds, ChannelInteractions, ChannelState};
 
 const NULL: &str = "Null";
 const EXTRA: &str = "
@@ -139,14 +140,19 @@ fn the_cleared_mark_is_exactly_once_and_reads_as_the_old_negative_id() {
     let (_s, store, task) = open("m25mark");
     let a = ended_card(&store, &task, 1, 1000);
     let b = ended_card(&store, &task, 2, 100_000);
-    let first = store.interaction_take_ended(2000).unwrap();
+    let first = store.interaction_take_ended(&tg(), 2000).unwrap();
     assert_eq!(first.iter().map(|r| r.id).collect::<Vec<_>>(), [a]);
-    assert_eq!(first[0].message_id, Some(901));
-    assert!(store.interaction_take_ended(2001).unwrap().is_empty());
-    assert_eq!(store.interaction_cancel_all(2002).unwrap(), 1);
-    assert!(store.interaction_take_ended(2003).unwrap().is_empty());
-    assert_eq!(store.interaction(a).unwrap().unwrap().message_id, Some(-901), "a cleared card reads negative");
-    assert_eq!(store.interaction(b).unwrap().unwrap().message_id, None, "cancel-all leaves no message");
+    assert_eq!((first[0].message.clone(), first[0].cleared), (Some(MessageId::from_number(901)), false));
+    assert!(store.interaction_take_ended(&tg(), 2001).unwrap().is_empty());
+    assert_eq!(store.interaction_cancel_all(&tg(), 2002).unwrap(), 1);
+    assert!(store.interaction_take_ended(&tg(), 2003).unwrap().is_empty());
+    let cleared = store.interaction(&tg(), a).unwrap().unwrap();
+    assert_eq!(
+        (cleared.message, cleared.cleared),
+        (Some(MessageId::from_number(901)), true),
+        "a cleared card is marked"
+    );
+    assert_eq!(store.interaction(&tg(), b).unwrap().unwrap().message, None, "cancel-all leaves no message");
     assert!(!store.interaction_resolve(a, "allow", "telegram", 2002).unwrap(), "a cleared row cannot be answered");
     let raw = open_raw(&_s.0.join("state.db"));
     assert_eq!(count(&raw, &format!("SELECT cleared FROM interactions WHERE id = {a}")), 1);
@@ -188,9 +194,11 @@ fn a_card_cleared_before_the_upgrade_is_not_taken_again_through_the_store() {
     v24_with_extras(&path);
     migrate_to_25(&path);
     let store = SqliteStore::open(&path).unwrap();
-    assert_eq!(store.interaction(3).unwrap().unwrap().message_id, Some(-501), "the old mark reads negative");
-    assert_eq!(store.interaction(2).unwrap().unwrap().message_id, Some(500));
-    let taken = store.interaction_take_ended(1000).unwrap();
+    let old = store.interaction(&tg(), 3).unwrap().unwrap();
+    assert_eq!((old.message, old.cleared), (Some(MessageId::from_number(501)), true), "the old mark is kept");
+    let live = store.interaction(&tg(), 2).unwrap().unwrap();
+    assert_eq!((live.message, live.cleared), (Some(MessageId::from_number(500)), false));
+    let taken = store.interaction_take_ended(&tg(), 1000).unwrap();
     assert!(taken.iter().all(|r| r.id != 3), "a cleared card is taken again");
-    assert!(store.interaction_take_ended(1001).unwrap().iter().all(|r| r.id != 3));
+    assert!(store.interaction_take_ended(&tg(), 1001).unwrap().iter().all(|r| r.id != 3));
 }

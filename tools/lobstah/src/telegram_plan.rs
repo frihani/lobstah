@@ -8,9 +8,8 @@ use lobstah_core::channel::button::Action;
 use lobstah_core::channel::permission::ANSWERED_LINE;
 use lobstah_core::channel::plan::{APPROVED_LINE, BUTTONS, CHANGE_LINE, approves, card_text, note_text};
 use lobstah_core::ids::TaskId;
-use lobstah_database::{InteractionRow, NewPermission};
 use lobstah_tasks::ChannelSurfaces;
-use lobstah_tasks::Opened;
+use lobstah_tasks::{ChannelInteractions, InteractionRow, NewInteraction, Opened};
 use lobstah_telegram::callback::{self, Callback};
 use lobstah_telegram::ids;
 use lobstah_telegram::{Button, CallbackFacts, keyboard_json};
@@ -18,6 +17,7 @@ use lobstah_telegram::{Button, CallbackFacts, keyboard_json};
 use super::{HOOK_SLACK_MS, Notify, now_ms};
 use crate::telegram_card::Tap;
 use crate::telegram_handler::{Handler, To};
+use crate::telegram_rows::{interaction_here, interaction_thread, place};
 
 /// The two buttons in order. The data is `p:<id>:<index>` and holds no text.
 fn keyboard(id: i64) -> String {
@@ -43,7 +43,16 @@ impl Notify {
             self.store.surface_thread(&ids::CHANNEL, id.as_str()).ok().flatten().as_ref().and_then(ids::ids_of)?;
         let now_ms = now_ms();
         let expires_at = now_ms.saturating_add(self.permission_expiry_ms);
-        let new = NewPermission { task_id: id.as_str(), session_id: session, chat_id, thread_id, now_ms, expires_at };
+        let (area, thread) = place(chat_id, thread_id);
+        let new = NewInteraction {
+            channel: &ids::CHANNEL,
+            task_id: id.as_str(),
+            session_id: session,
+            area: area.as_ref(),
+            thread: thread.as_ref(),
+            now_ms,
+            expires_at,
+        };
         let Ok(interaction) = self.store.interaction_open_plan(&new, &card_text(path, plan), keyboard) else {
             (self.log)(&format!("telegram: a plan card could not be queued for task {id}"));
             return None;
@@ -64,8 +73,16 @@ impl Notify {
             return;
         };
         let now_ms = now_ms();
-        let new =
-            NewPermission { task_id: id.as_str(), session_id: session, chat_id, thread_id, now_ms, expires_at: now_ms };
+        let (area, thread) = place(chat_id, thread_id);
+        let new = NewInteraction {
+            channel: &ids::CHANNEL,
+            task_id: id.as_str(),
+            session_id: session,
+            area: area.as_ref(),
+            thread: thread.as_ref(),
+            now_ms,
+            expires_at: now_ms,
+        };
         if self.store.interaction_note_plan(&new, &note_text()).is_ok() {
             let _ = self.wake.send(());
         } else {
@@ -84,9 +101,7 @@ pub(crate) fn decide(cb: &Callback, row: Option<&InteractionRow>, tap: &Tap, now
         && row.state == "pending"
         && now < row.expires_at
         && Some(row.id) == i64::try_from(cb.card_id).ok()
-        && row.chat_id == tap.chat_id
-        && Some(row.thread_id) == tap.thread_id
-        && row.message_id == Some(tap.message_id);
+        && interaction_here(row, tap);
     if here { approves(cb.index) } else { None }
 }
 
@@ -108,7 +123,9 @@ impl Handler {
         self.clear_buttons(cb.chat_id, cb.message_id);
         self.answer(cb, line);
         if let Some(row) = row {
-            self.say(&To::Thread(row.thread_id), line);
+            if let Some(thread) = interaction_thread(row) {
+                self.say(&To::Thread(thread), line);
+            }
             if self.state.tasks().permission_answered(&row.task_id).is_err() {
                 (self.log)("telegram: the turn did not leave PERMISSION");
             }
@@ -129,9 +146,10 @@ mod tests {
             kind: kind.to_owned(),
             state: "pending".to_owned(),
             answer: None,
-            chat_id: 9,
-            thread_id: 3,
-            message_id: Some(77),
+            area: ids::area_opt(9),
+            thread: ids::thread_opt(3),
+            message: Some(ids::message(77)),
+            cleared: false,
             expires_at: 1000,
         }
     }
@@ -162,7 +180,7 @@ mod tests {
         ] {
             assert_eq!(decide(&cb(Action::Perm, 0), Some(&r), &other, 10), None);
         }
-        let none = InteractionRow { message_id: None, ..r.clone() };
+        let none = InteractionRow { message: None, ..r.clone() };
         assert_eq!(decide(&cb(Action::Perm, 0), Some(&none), &tap(), 10), None);
         for state in ["resolved", "cancelled", "expired"] {
             let done = InteractionRow { state: state.to_owned(), ..r.clone() };

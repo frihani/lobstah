@@ -10,7 +10,9 @@ use lobstah_core::channel::{MESSAGE_UNITS, Outgoing, Phase, split};
 use lobstah_core::ids::TaskId;
 use lobstah_core::task::Lifecycle;
 use lobstah_database::SqliteStore;
-use lobstah_tasks::{ChannelOutbox, ChannelSurfaces, Log, NewRows, Notifier, SurfaceRow};
+use lobstah_tasks::{
+    ChannelCards, ChannelInteractionEnds, ChannelOutbox, ChannelSurfaces, Log, NewRows, Notifier, SurfaceRow,
+};
 use lobstah_telegram::{OutboxStore, Rest, RowKind, StoreFault, Topic, TopicStore, ids};
 
 use crate::telegram_rows::row_of;
@@ -56,18 +58,19 @@ impl OutboxStore for Db {
         self.store.set_outbox_step(&ids::CHANNEL, id, step).map_err(|_| StoreFault)
     }
     fn card_of(&self, row_id: i64) -> Result<Option<lobstah_telegram::CardSend>, StoreFault> {
-        if let Some((id, keyboard)) = self.store.interaction_row_card(row_id).map_err(|_| StoreFault)? {
+        if let Some((id, keyboard)) = self.store.interaction_row_card(&ids::CHANNEL, row_id).map_err(|_| StoreFault)? {
             return Ok(Some(lobstah_telegram::CardSend { card_id: -id, keyboard }));
         }
         let found = self.store.outbox_row_card(&ids::CHANNEL, row_id).map_err(|_| StoreFault)?;
         Ok(found.map(|c| lobstah_telegram::CardSend { card_id: c.card_id, keyboard: c.keyboard }))
     }
     fn card_sent(&self, card_id: i64, message_id: i64) -> Result<(), StoreFault> {
+        let message = ids::message(message_id);
         // A negative card id names an interaction card.
         if card_id < 0 {
-            return self.store.interaction_set_message(card_id.saturating_neg(), message_id).map_err(|_| StoreFault);
+            return self.store.interaction_set_message(card_id.saturating_neg(), &message).map_err(|_| StoreFault);
         }
-        self.store.telegram_card_set_message(card_id, message_id).map_err(|_| StoreFault)
+        self.store.card_set_message(&ids::CHANNEL, card_id, &message).map_err(|_| StoreFault)
     }
 }
 
@@ -343,7 +346,7 @@ impl Notifier for Notify {
     }
 
     fn turn_ended(&self, id: &TaskId) {
-        if self.store.interaction_cancel_task(id.as_str(), now_ms()).is_err() {
+        if self.store.interaction_cancel_task(&ids::CHANNEL, id.as_str(), now_ms()).is_err() {
             (self.log)("telegram: interactions not cancelled");
         }
     }

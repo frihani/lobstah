@@ -6,13 +6,14 @@
 //! tap cannot run the command twice. The command is read from the stored payload at tap time, never from the tap.
 
 use lobstah_core::channel::button::{Action, label};
-use lobstah_database::CardRow;
-use lobstah_tasks::{AppError, RunSource};
+use lobstah_tasks::{AppError, CardRow, ChannelCards, RunSource};
 use lobstah_telegram::callback;
+use lobstah_telegram::ids;
 use lobstah_telegram::{BotClient, BotTransport, Button, CallbackFacts, keyboard_json};
 
 use crate::telegram_command::FAILED;
 use crate::telegram_handler::{Handler, To};
+use crate::telegram_rows::{card_here, card_shown, card_thread, tapped};
 
 pub const NO_RECENT: &str = "No recent command to run.";
 pub const TAP_LINE: &str = "Tap a command to run it.";
@@ -93,12 +94,7 @@ pub(crate) fn decide(data: Option<&str>, card: Option<&CardRow>, tap: &Tap) -> D
         return Decision::Handled;
     }
     let (Some(card), Ok(card_id)) = (card, i64::try_from(cb.card_id)) else { return Decision::Handled };
-    let here = card.id == card_id
-        && card.kind == RUN
-        && card.state == "open"
-        && card.chat_id == tap.chat_id
-        && Some(card.thread_id) == tap.thread_id
-        && card.message_id == Some(tap.message_id);
+    let here = card.id == card_id && card.kind == RUN && card.state == "open" && card_here(card, tap);
     let index = usize::try_from(cb.index).unwrap_or(usize::MAX);
     if here && index < commands_of(&card.payload).len() { Decision::Run { card_id, index } } else { Decision::Handled }
 }
@@ -138,7 +134,7 @@ impl Handler {
             return self.question_tap(cb, &q, &tap);
         }
         let id = cb.data.as_deref().and_then(callback::parse).and_then(|c| i64::try_from(c.card_id).ok());
-        let card = match id.map(|id| self.store.telegram_card(id)) {
+        let card = match id.map(|id| self.store.card(&ids::CHANNEL, id)) {
             Some(Err(_)) => {
                 (self.log)("telegram: the card lookup failed");
                 return self.answer(cb, ANSWER_NOT_RUN);
@@ -157,8 +153,8 @@ impl Handler {
         let Decision::Run { card_id, index } = decide(cb.data.as_deref(), card.as_ref(), &tap) else {
             return self.answer(cb, ANSWER_HANDLED);
         };
-        let taken =
-            self.store.telegram_card_take(card_id, cb.chat_id, card.as_ref().map_or(0, |c| c.thread_id), cb.message_id);
+        let thread = card.as_ref().map_or_else(|| ids::thread(0), |c| c.surface.thread.clone());
+        let taken = self.store.card_take(card_id, &tapped(cb.chat_id, &thread, cb.message_id));
         let row = match taken {
             Ok(Some(row)) => row,
             Ok(None) => return self.answer(cb, ANSWER_HANDLED),
@@ -175,7 +171,9 @@ impl Handler {
             Ok(_) => self.answer(cb, ANSWER_RUNNING),
             Err(e) => {
                 self.answer(cb, ANSWER_NOT_RUN);
-                self.say(&To::Thread(row.thread_id), run_refusal(&e));
+                if let Some(thread) = card_thread(&row) {
+                    self.say(&To::Thread(thread), run_refusal(&e));
+                }
             }
         }
     }
@@ -191,13 +189,13 @@ impl Handler {
         }
         let Ok(payload) = serde_json::to_string(&commands) else { return self.say(to, FAILED) };
         let now = crate::telegram_outbox::now_ms();
-        let made = self.store.telegram_card_cancel_open(task_id, RUN).and_then(|old| {
+        let made = self.store.card_cancel_open(&ids::CHANNEL, task_id, RUN).and_then(|old| {
             for card in old {
-                if let Some(message) = card.message_id {
-                    self.clear_buttons(card.chat_id, message);
+                if let Some((chat, message)) = card_shown(&card) {
+                    self.clear_buttons(chat, message);
                 }
             }
-            self.store.telegram_card_create(task_id, RUN, self.chat_id, thread, &payload, now)
+            self.store.card_create(task_id, RUN, &ids::surface(self.chat_id, thread), &payload, now)
         });
         let Ok(card_id) = made else { return self.say(to, FAILED) };
         let buttons: Vec<Button> = commands
@@ -223,9 +221,8 @@ mod tests {
             id: 4,
             task_id: "t".into(),
             kind: "run".into(),
-            chat_id: 5,
-            thread_id: 7,
-            message_id: Some(90),
+            surface: ids::surface(5, 7),
+            message: Some(ids::message(90)),
             payload: r#"["a","b","c"]"#.into(),
             state: state.into(),
             created_at: 1,
@@ -260,7 +257,7 @@ mod tests {
         for state in ["used", "cancelled"] {
             assert_eq!(decide(Some("r:4:0"), Some(&card(state)), &TAP), Decision::Handled);
         }
-        let unsent = CardRow { message_id: None, ..open };
+        let unsent = CardRow { message: None, ..open };
         assert_eq!(decide(Some("r:4:0"), Some(&unsent), &TAP), Decision::Handled);
     }
 

@@ -6,7 +6,6 @@
 
 use lobstah_core::channel::button::Action;
 use lobstah_core::task::Lifecycle;
-use lobstah_database::CardRow;
 use lobstah_tasks::{AppError, Sent};
 use lobstah_telegram::callback;
 use lobstah_telegram::{Button, CallbackFacts, keyboard_json};
@@ -14,6 +13,9 @@ use lobstah_telegram::{Button, CallbackFacts, keyboard_json};
 use crate::telegram_card::{ANSWER_HANDLED, Tap};
 use crate::telegram_handler::{Handler, SEND_FAILED, To};
 use crate::telegram_outbox::now_ms;
+use crate::telegram_rows::{card_here, card_shown, card_thread, tapped};
+use lobstah_tasks::{CardRow, ChannelCards};
+use lobstah_telegram::ids;
 
 pub const DONE_LINE: &str = "This task is marked done.";
 pub const ARCHIVED_LINE: &str = "This task is archived.";
@@ -74,9 +76,7 @@ pub(crate) fn decide_reopen(data: Option<&str>, card: Option<&CardRow>, tap: &Ta
         && card.id == card_id
         && card.kind == REOPEN
         && card.state == "open"
-        && card.chat_id == tap.chat_id
-        && Some(card.thread_id) == tap.thread_id
-        && card.message_id == Some(tap.message_id);
+        && card_here(card, tap);
     match (here, cb.index) {
         (true, REOPEN_INDEX) => ReopenDecision::Reopen { card_id },
         (true, CANCEL_INDEX) => ReopenDecision::Cancel { card_id },
@@ -91,13 +91,13 @@ impl Handler {
         let Ok(task) = self.state.tasks().get_task(selector) else { return self.say(to, SEND_FAILED) };
         let line = if task.lifecycle == Lifecycle::Archived { ARCHIVED_LINE } else { DONE_LINE };
         let now = now_ms();
-        let made = self.store.telegram_card_cancel_open(task.id.as_str(), REOPEN).and_then(|old| {
+        let made = self.store.card_cancel_open(&ids::CHANNEL, task.id.as_str(), REOPEN).and_then(|old| {
             for card in old {
-                if let Some(message) = card.message_id {
-                    self.clear_buttons(card.chat_id, message);
+                if let Some((chat, message)) = card_shown(&card) {
+                    self.clear_buttons(chat, message);
                 }
             }
-            self.store.telegram_card_create(task.id.as_str(), REOPEN, self.chat_id, thread, text, now)
+            self.store.card_create(task.id.as_str(), REOPEN, &ids::surface(self.chat_id, thread), text, now)
         });
         let Ok(card_id) = made else { return self.say(to, SEND_FAILED) };
         if !self.notify.card(thread, line, &keyboard_json(&buttons(card_id)), card_id) {
@@ -112,7 +112,7 @@ impl Handler {
             ReopenDecision::Reopen { card_id } => (card_id, true),
             ReopenDecision::Cancel { card_id } => (card_id, false),
         };
-        let taken = self.store.telegram_card_take(card_id, cb.chat_id, card.thread_id, cb.message_id);
+        let taken = self.store.card_take(card_id, &tapped(cb.chat_id, &card.surface.thread, cb.message_id));
         let row = match taken {
             Ok(Some(row)) => row,
             Ok(None) => return self.answer(cb, ANSWER_HANDLED),
@@ -128,8 +128,10 @@ impl Handler {
         let done = self.state.tasks().reopen_with_input(&row.task_id, &row.payload, "telegram");
         let (answer, said) = reopen_reply(&done);
         self.answer(cb, answer);
-        if let Some(line) = said {
-            self.say(&To::Thread(row.thread_id), line);
+        if let Some(line) = said
+            && let Some(thread) = card_thread(&row)
+        {
+            self.say(&To::Thread(thread), line);
         }
     }
 }
@@ -158,9 +160,8 @@ mod tests {
             id: 4,
             task_id: "t".into(),
             kind: REOPEN.into(),
-            chat_id: 5,
-            thread_id: 7,
-            message_id: Some(90),
+            surface: ids::surface(5, 7),
+            message: Some(ids::message(90)),
             payload: "hello".into(),
             state: state.into(),
             created_at: 1,
@@ -209,7 +210,7 @@ mod tests {
         for state in ["used", "cancelled"] {
             assert_eq!(decide_reopen(Some("r:4:0"), Some(&card(state)), &TAP), ReopenDecision::Handled);
         }
-        let unsent = CardRow { message_id: None, ..open.clone() };
+        let unsent = CardRow { message: None, ..open.clone() };
         assert_eq!(decide_reopen(Some("r:4:0"), Some(&unsent), &TAP), ReopenDecision::Handled);
         let run = CardRow { kind: "run".into(), ..open };
         assert_eq!(decide_reopen(Some("r:4:0"), Some(&run), &TAP), ReopenDecision::Handled);

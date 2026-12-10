@@ -3,9 +3,12 @@
 use super::tests_outbox::{open, scratch};
 use super::*;
 use lobstah_core::channel::Outgoing;
-use lobstah_core::channel::ids::{AreaId, ChannelName, ThreadId};
-use lobstah_core::channel::surface::SurfaceRef;
-use lobstah_tasks::{ChannelOutbox, ChannelState, ChannelSurfaces, Enqueued, NewRows, OutboxRow, SurfaceRow, Target};
+use lobstah_core::channel::ids::{AreaId, ChannelName, MessageId, ThreadId};
+use lobstah_core::channel::surface::{MessageRef, SurfaceRef};
+use lobstah_tasks::{
+    ChannelCards, ChannelInteractionEnds, ChannelInteractions, ChannelOutbox, ChannelState, ChannelSurfaces, Enqueued,
+    NewInteraction, NewRows, OutboxRow, SurfaceRow, Target,
+};
 
 /// The Telegram channel name.
 pub(super) fn tg() -> ChannelName {
@@ -20,6 +23,11 @@ pub(super) fn ch(name: &str) -> ChannelName {
 /// A Telegram place from a chat id and a thread id.
 pub(super) fn at(chat: i64, thread: i64) -> SurfaceRef {
     SurfaceRef { channel: tg(), area: AreaId::from_number(chat), thread: ThreadId::from_number(thread) }
+}
+
+/// A Telegram message at a place, from a chat id, a thread id and a message id.
+pub(super) fn mref(chat: i64, thread: i64, message: i64) -> MessageRef {
+    MessageRef { surface: at(chat, thread), id: MessageId::from_number(message) }
 }
 
 /// A surface row at a Telegram place, with the title `t`.
@@ -125,4 +133,72 @@ fn the_cursor_and_the_seen_keys_are_per_channel() {
     assert!(store.seen_insert(&chat_a, "update:1", 1).unwrap(), "new in the first channel");
     assert!(store.seen_insert(&chat_b, "update:1", 2).unwrap(), "the same key is new in another channel");
     assert!(!store.seen_insert(&chat_a, "update:1", 3).unwrap(), "a repeat in one channel is not new");
+}
+
+#[test]
+fn a_card_of_one_channel_is_not_seen_or_taken_by_another() {
+    let s = scratch("cards-channels");
+    let (store, task) = open(&s);
+    let slack = SurfaceRef { channel: ch("slack"), ..at(5, 7) };
+    let id = store.card_create(&task, "run", &slack, "[]", 1).unwrap();
+    store.card_set_message(&ch("slack"), id, &MessageId::from_number(90)).unwrap();
+    assert_eq!(store.card_latest_open(&tg(), &task, "run").unwrap(), None);
+    assert_eq!(store.card(&tg(), id).unwrap(), None);
+    assert_eq!(store.card_take(id, &mref(5, 7, 90)).unwrap(), None);
+    assert_eq!(store.card_latest_open(&ch("slack"), &task, "run").unwrap().map(|c| c.id), Some(id));
+    assert!(store.card_cancel_open(&tg(), &task, "run").unwrap().is_empty());
+    let own = MessageRef { surface: slack, id: MessageId::from_number(90) };
+    assert_eq!(store.card_take(id, &own).unwrap().map(|c| c.state), Some("used".to_owned()));
+}
+
+#[test]
+fn an_interaction_of_one_channel_is_not_found_by_another() {
+    let s = scratch("interactions-channels");
+    let (store, task) = open(&s);
+    let (slack, area, thread) = (ch("slack"), AreaId::from_number(5), ThreadId::from_number(7));
+    let new = NewInteraction {
+        channel: &slack,
+        task_id: &task,
+        session_id: "s",
+        area: Some(&area),
+        thread: Some(&thread),
+        now_ms: 100,
+        expires_at: 1000,
+    };
+    let id = store.interaction_open_permission(&new, &Outgoing::new("Claude asks"), |id| format!("k{id}")).unwrap();
+    assert_eq!(store.interaction_pending_card(&tg(), id).unwrap(), None);
+    assert_eq!(store.interaction_pending_card(&slack, id).unwrap(), Some((task.clone(), "s".to_owned(), 100)));
+    assert_eq!(store.interaction(&tg(), id).unwrap(), None);
+    assert_eq!(store.interaction_expire_due(&tg(), 5000).unwrap(), 0);
+    assert_eq!(store.interaction_row_card(&tg(), 1).unwrap(), None);
+    assert!(store.interaction_take_ended(&tg(), 5000).unwrap().is_empty());
+}
+
+#[test]
+fn a_cleared_card_is_never_taken_again_and_a_late_message_keeps_the_mark() {
+    let s = scratch("interactions-cleared");
+    let (store, task) = open(&s);
+    let (area, thread) = (AreaId::from_number(5), ThreadId::from_number(7));
+    let chan = tg();
+    let new = NewInteraction {
+        channel: &chan,
+        task_id: &task,
+        session_id: "s",
+        area: Some(&area),
+        thread: Some(&thread),
+        now_ms: 100,
+        expires_at: 100_000,
+    };
+    let mk = || store.interaction_open_permission(&new, &Outgoing::new("Claude asks"), |id| format!("k{id}")).unwrap();
+    let (shown, unsent) = (mk(), mk());
+    store.interaction_set_message(shown, &MessageId::from_number(901)).unwrap();
+    assert_eq!(store.interaction_cancel_task(&chan, &task, 200).unwrap(), 2);
+    let taken = store.interaction_take_ended(&chan, 300).unwrap();
+    assert_eq!(taken.iter().map(|r| (r.id, r.cleared)).collect::<Vec<_>>(), [(shown, false)], "no message, not taken");
+    assert!(store.interaction_take_ended(&chan, 301).unwrap().is_empty());
+    store.interaction_set_message(shown, &MessageId::from_number(902)).unwrap();
+    let row = store.interaction(&chan, shown).unwrap().unwrap();
+    assert_eq!((row.cleared, row.message), (true, Some(MessageId::from_number(902))), "set_message keeps the mark");
+    assert!(store.interaction_take_ended(&chan, 302).unwrap().is_empty());
+    assert_eq!(store.interaction(&chan, unsent).unwrap().unwrap().message, None);
 }

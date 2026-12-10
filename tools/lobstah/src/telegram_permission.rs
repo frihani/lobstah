@@ -7,9 +7,8 @@
 use lobstah_core::channel::button::Action;
 use lobstah_core::channel::permission::{ALLOWED_LINE, ANSWERED_LINE, DENIED_LINE, card_text, note_text};
 use lobstah_core::ids::TaskId;
-use lobstah_database::{InteractionRow, NewPermission};
-use lobstah_tasks::ChannelSurfaces;
-use lobstah_tasks::{Opened, Outcome};
+use lobstah_tasks::{ChannelInteractionEnds, ChannelInteractions, ChannelSurfaces};
+use lobstah_tasks::{InteractionRow, NewInteraction, Opened, Outcome};
 use lobstah_telegram::callback::{self, Callback};
 use lobstah_telegram::ids;
 use lobstah_telegram::{Button, CallbackFacts, keyboard_json};
@@ -17,6 +16,7 @@ use lobstah_telegram::{Button, CallbackFacts, keyboard_json};
 use crate::telegram_card::Tap;
 use crate::telegram_handler::{Handler, To};
 use crate::telegram_outbox::{Notify, now_ms};
+use crate::telegram_rows::{interaction_here, interaction_thread, place};
 
 #[path = "telegram_plan.rs"]
 pub(crate) mod plan;
@@ -61,7 +61,17 @@ impl Notify {
             self.store.surface_thread(&ids::CHANNEL, id.as_str()).ok().flatten().as_ref().and_then(ids::ids_of)?;
         let now_ms = now_ms();
         let expires_at = now_ms.saturating_add(self.permission_expiry_ms);
-        let new = NewPermission { task_id: id.as_str(), session_id: session, chat_id, thread_id, now_ms, expires_at };
+        let (area, thread) = place(chat_id, thread_id);
+        let (channel, task_id) = (&ids::CHANNEL, id.as_str());
+        let new = NewInteraction {
+            channel,
+            task_id,
+            session_id: session,
+            area: area.as_ref(),
+            thread: thread.as_ref(),
+            now_ms,
+            expires_at,
+        };
         let made = self.store.interaction_open_permission(&new, &card_text(tool, detail), keyboard);
         let Ok(interaction) = made else {
             (self.log)(&format!("telegram: a permission card could not be queued for task {id}"));
@@ -89,8 +99,16 @@ impl Notify {
             return;
         };
         let now_ms = now_ms();
-        let new =
-            NewPermission { task_id: id.as_str(), session_id: session, chat_id, thread_id, now_ms, expires_at: now_ms };
+        let (area, thread) = place(chat_id, thread_id);
+        let new = NewInteraction {
+            channel: &ids::CHANNEL,
+            task_id: id.as_str(),
+            session_id: session,
+            area: area.as_ref(),
+            thread: thread.as_ref(),
+            now_ms,
+            expires_at: now_ms,
+        };
         if self.store.interaction_note_permission(&new, &note_text(tool, detail)).is_ok() {
             let _ = self.wake.send(());
         } else {
@@ -100,7 +118,7 @@ impl Notify {
 
     /// The task, session and creation time (ms) of a pending card.
     pub(crate) fn pending_card_of(&self, id: i64) -> Option<(TaskId, String, i64)> {
-        let (task, session, created) = self.store.interaction_pending_card(id).ok().flatten()?;
+        let (task, session, created) = self.store.interaction_pending_card(&ids::CHANNEL, id).ok().flatten()?;
         Some((TaskId::parse(&task).ok()?, session, created))
     }
 
@@ -111,10 +129,10 @@ impl Notify {
 
     /// Where the interaction stands. A pending row past its expiry becomes expired first.
     pub(crate) fn outcome_of(&self, id: i64) -> Outcome {
-        if self.store.interaction_expire_due(now_ms()).is_err() {
+        if self.store.interaction_expire_due(&ids::CHANNEL, now_ms()).is_err() {
             return Outcome::NoDecision;
         }
-        match self.store.interaction(id) {
+        match self.store.interaction(&ids::CHANNEL, id) {
             Ok(Some(row)) if row.kind == "question" => match row.state.as_str() {
                 "pending" => Outcome::Pending,
                 "resolved" => match self.store.interaction_choice(id) {
@@ -148,9 +166,7 @@ pub(crate) fn decide(cb: &Callback, row: Option<&InteractionRow>, tap: &Tap, now
         && row.state == "pending"
         && now < row.expires_at
         && Some(row.id) == i64::try_from(cb.card_id).ok()
-        && row.chat_id == tap.chat_id
-        && Some(row.thread_id) == tap.thread_id
-        && row.message_id == Some(tap.message_id);
+        && interaction_here(row, tap);
     match cb.index {
         ALLOW_INDEX if here => Some(true),
         DENY_INDEX if here => Some(false),
@@ -162,7 +178,7 @@ impl Handler {
     /// A tap on a permission card from an allowlisted sender.
     pub(crate) fn permission_tap(&self, cb: &CallbackFacts, perm: &Callback, tap: &Tap) {
         let id = i64::try_from(perm.card_id).unwrap_or(0);
-        let row = self.store.interaction(id).unwrap_or(None);
+        let row = self.store.interaction(&ids::CHANNEL, id).unwrap_or(None);
         if row.as_ref().is_some_and(|r| r.kind == "plan") {
             return self.plan_tap(cb, perm, tap, row.as_ref());
         }
@@ -180,7 +196,9 @@ impl Handler {
         self.clear_buttons(cb.chat_id, cb.message_id);
         self.answer(cb, line);
         if let Some(row) = row {
-            self.say(&To::Thread(row.thread_id), line);
+            if let Some(thread) = interaction_thread(&row) {
+                self.say(&To::Thread(thread), line);
+            }
             if self.state.tasks().permission_answered(&row.task_id).is_err() {
                 (self.log)("telegram: the turn did not leave PERMISSION");
             }
@@ -200,9 +218,10 @@ mod tests {
             kind: "permission".to_owned(),
             state: "pending".to_owned(),
             answer: None,
-            chat_id: 9,
-            thread_id: 3,
-            message_id: Some(77),
+            area: ids::area_opt(9),
+            thread: ids::thread_opt(3),
+            message: Some(ids::message(77)),
+            cleared: false,
             expires_at: 1000,
         }
     }

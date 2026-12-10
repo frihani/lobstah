@@ -9,7 +9,6 @@ use lobstah_core::channel::Outgoing;
 use lobstah_core::channel::button::Action;
 use lobstah_core::state::Recovery;
 use lobstah_core::task::Lifecycle;
-use lobstah_database::CardRow;
 use lobstah_tasks::ChannelSurfaces;
 use lobstah_tasks::{AppError, Closed, RecoverAction, Recovered, TaskRecord};
 use lobstah_telegram::callback;
@@ -20,6 +19,8 @@ use crate::telegram_card::{ANSWER_HANDLED, Tap};
 use crate::telegram_command::{ALREADY_DONE, DONE, FAILED, lifecycle_error, list_title};
 use crate::telegram_handler::{GENERAL, Handler, NO_TASK, To};
 use crate::telegram_outbox::now_ms;
+use crate::telegram_rows::{card_here, card_thread, tapped};
+use lobstah_tasks::{CardRow, ChannelCards};
 
 pub const NONE_LINE: &str = "Nothing needs recovery.";
 pub const LIST_FOOT: &str = "Open a task's topic and send /recover to review it.";
@@ -124,9 +125,7 @@ pub(crate) fn decide_recover(data: Option<&str>, card: Option<&CardRow>, tap: &T
         && card.kind == RECOVER
         && card.payload == RECOVER_PAYLOAD
         && card.state == "open"
-        && card.chat_id == tap.chat_id
-        && Some(card.thread_id) == tap.thread_id
-        && card.message_id == Some(tap.message_id);
+        && card_here(card, tap);
     let choice = match cb.index {
         RECOVER_INDEX => Choice::Recover,
         LEAVE_INDEX => Choice::Leave,
@@ -199,8 +198,8 @@ impl Handler {
         if offer(task.lifecycle, task.recovery) == Offer::Plain {
             return self.say(to, NOT_NEEDED);
         }
-        let made =
-            self.store.telegram_card_create(task.id.as_str(), RECOVER, self.chat_id, thread, RECOVER_PAYLOAD, now_ms());
+        let at = ids::surface(self.chat_id, thread);
+        let made = self.store.card_create(task.id.as_str(), RECOVER, &at, RECOVER_PAYLOAD, now_ms());
         let Ok(card_id) = made else { return self.say(to, FAILED) };
         if !self.notify.card(thread, CARD_TEXT, &keyboard_json(&buttons(card_id)), card_id) {
             (self.log)("telegram: a card could not be queued");
@@ -212,7 +211,7 @@ impl Handler {
         let RecoverDecision::Take { card_id, choice } = decide_recover(cb.data.as_deref(), Some(card), tap) else {
             return self.answer(cb, ANSWER_HANDLED);
         };
-        let taken = self.store.telegram_card_take(card_id, cb.chat_id, card.thread_id, cb.message_id);
+        let taken = self.store.card_take(card_id, &tapped(cb.chat_id, &card.surface.thread, cb.message_id));
         let row = match taken {
             Ok(Some(row)) => row,
             Ok(None) => return self.answer(cb, ANSWER_HANDLED),
@@ -222,7 +221,8 @@ impl Handler {
             }
         };
         self.clear_buttons(cb.chat_id, cb.message_id);
-        let to = To::Thread(row.thread_id);
+        let Some(thread) = card_thread(&row) else { return self.answer(cb, ANSWER_FAILED) };
+        let to = To::Thread(thread);
         if choice == Choice::Leave {
             self.answer(cb, ANSWER_LEFT);
             return self.say(&to, LINE_LEFT);
@@ -264,9 +264,8 @@ mod tests {
             id: 4,
             task_id: "t".into(),
             kind: RECOVER.into(),
-            chat_id: 5,
-            thread_id: 7,
-            message_id: Some(90),
+            surface: ids::surface(5, 7),
+            message: Some(ids::message(90)),
             payload: RECOVER_PAYLOAD.into(),
             state: state.into(),
             created_at: 1,
@@ -310,7 +309,7 @@ mod tests {
         for state in ["used", "cancelled"] {
             assert_eq!(decide_recover(Some("c:4:0"), Some(&card(state)), &TAP), RecoverDecision::Handled);
         }
-        let unsent = CardRow { message_id: None, ..open.clone() };
+        let unsent = CardRow { message: None, ..open.clone() };
         assert_eq!(decide_recover(Some("c:4:0"), Some(&unsent), &TAP), RecoverDecision::Handled);
         let other = CardRow { payload: "[\"ls\"]".into(), ..open };
         assert_eq!(decide_recover(Some("c:4:0"), Some(&other), &TAP), RecoverDecision::Handled);

@@ -1,7 +1,54 @@
 //! Telegram places and outbox rows: the neutral store rows to and from the numbers the Bot API uses.
 
-use lobstah_tasks::{OutboxRow, Target};
+use lobstah_core::channel::ids::{AreaId, ThreadId};
+use lobstah_core::channel::surface::{MessageRef, SurfaceRef};
+use lobstah_tasks::{CardRow, InteractionRow, OutboxRow, Target};
 use lobstah_telegram::{RowKind, ids};
+
+use crate::telegram_card::Tap;
+
+/// The area and thread of a chat and a thread. A zero id is absent.
+pub(crate) fn place(chat_id: i64, thread_id: i64) -> (Option<AreaId>, Option<ThreadId>) {
+    (ids::area_opt(chat_id), ids::thread_opt(thread_id))
+}
+
+/// The message of a tap, in the place of a card. Only the chat id and the message id come from the tap.
+pub(crate) fn tapped(chat_id: i64, thread: &ThreadId, message_id: i64) -> MessageRef {
+    let surface = SurfaceRef { channel: ids::CHANNEL, area: ids::area(chat_id), thread: thread.clone() };
+    MessageRef { surface, id: ids::message(message_id) }
+}
+
+/// True when the card is open at the place and message of the tap. An id that is not a number never matches.
+pub(crate) fn card_here(card: &CardRow, tap: &Tap) -> bool {
+    ids::ids_of(&card.surface).is_some_and(|(chat, thread)| chat == tap.chat_id && Some(thread) == tap.thread_id)
+        && card.message.as_ref().and_then(ids::message_id) == Some(tap.message_id)
+}
+
+/// True when the interaction card is at the place and message of the tap. A cleared card never matches.
+pub(crate) fn interaction_here(row: &InteractionRow, tap: &Tap) -> bool {
+    let chat = ids::chat_id_or_zero(row.area.as_ref());
+    let thread = ids::thread_id_or_zero(row.thread.as_ref());
+    !row.cleared
+        && chat == Some(tap.chat_id)
+        && thread.is_some()
+        && thread == tap.thread_id
+        && row.message.as_ref().and_then(ids::message_id) == Some(tap.message_id)
+}
+
+/// The topic id of a card, when it is a number.
+pub(crate) fn card_thread(card: &CardRow) -> Option<i64> {
+    ids::thread_id(&card.surface.thread)
+}
+
+/// The topic id of an interaction card: 0 for the top level, `None` when it is not a number.
+pub(crate) fn interaction_thread(row: &InteractionRow) -> Option<i64> {
+    ids::thread_id_or_zero(row.thread.as_ref())
+}
+
+/// The chat id and message id of a card that shows a message, when both are numbers.
+pub(crate) fn card_shown(card: &CardRow) -> Option<(i64, i64)> {
+    Some((ids::chat_id(&card.surface.area)?, ids::message_id(card.message.as_ref()?)?))
+}
 
 /// The Telegram place of a chat and a thread. Thread 0 is the top level.
 pub(crate) fn target(chat_id: i64, thread_id: i64) -> Target {
@@ -67,5 +114,35 @@ mod tests {
         queue(&db, Some("-100"));
         let rows = db.heads_due(10).unwrap();
         assert_eq!((rows.len(), rows[0].chat_id, rows[0].thread_id), (1, -100, 0));
+    }
+}
+
+#[cfg(test)]
+mod here_tests {
+    use super::*;
+
+    fn row(cleared: bool) -> InteractionRow {
+        InteractionRow {
+            id: 4,
+            task_id: "t".to_owned(),
+            session_id: "s".to_owned(),
+            kind: "permission".to_owned(),
+            state: "pending".to_owned(),
+            answer: None,
+            area: ids::area_opt(9),
+            thread: ids::thread_opt(3),
+            message: Some(ids::message(77)),
+            cleared,
+            expires_at: 1000,
+        }
+    }
+
+    #[test]
+    fn a_cleared_card_never_matches_a_tap_and_a_bad_id_never_matches() {
+        let tap = Tap { chat_id: 9, thread_id: Some(3), message_id: 77 };
+        assert!(interaction_here(&row(false), &tap));
+        assert!(!interaction_here(&row(true), &tap));
+        let bad = InteractionRow { message: lobstah_core::channel::ids::MessageId::parse("x").ok(), ..row(false) };
+        assert!(!interaction_here(&bad, &tap));
     }
 }

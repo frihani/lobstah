@@ -8,9 +8,8 @@ use lobstah_core::channel::button::{self, Action};
 use lobstah_core::channel::permission::ANSWERED_LINE;
 use lobstah_core::channel::question::{answered_line, card_text, note_text};
 use lobstah_core::ids::TaskId;
-use lobstah_database::{InteractionRow, NewPermission};
 use lobstah_tasks::ChannelSurfaces;
-use lobstah_tasks::Opened;
+use lobstah_tasks::{ChannelInteractions, InteractionRow, NewInteraction, Opened};
 use lobstah_telegram::callback::{self, Callback};
 use lobstah_telegram::ids;
 use lobstah_telegram::{Button, CallbackFacts, keyboard_json};
@@ -19,6 +18,7 @@ use serde_json::json;
 use super::{HOOK_SLACK_MS, Notify, now_ms};
 use crate::telegram_card::Tap;
 use crate::telegram_handler::{Handler, To};
+use crate::telegram_rows::{interaction_here, interaction_thread, place};
 
 /// The answer to a tap that won.
 const ANSWERED: &str = "Answered.";
@@ -54,7 +54,16 @@ impl Notify {
             self.store.surface_thread(&ids::CHANNEL, id.as_str()).ok().flatten().as_ref().and_then(ids::ids_of)?;
         let now_ms = now_ms();
         let expires_at = now_ms.saturating_add(self.permission_expiry_ms);
-        let new = NewPermission { task_id: id.as_str(), session_id: session, chat_id, thread_id, now_ms, expires_at };
+        let (area, thread) = place(chat_id, thread_id);
+        let new = NewInteraction {
+            channel: &ids::CHANNEL,
+            task_id: id.as_str(),
+            session_id: session,
+            area: area.as_ref(),
+            thread: thread.as_ref(),
+            now_ms,
+            expires_at,
+        };
         let list: Vec<serde_json::Value> = options.iter().map(|(l, d)| json!({"label": l, "description": d})).collect();
         let payload = serde_json::to_string(&list).ok()?;
         let made = self
@@ -80,8 +89,16 @@ impl Notify {
             return;
         };
         let now_ms = now_ms();
-        let new =
-            NewPermission { task_id: id.as_str(), session_id: session, chat_id, thread_id, now_ms, expires_at: now_ms };
+        let (area, thread) = place(chat_id, thread_id);
+        let new = NewInteraction {
+            channel: &ids::CHANNEL,
+            task_id: id.as_str(),
+            session_id: session,
+            area: area.as_ref(),
+            thread: thread.as_ref(),
+            now_ms,
+            expires_at: now_ms,
+        };
         if self.store.interaction_note_question(&new, &note_text(question)).is_ok() {
             let _ = self.wake.send(());
         } else {
@@ -100,9 +117,7 @@ pub(crate) fn decide(cb: &Callback, row: Option<&InteractionRow>, count: i64, ta
         && row.state == "pending"
         && now < row.expires_at
         && Some(row.id) == i64::try_from(cb.card_id).ok()
-        && row.chat_id == tap.chat_id
-        && Some(row.thread_id) == tap.thread_id
-        && row.message_id == Some(tap.message_id);
+        && interaction_here(row, tap);
     (here && i64::from(cb.index) < count).then_some(cb.index)
 }
 
@@ -110,7 +125,7 @@ impl Handler {
     /// A tap on a question card from an allowlisted sender.
     pub(crate) fn question_tap(&self, cb: &CallbackFacts, q: &Callback, tap: &Tap) {
         let id = i64::try_from(q.card_id).unwrap_or(0);
-        let row = self.store.interaction(id).unwrap_or(None);
+        let row = self.store.interaction(&ids::CHANNEL, id).unwrap_or(None);
         let count = self.store.interaction_option_count(id).ok().flatten().unwrap_or(0);
         let Some(index) = decide(q, row.as_ref(), count, tap, now_ms()) else { return self.answer(cb, ANSWERED_LINE) };
         match self.store.interaction_resolve_choice(id, i64::from(index), "telegram", now_ms()) {
@@ -124,7 +139,9 @@ impl Handler {
         self.clear_buttons(cb.chat_id, cb.message_id);
         self.answer(cb, ANSWERED);
         if let Some(row) = row {
-            self.say(&To::Thread(row.thread_id), &answered_line(index));
+            if let Some(thread) = interaction_thread(&row) {
+                self.say(&To::Thread(thread), &answered_line(index));
+            }
             if self.state.tasks().question_answered(&row.task_id).is_err() {
                 (self.log)("telegram: the turn did not leave QUESTION");
             }
@@ -144,9 +161,10 @@ mod tests {
             kind: kind.to_owned(),
             state: "pending".to_owned(),
             answer: None,
-            chat_id: 9,
-            thread_id: 3,
-            message_id: Some(77),
+            area: ids::area_opt(9),
+            thread: ids::thread_opt(3),
+            message: Some(ids::message(77)),
+            cleared: false,
             expires_at: 1000,
         }
     }
@@ -178,7 +196,7 @@ mod tests {
         ] {
             assert_eq!(decide(&cb(Action::Question, 0), Some(&q), 3, &other, 10), None);
         }
-        let none = InteractionRow { message_id: None, ..q.clone() };
+        let none = InteractionRow { message: None, ..q.clone() };
         assert_eq!(decide(&cb(Action::Question, 0), Some(&none), 3, &tap(), 10), None);
         for state in ["resolved", "cancelled", "expired"] {
             let done = InteractionRow { state: state.to_owned(), ..q.clone() };

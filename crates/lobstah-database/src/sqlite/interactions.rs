@@ -1,36 +1,19 @@
-//! The `interactions` table: one row per permission request of Claude (TELEGRAM_PLAN slice T7a).
+//! The `interactions` table: one row per permission, question or plan request of Claude (TELEGRAM_PLAN slice T7a).
 //!
 //! A row is `pending` until one conditional update resolves it (first response wins), or it is `cancelled` or
 //! `expired`. `summary` is local only. No function here logs.
 
 use super::SqliteStore;
-use super::refs::{self, Opt};
+use super::channel_cols as cols;
 use lobstah_core::channel::Outgoing;
-use lobstah_tasks::AppError;
-use rusqlite::{OptionalExtension, params};
+use lobstah_core::channel::ids::{AreaId, ChannelName, ThreadId};
+use lobstah_tasks::{AppError, ChannelInteractions, InteractionRow, NewInteraction};
+use rusqlite::{Connection, OptionalExtension, params};
 
-/// One interaction.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct InteractionRow {
-    pub id: i64,
-    pub task_id: String,
-    pub session_id: String,
-    pub kind: String,
-    pub state: String,
-    pub answer: Option<String>,
-    pub chat_id: i64,
-    pub thread_id: i64,
-    pub message_id: Option<i64>,
-    pub expires_at: i64,
-}
+pub(super) const COLS: &str =
+    "id, task_id, session_id, kind, state, answer, area_ref, thread_ref, message_ref, cleared, expires_at";
 
-const COLS: &str = concat!(
-    "id, task_id, session_id, kind, state, answer, area_ref, thread_ref, ",
-    refs::message_id_sql!(),
-    ", expires_at"
-);
-
-fn row(r: &rusqlite::Row<'_>) -> rusqlite::Result<InteractionRow> {
+pub(super) fn row(r: &rusqlite::Row<'_>) -> rusqlite::Result<InteractionRow> {
     Ok(InteractionRow {
         id: r.get(0)?,
         task_id: r.get(1)?,
@@ -38,281 +21,176 @@ fn row(r: &rusqlite::Row<'_>) -> rusqlite::Result<InteractionRow> {
         kind: r.get(3)?,
         state: r.get(4)?,
         answer: r.get(5)?,
-        chat_id: refs::col(r, 6)?,
-        thread_id: refs::col(r, 7)?,
-        message_id: r.get(8)?,
-        expires_at: r.get(9)?,
+        area: cols::area_opt(r, 6)?,
+        thread: cols::thread_opt(r, 7)?,
+        message: cols::message_opt(r, 8)?,
+        cleared: r.get::<_, i64>(9)? != 0,
+        expires_at: r.get(10)?,
     })
 }
 
-/// What to store for a new permission request.
-pub struct NewPermission<'a> {
-    pub task_id: &'a str,
-    pub session_id: &'a str,
-    pub chat_id: i64,
-    pub thread_id: i64,
-    pub now_ms: i64,
-    pub expires_at: i64,
+fn storage<T>(r: rusqlite::Result<T>) -> Result<T, AppError> {
+    r.map_err(|_| AppError::Storage)
+}
+
+/// The text of an optional area, empty for none. The columns bind none as the empty text.
+fn area_text(a: Option<&AreaId>) -> &str {
+    a.map_or("", AreaId::as_str)
+}
+
+fn thread_text(t: Option<&ThreadId>) -> &str {
+    t.map_or("", ThreadId::as_str)
+}
+
+/// A pending row past its expiry becomes `expired`.
+fn expire_late(conn: &Connection, id: i64, now_ms: i64) -> Result<(), AppError> {
+    let late = "UPDATE interactions SET state = 'expired', resolved_at = ?2
+                WHERE id = ?1 AND state = 'pending' AND expires_at <= ?2";
+    storage(conn.execute(late, params![id, now_ms])).map(|_| ())
 }
 
 impl SqliteStore {
-    /// Makes a pending permission interaction and queues its card in one transaction. `text` is redacted and
-    /// `keyboard` is compact JSON, built by the caller from the new id through `keyboard_of`.
-    ///
-    /// # Errors
-    ///
-    /// Fails with [`AppError::Storage`], also when the task does not exist.
-    pub fn interaction_open_permission(
+    /// Makes an interaction of a kind and queues one outbox row, in one transaction. With `ended` the row is
+    /// `cancelled` at once. The keyboard from `keyboard_of` makes the outbox row a card linked to the interaction.
+    fn make_interaction(
         &self,
-        new: &NewPermission<'_>,
+        kind: &str,
+        new: &NewInteraction<'_>,
+        payload: Option<&str>,
         text: &Outgoing,
-        keyboard_of: impl FnOnce(i64) -> String,
+        ended: bool,
+        keyboard_of: impl FnOnce(i64) -> Option<String>,
     ) -> Result<i64, AppError> {
         let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
         let tx = super::write_tx::write_tx(&conn)?;
-        let sql =
-            "INSERT INTO interactions (task_id, session_id, kind, summary, area_ref, thread_ref, created_at, expires_at)
-                   VALUES (?1, ?2, 'permission', ?3, ?4, ?5, ?6, ?7)";
+        let sql = "INSERT INTO interactions
+                   (task_id, session_id, kind, summary, payload, state, channel, area_ref, thread_ref, created_at, expires_at, resolved_at)
+                   VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)";
+        let (state, resolved) = if ended { ("cancelled", Some(new.now_ms)) } else { ("pending", None) };
         let made = params![
             new.task_id,
             new.session_id,
+            kind,
             text.as_str(),
-            Opt(new.chat_id),
-            Opt(new.thread_id),
+            payload,
+            state,
+            new.channel.as_str(),
+            area_text(new.area),
+            thread_text(new.thread),
             new.now_ms,
-            new.expires_at
+            new.expires_at,
+            resolved
         ];
-        tx.execute(sql, made).map_err(|_| AppError::Storage)?;
+        storage(tx.execute(sql, made))?;
         let id = tx.last_insert_rowid();
-        let card = "INSERT INTO channel_outbox (task_id, kind, text, area_ref, thread_ref, keyboard, interaction_id, event_key, alert, created_at)
-                    VALUES (NULL, 'message', ?1, ?2, ?3, ?4, ?5, ?6, 1, ?7)";
-        let key = format!("permission:{id}");
-        let queued = params![text.as_str(), Opt(new.chat_id), Opt(new.thread_id), keyboard_of(id), id, key, new.now_ms];
-        tx.execute(card, queued).map_err(|_| AppError::Storage)?;
-        tx.commit().map_err(|_| AppError::Storage)?;
+        let keyboard = keyboard_of(id);
+        let card = "INSERT INTO channel_outbox (task_id, kind, text, channel, area_ref, thread_ref, keyboard, interaction_id, event_key, alert, created_at)
+                    VALUES (NULL, 'message', ?1, ?2, ?3, ?4, ?5, ?6, ?7, 1, ?8)";
+        let link = keyboard.as_ref().map(|_| id);
+        let key = format!("{kind}:{id}");
+        let queued = params![
+            text.as_str(),
+            new.channel.as_str(),
+            area_text(new.area),
+            thread_text(new.thread),
+            keyboard,
+            link,
+            key,
+            new.now_ms
+        ];
+        storage(tx.execute(card, queued))?;
+        storage(tx.commit())?;
         Ok(id)
     }
+}
 
-    /// Records a permission request that was shown in the terminal: the row is `cancelled` at once and one plain
-    /// message is queued, with no keyboard and no interaction link, so no tap can match it.
-    ///
-    /// # Errors
-    ///
-    /// Fails with [`AppError::Storage`], also when the task does not exist.
-    pub fn interaction_note_permission(&self, new: &NewPermission<'_>, text: &Outgoing) -> Result<i64, AppError> {
-        let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
-        let tx = super::write_tx::write_tx(&conn)?;
-        let sql = "INSERT INTO interactions (task_id, session_id, kind, summary, state, area_ref, thread_ref, created_at, expires_at, resolved_at)
-                   VALUES (?1, ?2, 'permission', ?3, 'cancelled', ?4, ?5, ?6, ?7, ?6)";
-        let made = params![
-            new.task_id,
-            new.session_id,
-            text.as_str(),
-            Opt(new.chat_id),
-            Opt(new.thread_id),
-            new.now_ms,
-            new.expires_at
-        ];
-        tx.execute(sql, made).map_err(|_| AppError::Storage)?;
-        let id = tx.last_insert_rowid();
-        let note = "INSERT INTO channel_outbox (task_id, kind, text, area_ref, thread_ref, keyboard, interaction_id, event_key, alert, created_at)
-                    VALUES (NULL, 'message', ?1, ?2, ?3, NULL, NULL, ?4, 1, ?5)";
-        let key = format!("permission:{id}");
-        tx.execute(note, params![text.as_str(), Opt(new.chat_id), Opt(new.thread_id), key, new.now_ms])
-            .map_err(|_| AppError::Storage)?;
-        tx.commit().map_err(|_| AppError::Storage)?;
-        Ok(id)
-    }
-
-    /// Makes a pending question interaction and queues its card in one transaction. `payload` is the options JSON as
-    /// received and stays local. `keyboard_of` builds the compact keyboard JSON from the new id.
-    ///
-    /// # Errors
-    ///
-    /// Fails with [`AppError::Storage`], also when the task does not exist.
-    pub fn interaction_open_question(
+impl ChannelInteractions for SqliteStore {
+    fn interaction_open_permission(
         &self,
-        new: &NewPermission<'_>,
+        new: &NewInteraction<'_>,
+        text: &Outgoing,
+        keyboard_of: impl FnOnce(i64) -> String,
+    ) -> Result<i64, AppError> {
+        self.make_interaction("permission", new, None, text, false, |id| Some(keyboard_of(id)))
+    }
+
+    fn interaction_note_permission(&self, new: &NewInteraction<'_>, text: &Outgoing) -> Result<i64, AppError> {
+        self.make_interaction("permission", new, None, text, true, |_| None)
+    }
+
+    fn interaction_open_question(
+        &self,
+        new: &NewInteraction<'_>,
         payload: &str,
         text: &Outgoing,
         keyboard_of: impl FnOnce(i64) -> String,
     ) -> Result<i64, AppError> {
-        let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
-        let tx = super::write_tx::write_tx(&conn)?;
-        let sql = "INSERT INTO interactions (task_id, session_id, kind, summary, payload, area_ref, thread_ref, created_at, expires_at)
-                   VALUES (?1, ?2, 'question', ?3, ?4, ?5, ?6, ?7, ?8)";
-        let made = params![
-            new.task_id,
-            new.session_id,
-            text.as_str(),
-            payload,
-            Opt(new.chat_id),
-            Opt(new.thread_id),
-            new.now_ms,
-            new.expires_at
-        ];
-        tx.execute(sql, made).map_err(|_| AppError::Storage)?;
-        let id = tx.last_insert_rowid();
-        let card = "INSERT INTO channel_outbox (task_id, kind, text, area_ref, thread_ref, keyboard, interaction_id, event_key, alert, created_at)
-                    VALUES (NULL, 'message', ?1, ?2, ?3, ?4, ?5, ?6, 1, ?7)";
-        let key = format!("question:{id}");
-        let queued = params![text.as_str(), Opt(new.chat_id), Opt(new.thread_id), keyboard_of(id), id, key, new.now_ms];
-        tx.execute(card, queued).map_err(|_| AppError::Storage)?;
-        tx.commit().map_err(|_| AppError::Storage)?;
-        Ok(id)
+        self.make_interaction("question", new, Some(payload), text, false, |id| Some(keyboard_of(id)))
     }
 
-    /// Records a question that Claude shows in the terminal: the row is `cancelled` at once and one plain message is
-    /// queued, with no keyboard and no interaction link.
-    ///
-    /// # Errors
-    ///
-    /// Fails with [`AppError::Storage`], also when the task does not exist.
-    pub fn interaction_note_question(&self, new: &NewPermission<'_>, text: &Outgoing) -> Result<i64, AppError> {
-        let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
-        let tx = super::write_tx::write_tx(&conn)?;
-        let sql = "INSERT INTO interactions (task_id, session_id, kind, summary, state, area_ref, thread_ref, created_at, expires_at, resolved_at)
-                   VALUES (?1, ?2, 'question', ?3, 'cancelled', ?4, ?5, ?6, ?7, ?6)";
-        let made = params![
-            new.task_id,
-            new.session_id,
-            text.as_str(),
-            Opt(new.chat_id),
-            Opt(new.thread_id),
-            new.now_ms,
-            new.expires_at
-        ];
-        tx.execute(sql, made).map_err(|_| AppError::Storage)?;
-        let id = tx.last_insert_rowid();
-        let note = "INSERT INTO channel_outbox (task_id, kind, text, area_ref, thread_ref, keyboard, interaction_id, event_key, alert, created_at)
-                    VALUES (NULL, 'message', ?1, ?2, ?3, NULL, NULL, ?4, 1, ?5)";
-        let key = format!("question:{id}");
-        tx.execute(note, params![text.as_str(), Opt(new.chat_id), Opt(new.thread_id), key, new.now_ms])
-            .map_err(|_| AppError::Storage)?;
-        tx.commit().map_err(|_| AppError::Storage)?;
-        Ok(id)
+    fn interaction_note_question(&self, new: &NewInteraction<'_>, text: &Outgoing) -> Result<i64, AppError> {
+        self.make_interaction("question", new, None, text, true, |_| None)
     }
 
-    /// Makes a pending plan interaction and queues its card in one transaction. The card text is redacted and cut.
-    ///
-    /// # Errors
-    ///
-    /// Fails with [`AppError::Storage`], also when the task does not exist.
-    pub fn interaction_open_plan(
+    fn interaction_open_plan(
         &self,
-        new: &NewPermission<'_>,
+        new: &NewInteraction<'_>,
         text: &Outgoing,
         keyboard_of: impl FnOnce(i64) -> String,
     ) -> Result<i64, AppError> {
-        let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
-        let tx = super::write_tx::write_tx(&conn)?;
-        let sql =
-            "INSERT INTO interactions (task_id, session_id, kind, summary, area_ref, thread_ref, created_at, expires_at)
-                   VALUES (?1, ?2, 'plan', ?3, ?4, ?5, ?6, ?7)";
-        let made = params![
-            new.task_id,
-            new.session_id,
-            text.as_str(),
-            Opt(new.chat_id),
-            Opt(new.thread_id),
-            new.now_ms,
-            new.expires_at
-        ];
-        tx.execute(sql, made).map_err(|_| AppError::Storage)?;
-        let id = tx.last_insert_rowid();
-        let card = "INSERT INTO channel_outbox (task_id, kind, text, area_ref, thread_ref, keyboard, interaction_id, event_key, alert, created_at)
-                    VALUES (NULL, 'message', ?1, ?2, ?3, ?4, ?5, ?6, 1, ?7)";
-        let key = format!("plan:{id}");
-        let queued = params![text.as_str(), Opt(new.chat_id), Opt(new.thread_id), keyboard_of(id), id, key, new.now_ms];
-        tx.execute(card, queued).map_err(|_| AppError::Storage)?;
-        tx.commit().map_err(|_| AppError::Storage)?;
-        Ok(id)
+        self.make_interaction("plan", new, None, text, false, |id| Some(keyboard_of(id)))
     }
 
-    /// Records a plan that Claude shows in the terminal: the row is `cancelled` at once and one plain message is
-    /// queued, with no keyboard and no interaction link.
-    ///
-    /// # Errors
-    ///
-    /// Fails with [`AppError::Storage`], also when the task does not exist.
-    pub fn interaction_note_plan(&self, new: &NewPermission<'_>, text: &Outgoing) -> Result<i64, AppError> {
-        let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
-        let tx = super::write_tx::write_tx(&conn)?;
-        let sql = "INSERT INTO interactions (task_id, session_id, kind, summary, state, area_ref, thread_ref, created_at, expires_at, resolved_at)
-                   VALUES (?1, ?2, 'plan', ?3, 'cancelled', ?4, ?5, ?6, ?7, ?6)";
-        let made = params![
-            new.task_id,
-            new.session_id,
-            text.as_str(),
-            Opt(new.chat_id),
-            Opt(new.thread_id),
-            new.now_ms,
-            new.expires_at
-        ];
-        tx.execute(sql, made).map_err(|_| AppError::Storage)?;
-        let id = tx.last_insert_rowid();
-        let note = "INSERT INTO channel_outbox (task_id, kind, text, area_ref, thread_ref, keyboard, interaction_id, event_key, alert, created_at)
-                    VALUES (NULL, 'message', ?1, ?2, ?3, NULL, NULL, ?4, 1, ?5)";
-        let key = format!("plan:{id}");
-        tx.execute(note, params![text.as_str(), Opt(new.chat_id), Opt(new.thread_id), key, new.now_ms])
-            .map_err(|_| AppError::Storage)?;
-        tx.commit().map_err(|_| AppError::Storage)?;
-        Ok(id)
+    fn interaction_note_plan(&self, new: &NewInteraction<'_>, text: &Outgoing) -> Result<i64, AppError> {
+        self.make_interaction("plan", new, None, text, true, |_| None)
     }
 
-    /// Resolves a pending plan with `allow` or `deny`. The update is bound to the kind `plan`, so a tap can never
-    /// resolve another kind. Any other answer is refused before a write. Returns whether this call won.
-    ///
-    /// # Errors
-    ///
-    /// Fails with [`AppError::Storage`].
-    pub fn interaction_resolve_plan(&self, id: i64, answer: &str, by: &str, now_ms: i64) -> Result<bool, AppError> {
+    fn interaction(&self, channel: &ChannelName, id: i64) -> Result<Option<InteractionRow>, AppError> {
+        let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
+        let sql = format!("SELECT {COLS} FROM interactions WHERE id = ?1 AND channel = ?2");
+        storage(conn.query_row(&sql, params![id, channel.as_str()], row).optional())
+    }
+
+    fn interaction_resolve(&self, id: i64, answer: &str, by: &str, now_ms: i64) -> Result<bool, AppError> {
+        let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
+        let sql = "UPDATE interactions SET state = 'resolved', answer = ?2, resolved_by = ?3, resolved_at = ?4
+                   WHERE id = ?1 AND state = 'pending' AND expires_at > ?4";
+        let won = storage(conn.execute(sql, params![id, answer, by, now_ms]))?;
+        if won == 0 {
+            expire_late(&conn, id, now_ms)?;
+        }
+        Ok(won > 0)
+    }
+
+    fn interaction_resolve_plan(&self, id: i64, answer: &str, by: &str, now_ms: i64) -> Result<bool, AppError> {
         if answer != "allow" && answer != "deny" {
             return Ok(false);
         }
         let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
         let sql = "UPDATE interactions SET state = 'resolved', answer = ?2, resolved_by = ?3, resolved_at = ?4
                    WHERE id = ?1 AND kind = 'plan' AND state = 'pending' AND expires_at > ?4";
-        let won = conn.execute(sql, params![id, answer, by, now_ms]).map_err(|_| AppError::Storage)?;
+        let won = storage(conn.execute(sql, params![id, answer, by, now_ms]))?;
         if won == 0 {
-            let late = "UPDATE interactions SET state = 'expired', resolved_at = ?2
-                        WHERE id = ?1 AND state = 'pending' AND expires_at <= ?2";
-            conn.execute(late, params![id, now_ms]).map_err(|_| AppError::Storage)?;
+            expire_late(&conn, id, now_ms)?;
         }
         Ok(won > 0)
     }
 
-    /// The number of stored options of a question row. `None` for another kind, a missing row or no payload.
-    ///
-    /// # Errors
-    ///
-    /// Fails with [`AppError::Storage`].
-    pub fn interaction_option_count(&self, id: i64) -> Result<Option<i64>, AppError> {
+    fn interaction_option_count(&self, id: i64) -> Result<Option<i64>, AppError> {
         let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
         let sql = "SELECT json_array_length(payload) FROM interactions WHERE id = ?1 AND kind = 'question'";
         let found = conn.query_row(sql, [id], |r| r.get::<_, Option<i64>>(0)).optional();
         found.map(Option::flatten).map_err(|_| AppError::Storage)
     }
 
-    /// The chosen option index of a resolved question row.
-    ///
-    /// # Errors
-    ///
-    /// Fails with [`AppError::Storage`].
-    pub fn interaction_choice(&self, id: i64) -> Result<Option<i64>, AppError> {
+    fn interaction_choice(&self, id: i64) -> Result<Option<i64>, AppError> {
         let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
         let sql = "SELECT choice FROM interactions WHERE id = ?1 AND kind = 'question' AND state = 'resolved'";
         let found = conn.query_row(sql, [id], |r| r.get::<_, Option<i64>>(0)).optional();
         found.map(Option::flatten).map_err(|_| AppError::Storage)
     }
 
-    /// Resolves a pending question with the option at `index`. An index outside the stored options is refused before
-    /// any write. The same conditional update as `interaction_resolve` decides. Returns whether this call won.
-    ///
-    /// # Errors
-    ///
-    /// Fails with [`AppError::Storage`].
-    pub fn interaction_resolve_choice(&self, id: i64, index: i64, by: &str, now_ms: i64) -> Result<bool, AppError> {
+    fn interaction_resolve_choice(&self, id: i64, index: i64, by: &str, now_ms: i64) -> Result<bool, AppError> {
         let count = self.interaction_option_count(id)?.unwrap_or(0);
         if index < 0 || index >= count {
             return Ok(false);
@@ -320,42 +198,9 @@ impl SqliteStore {
         let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
         let sql = "UPDATE interactions SET state = 'resolved', choice = ?2, resolved_by = ?3, resolved_at = ?4
                    WHERE id = ?1 AND kind = 'question' AND state = 'pending' AND expires_at > ?4";
-        let won = conn.execute(sql, params![id, index, by, now_ms]).map_err(|_| AppError::Storage)?;
+        let won = storage(conn.execute(sql, params![id, index, by, now_ms]))?;
         if won == 0 {
-            let late = "UPDATE interactions SET state = 'expired', resolved_at = ?2
-                        WHERE id = ?1 AND state = 'pending' AND expires_at <= ?2";
-            conn.execute(late, params![id, now_ms]).map_err(|_| AppError::Storage)?;
-        }
-        Ok(won > 0)
-    }
-
-    /// The interaction, in any state.
-    ///
-    /// # Errors
-    ///
-    /// Fails with [`AppError::Storage`].
-    pub fn interaction(&self, id: i64) -> Result<Option<InteractionRow>, AppError> {
-        let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
-        let sql = format!("SELECT {COLS} FROM interactions WHERE id = ?1");
-        conn.query_row(&sql, [id], row).optional().map_err(|_| AppError::Storage)
-    }
-
-    /// Resolves a pending interaction. One conditional update decides: it wins only while the row is `pending` and
-    /// `now_ms` is before `expires_at`. A loser changes nothing, except that a pending row past its expiry becomes
-    /// `expired`. Returns whether this call won.
-    ///
-    /// # Errors
-    ///
-    /// Fails with [`AppError::Storage`].
-    pub fn interaction_resolve(&self, id: i64, answer: &str, by: &str, now_ms: i64) -> Result<bool, AppError> {
-        let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
-        let sql = "UPDATE interactions SET state = 'resolved', answer = ?2, resolved_by = ?3, resolved_at = ?4
-                   WHERE id = ?1 AND state = 'pending' AND expires_at > ?4";
-        let won = conn.execute(sql, params![id, answer, by, now_ms]).map_err(|_| AppError::Storage)?;
-        if won == 0 {
-            let late = "UPDATE interactions SET state = 'expired', resolved_at = ?2
-                        WHERE id = ?1 AND state = 'pending' AND expires_at <= ?2";
-            conn.execute(late, params![id, now_ms]).map_err(|_| AppError::Storage)?;
+            expire_late(&conn, id, now_ms)?;
         }
         Ok(won > 0)
     }

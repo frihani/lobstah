@@ -9,8 +9,8 @@ use std::sync::mpsc::Sender;
 
 use lobstah_core::channel::Outgoing;
 use lobstah_database::SqliteStore;
-use lobstah_tasks::ChannelOutbox;
-use lobstah_telegram::{BotClient, UreqTransport};
+use lobstah_tasks::{ChannelInteractionEnds, ChannelOutbox};
+use lobstah_telegram::{BotClient, UreqTransport, ids};
 
 use crate::telegram_outbox::target;
 
@@ -52,13 +52,19 @@ impl CardEnd {
             return;
         }
         self.next_at.store(now.saturating_add(PERIOD_MS), Ordering::Relaxed);
-        let Ok(ended) = self.store.interaction_take_ended(now) else { return };
+        let Ok(ended) = self.store.interaction_take_ended(&ids::CHANNEL, now) else { return };
         for row in ended {
-            let Some(message) = row.message_id else { continue };
-            let _ = self.client.clear_buttons_quick(row.chat_id, message);
+            // An id that is not a number cannot be cleared. The row stays marked, so it is not taken again.
+            let (Some(message), Some(chat_id), Some(thread_id)) = (
+                row.message.as_ref().and_then(ids::message_id),
+                ids::chat_id_or_zero(row.area.as_ref()),
+                ids::thread_id_or_zero(row.thread.as_ref()),
+            ) else {
+                continue;
+            };
+            let _ = self.client.clear_buttons_quick(chat_id, message);
             if let Some(line) = end_line(&row.state) {
-                let queued =
-                    self.store.outbox_enqueue_direct(&target(row.chat_id, row.thread_id), &Outgoing::new(line), now);
+                let queued = self.store.outbox_enqueue_direct(&target(chat_id, thread_id), &Outgoing::new(line), now);
                 if queued.is_ok() {
                     let _ = self.wake.send(());
                 }

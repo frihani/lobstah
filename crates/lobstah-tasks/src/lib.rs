@@ -36,8 +36,9 @@ mod tests;
 mod turns;
 
 pub use channel_store::{
-    ChannelOutbox, ChannelState, ChannelStore, ChannelSurfaces, Enqueued, IconDue, NewRows, OutboxRow, RowCard,
-    SurfaceRow, Target,
+    CardRow, ChannelCards, ChannelInteractionEnds, ChannelInteractions, ChannelOutbox, ChannelState, ChannelStore,
+    ChannelSurfaces, Enqueued, IconDue, InteractionRow, NewInteraction, NewRows, OutboxRow, RowCard, SurfaceRow,
+    Target,
 };
 pub use commands::{DEFAULT_OFFER, MAX_OFFER, REPLIES_KEPT};
 pub use create::FirstPrompt;

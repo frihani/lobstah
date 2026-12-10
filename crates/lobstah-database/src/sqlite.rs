@@ -334,6 +334,7 @@ impl TaskStore for SqliteStore {
 
 mod activity;
 mod adopt;
+mod channel_cards;
 mod channel_cols;
 mod channel_outbox;
 mod channel_state;
@@ -342,27 +343,22 @@ mod import;
 mod inputs;
 mod interactions;
 mod interactions_end;
-mod interactions_state;
 mod migration25;
 mod migrations;
 mod owner;
-mod refs;
 mod reminders;
 mod remove;
 mod rows;
 mod search;
 mod search_db;
-mod telegram_cards;
 mod turns;
 mod write_tx;
 pub use channel_outbox::OUTBOX_CAP_PER_TASK;
 pub use import::{HISTORY_TABLES, HistoryTable, Imported};
-pub use interactions::{InteractionRow, NewPermission};
 use migrations::MIGRATIONS;
 use owner::{check_owner, check_owner_open, create_private};
 use rows::{COLUMNS, insert_row, row_to_task};
 pub use search_db::SearchDb;
-pub use telegram_cards::CardRow;
 
 #[cfg(test)]
 mod tests;

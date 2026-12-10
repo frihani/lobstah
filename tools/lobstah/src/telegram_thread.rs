@@ -10,8 +10,8 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use lobstah_database::SqliteStore;
-use lobstah_tasks::ChannelState;
 use lobstah_tasks::Notifier;
+use lobstah_tasks::{ChannelInteractionEnds, ChannelState};
 use lobstah_telegram::ids;
 use lobstah_telegram::{
     API_BASE_ENV, Allowed, BaseUrl, BotClient, GET_UPDATES_TIMEOUT, LoopState, OffsetError, OffsetStore, Poller,
@@ -218,7 +218,7 @@ pub fn prepare(dirs: &Dirs) -> Option<Telegram> {
         ),
     });
     // A hook that waited on the old daemon is gone, so no interaction stays pending across a start.
-    if store.interaction_cancel_all(crate::telegram_outbox::now_ms()).is_err() {
+    if store.interaction_cancel_all(&ids::CHANNEL, crate::telegram_outbox::now_ms()).is_err() {
         log("lobstah: telegram interactions could not be cancelled at start");
     }
     Some(Telegram { token, base, allowed, backoff_base, store, offsets: DbOffset(offs), notify, cwd, woken })
