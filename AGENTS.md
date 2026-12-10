@@ -47,11 +47,11 @@ Dependencies point one way: `lobstah-core` <- `lobstah-tasks` <- `lobstah-databa
 
 | Package | Role | Modules |
 |---|---|---|
-| `lobstah-core` | Task identity and state rules. No dependencies. `no_std`, so no IO. | `config` (subset YAML parser), `folder` (name template), `task` lifecycle, `state` (runtime and turn states, hook rules), `naming` (short id, slug, session name, selector match), `ids`, `channel` (the neutral chat rules: `Outgoing`, `Title`, commands, cards, display, nudge, typing), `telegram` (the Telegram-only rules, moving out in a later slice) |
+| `lobstah-core` | Task identity and state rules. No dependencies. `no_std`, so no IO. | `config` (subset YAML parser), `folder` (name template), `task` lifecycle, `state` (runtime and turn states, hook rules), `naming` (short id, slug, session name, selector match), `ids`, `channel` (the neutral chat rules: `Outgoing`, `Title`, commands, cards, display, nudge, typing, `route`, `icon`, `menu`, `button`) |
 | `lobstah-tasks` | Use cases and the port traits. Depends on `lobstah-core` only. | `ports` (records, traits), `errors` (`AppError`), `tasks` (`Tasks` service), `create`, `launch` (Claude flags Lobstah owns; `owned_flag`, `owned_reason`, `flag_name`), `lifecycle`, `attach`, `recover`, `hooks`; `inputs` (the `InputStore` port, queue rows, markers), `deliver` (`send_input`, delivery on `Stop`) |
 | `lobstah-database` | SQLite store and the in-memory store for tests. | `sqlite`, `store` |
 | `lobstah-tmux` | The tmux adapter. | `client` (`with_config`, `apply_config`) |
-| `lobstah-telegram` | The Telegram Bot API adapter. Slices T1 and T2: token file, base URL policy, `getMe`, the `getUpdates` poll loop. | `token`, `base`, `envelope`, `error`, `client`, `transport`, `update`, `poll` |
+| `lobstah-telegram` | The Telegram Bot API adapter. Slices T1 and T2: token file, base URL policy, `getMe`, the `getUpdates` poll loop. | `token`, `base`, `envelope`, `error`, `client`, `transport`, `update`, `poll`; the pure Bot API rules `allow`, `callback`, `failure`, `menu`, `photo_rules`, `topic_icon` |
 | `lobstah-delivery` | The neutral delivery contract. Depends on `lobstah-core` only. No platform name in any item. | `ids` (text id newtypes), `types` (surface, message, card, event), `limits` (`Limits`), `error` (`DeliveryError`), `channel` (the `Channel` trait), `inbound` (the `Inbound` trait) |
 | `lobstah-chat` | The chat flows: cards, commands, mirror, sweeps and sender loops. Uses core, tasks and delivery. Empty for now. | none yet |
 | `lobstah-rpc` | Local protocol: frames, error codes, request parsing, the client `call`. | `wire` |

@@ -3,17 +3,23 @@
 //! The token has no `Debug` and no `Display`. Only `Token::with_text` reads it, and only this crate can call it.
 //! No error text holds a URL, a token or a response body.
 
+pub mod allow;
 mod base;
+pub mod callback;
 mod cards;
 mod chat;
 mod client;
 mod envelope;
 mod error;
+pub mod failure;
+pub mod menu;
 mod multipart;
 mod outbox;
 mod photo;
+pub mod photo_rules;
 mod poll;
 mod token;
+pub mod topic_icon;
 mod topics;
 mod transport;
 mod update;

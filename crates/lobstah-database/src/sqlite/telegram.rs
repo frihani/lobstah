@@ -6,7 +6,7 @@ use rusqlite::OptionalExtension;
 
 /// A topic whose icon is out of date: task id, chat id, thread id, the wanted icon, and true when the stored icon is
 /// not known.
-type IconDue = (String, i64, i64, lobstah_core::telegram::icon::Icon, bool);
+type IconDue = (String, i64, i64, lobstah_core::channel::icon::Icon, bool);
 
 impl SqliteStore {
     /// True when a General message row that starts with `prefix` was queued at or after `since_ms`, in any state.
@@ -43,15 +43,15 @@ impl SqliteStore {
 
     /// The open topics whose stored icon differs from the icon their task wants, by task id, at most `limit`: task
     /// id, chat id, thread id, the wanted icon and whether the stored icon is not known. A closed topic is never read.
-    /// The SQL repeats `lobstah_core::telegram::icon::icon_for`. Test `the_icon_sql_and_the_core_rule_agree` keeps them equal.
+    /// The SQL repeats `lobstah_core::channel::icon::icon_for`. Test `the_icon_sql_and_the_core_rule_agree` keeps them equal.
     ///
     /// # Errors
     ///
     /// Fails with [`AppError::Storage`].
     pub fn telegram_icons_due(&self, limit: usize) -> Result<Vec<IconDue>, AppError> {
+        use lobstah_core::channel::icon::Icon;
         use lobstah_core::state::Turn;
         use lobstah_core::task::Lifecycle;
-        use lobstah_core::telegram::icon::Icon;
         let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
         let wanted = format!(
             "CASE t.lifecycle WHEN '{done}' THEN {d} WHEN '{arch}' THEN {d}
@@ -88,7 +88,7 @@ impl SqliteStore {
         for row in rows {
             let ((task, chat, thread), life, turn, stored) = row.map_err(|_| AppError::Storage)?;
             let (Some(l), Some(t)) = (Lifecycle::parse(&life), Turn::parse(&turn)) else { continue };
-            let want = lobstah_core::telegram::icon::icon_for(l, t);
+            let want = lobstah_core::channel::icon::icon_for(l, t);
             if want.code() != stored {
                 due.push((task, chat, thread, want, stored == 0));
             }
@@ -101,7 +101,7 @@ impl SqliteStore {
     /// # Errors
     ///
     /// Fails with [`AppError::Storage`].
-    pub fn telegram_icon_set(&self, task_id: &str, icon: lobstah_core::telegram::icon::Icon) -> Result<(), AppError> {
+    pub fn telegram_icon_set(&self, task_id: &str, icon: lobstah_core::channel::icon::Icon) -> Result<(), AppError> {
         let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
         let tx = super::write_tx::write_tx(&conn)?;
         tx.execute("UPDATE channel_surfaces SET icon = ?2 WHERE task_id = ?1", rusqlite::params![task_id, icon.code()])

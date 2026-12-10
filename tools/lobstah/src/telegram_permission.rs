@@ -4,11 +4,12 @@
 //! clear the buttons, then say one fixed line. A tap that loses is answered "Already answered." and changes nothing.
 //! The decision reaches Claude only through the waiting hook. No summary, command or path goes to a log.
 
+use lobstah_core::channel::button::Action;
 use lobstah_core::channel::permission::{ALLOWED_LINE, ANSWERED_LINE, DENIED_LINE, card_text, note_text};
 use lobstah_core::ids::TaskId;
-use lobstah_core::telegram::callback::{self, Action, Callback};
 use lobstah_database::{InteractionRow, NewPermission};
 use lobstah_tasks::{Opened, Outcome};
+use lobstah_telegram::callback::{self, Callback};
 use lobstah_telegram::{Button, CallbackFacts, keyboard_json};
 
 use crate::telegram_card::Tap;

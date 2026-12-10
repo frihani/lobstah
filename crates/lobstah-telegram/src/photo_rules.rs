@@ -1,8 +1,6 @@
 //! Photo rules (SPEC 79): the size limit, the caption cut and the path check. Pure, no I/O.
 
-use alloc::string::String;
-
-use crate::channel::{Outgoing, split};
+use lobstah_core::channel::{Outgoing, split};
 
 /// The most bytes of a photo file: 10 MiB (SPEC 79.2 rule 4).
 pub const MAX_PHOTO_BYTES: u64 = 10_485_760;
@@ -42,7 +40,7 @@ pub fn base_name(path: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use alloc::format;
+    use lobstah_core::channel::utf16_len;
 
     #[test]
     fn the_limit_is_10_mib_inclusive() {
@@ -57,7 +55,7 @@ mod tests {
         let got = caption(&raw).unwrap();
         assert!(!got.as_str().contains("abcdef0123"));
         assert!(!got.as_str().contains("sk-ant"));
-        assert!(crate::channel::utf16_len(got.as_str()) <= CAPTION_UNITS);
+        assert!(utf16_len(got.as_str()) <= CAPTION_UNITS);
     }
 
     #[test]
@@ -69,7 +67,7 @@ mod tests {
     #[test]
     fn a_long_caption_is_cut() {
         let got = caption(&"x".repeat(3000)).unwrap();
-        assert_eq!(crate::channel::utf16_len(got.as_str()), CAPTION_UNITS);
+        assert_eq!(utf16_len(got.as_str()), CAPTION_UNITS);
     }
 
     #[test]

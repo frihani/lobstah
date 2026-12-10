@@ -1,27 +1,6 @@
-//! The pure Telegram rules, with no network and no storage (`no_std`).
-//!
-//! 1. The sender allowlist for updates (SPEC 46): only ids and the update kind are read, never a text or a name.
-//! 2. Routing: `route_update` maps an accepted message to a new task, task input, the unsupported reply or nothing.
-//! 3. Failure classes: `classify_failure` maps a Bot API failure to retry, gone topic, done, drop or stop.
+//! The sender allowlist for updates (SPEC 46): only ids and the update kind are read, never a text or a name.
 
-pub mod callback;
-mod errors;
-pub mod icon;
-pub mod menu;
-pub mod photo;
-mod route;
-
-pub use errors::{Class, Failure, TOPIC_GONE_TEXTS, classify_failure};
-pub use route::{Content, MessageFacts, Routed, route_update};
-
-/// The kind of one update. Anything the bot does not use is `Other`, a channel post included.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Kind {
-    Message,
-    EditedMessage,
-    CallbackQuery,
-    Other,
-}
+use lobstah_core::channel::route::Kind;
 
 /// What the classifier reads from one update. For a callback query `chat_id` is the chat of its message.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

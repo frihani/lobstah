@@ -1,8 +1,6 @@
 //! The class of a send failure: retry, topic gone, ignore or drop (SPEC 81.4 rule 9, SPEC 48).
 //! SPEC 81.4 does not define the classification. The table below is ours.
 
-use alloc::string::String;
-
 /// The Bot API texts that mean a topic no longer exists. Compared ignoring case.
 /// `MESSAGE THREAD NOT FOUND` is the `sendMessage` answer and `TOPIC_ID_INVALID` the `editForumTopic` answer.
 /// Both come from the Go original. `TOPIC_DELETED` is our addition and is not verified against Telegram.

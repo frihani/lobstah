@@ -5,11 +5,12 @@
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use lobstah_core::channel::icon::Icon;
 use lobstah_core::channel::typing::quiet_until;
-use lobstah_core::telegram::icon::{
-    BATCH_MAX, Icon, PERIOD_MS, ROWS_MAX, Verdict, fetch_due, find_id, retry_at, rotate_after, verdict,
-};
 use lobstah_database::SqliteStore;
+use lobstah_telegram::topic_icon::{
+    BATCH_MAX, PERIOD_MS, ROWS_MAX, Verdict, fetch_due, find_id, retry_at, rotate_after, verdict,
+};
 use lobstah_telegram::{BotClient, UreqTransport};
 
 /// The quiet seconds after a transient failed edit.

@@ -6,11 +6,12 @@
 //! `INTERRUPTED` runtime. Recover runs the `recover` use case of the CLI, which never replaces a `STARTING` or `LIVE` runtime.
 //! The card never appears on its own, and no button deletes or purges anything.
 use lobstah_core::channel::Outgoing;
+use lobstah_core::channel::button::Action;
 use lobstah_core::state::Recovery;
 use lobstah_core::task::Lifecycle;
-use lobstah_core::telegram::callback::{self, Action};
 use lobstah_database::CardRow;
 use lobstah_tasks::{AppError, Closed, RecoverAction, Recovered, TaskRecord};
+use lobstah_telegram::callback;
 use lobstah_telegram::{Button, CallbackFacts, keyboard_json};
 
 use crate::telegram_card::{ANSWER_HANDLED, Tap};

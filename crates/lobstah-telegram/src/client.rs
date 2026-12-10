@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use lobstah_core::telegram::UpdateFacts;
+use crate::allow::UpdateFacts;
 use serde::Deserialize;
 use serde_json::{Value, json};
 

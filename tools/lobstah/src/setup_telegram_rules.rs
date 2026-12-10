@@ -2,7 +2,7 @@
 
 use lobstah_telegram::{BaseUrl, Incoming};
 
-use lobstah_core::telegram::Kind;
+use lobstah_core::channel::route::Kind;
 
 pub const HEADING: &str = "\nTelegram (optional; press Enter to skip).";
 pub const SKIPPED: &str = "  Skipped. The desktop works without Telegram.";

@@ -1,6 +1,7 @@
 //! The command menu, written once when polling starts. Never `deleteMyCommands`. Go does not read the menu first.
 
-use lobstah_core::telegram::menu::{CLAUDE, Item, LOBSTAH, SCOPES};
+use lobstah_core::channel::menu::{CLAUDE, Item, LOBSTAH};
+use lobstah_telegram::menu::SCOPES;
 use lobstah_telegram::{BotClient, BotTransport};
 
 /// The wanted menu: the Lobstah commands, then Claude's.

@@ -7,7 +7,7 @@ use std::cell::Cell;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use lobstah_core::telegram::{Verdict, classify};
+use crate::allow::{Verdict, classify};
 
 use crate::client::{Batch, BotClient, BotTransport, LONG_POLL_SECS, UPDATES_LIMIT, UPDATES_LIMIT_ONE};
 use crate::error::TelegramError;

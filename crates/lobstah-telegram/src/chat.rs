@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use lobstah_core::telegram::menu::Item;
+use lobstah_core::channel::menu::Item;
 use serde_json::json;
 
 use crate::client::{BotClient, BotTransport, result_of};

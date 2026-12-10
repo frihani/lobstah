@@ -1,6 +1,13 @@
 //! Routing of one accepted update (SPEC 19, 22, 28). Pure: it reads kinds and ids, never a text.
 
-use super::Kind;
+/// The kind of one update. Anything the bot does not use is `Other`, a channel post included.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Message,
+    EditedMessage,
+    CallbackQuery,
+    Other,
+}
 
 /// What a message holds. A caption, a photo, a document, a sticker or a voice note is `Unsupported`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

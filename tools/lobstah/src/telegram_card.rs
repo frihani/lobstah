@@ -5,9 +5,10 @@
 //! A failure of either is logged with ids only and does not stop the action: the card is already used, so a second
 //! tap cannot run the command twice. The command is read from the stored payload at tap time, never from the tap.
 
-use lobstah_core::telegram::callback::{self, Action};
+use lobstah_core::channel::button::{Action, label};
 use lobstah_database::CardRow;
 use lobstah_tasks::{AppError, RunSource};
+use lobstah_telegram::callback;
 use lobstah_telegram::{BotClient, BotTransport, Button, CallbackFacts, keyboard_json};
 
 use crate::telegram_command::FAILED;
@@ -203,7 +204,7 @@ impl Handler {
             .iter()
             .zip(0_u32..)
             .map(|(c, i)| Button {
-                text: callback::label(c),
+                text: label(c),
                 callback_data: callback::encode(Action::Run, u64::try_from(card_id).unwrap_or(0), i),
             })
             .collect();

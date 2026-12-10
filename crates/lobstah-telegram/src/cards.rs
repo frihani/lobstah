@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use crate::client::{BotClient, BotTransport};
 use crate::error::TelegramError;
 
-/// One inline button. `text` is a redacted label, `callback_data` is made by `lobstah_core::telegram::callback`.
+/// One inline button. `text` is a redacted label, `callback_data` is made by `lobstah_telegram::callback`.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct Button {
     pub text: String,

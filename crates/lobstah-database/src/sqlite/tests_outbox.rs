@@ -336,9 +336,9 @@ fn only_open_unclosed_topics_of_working_or_starting_tasks_are_listed() {
 
 #[test]
 fn the_icon_column_follows_the_state_and_a_new_topic_forgets_it() {
+    use lobstah_core::channel::icon::icon_for;
     use lobstah_core::state::Turn;
     use lobstah_core::task::Lifecycle;
-    use lobstah_core::telegram::icon::icon_for;
     let s = scratch("icon");
     let (store, task) = open(&s);
     let topic =

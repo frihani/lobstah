@@ -7,8 +7,8 @@
 use std::io::Read;
 
 use lobstah_core::channel::Outgoing;
-use lobstah_core::telegram::photo::{MAX_PHOTO_BYTES, base_name, caption, is_absolute, over_limit};
 use lobstah_database::TopicRow;
+use lobstah_telegram::photo_rules::{MAX_PHOTO_BYTES, base_name, caption, is_absolute, over_limit};
 
 use super::*;
 

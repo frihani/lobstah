@@ -1,4 +1,4 @@
-//! The bot command menu (Go `LobstahCommands`, `ClaudeCommands`). One list, built beside the dispatcher table.
+//! The command list (Go `LobstahCommands`, `ClaudeCommands`). One list, built beside the dispatcher table.
 
 /// One menu entry: a command name without the slash, and its description.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -10,13 +10,6 @@ pub struct Item {
 const fn item(name: &'static str, text: &'static str) -> Item {
     Item { name, text }
 }
-
-/// The scopes the menu is written to, in order. Go writes both (`api.go` `InstallCommandMenu`).
-pub const SCOPES: [&str; 2] = ["all_private_chats", "default"];
-/// Telegram's limit for a command name.
-pub const NAME_MAX: usize = 32;
-/// Telegram's limit for a description.
-pub const TEXT_MAX: usize = 256;
 
 /// Commands the dispatcher handles (`command.rs`). Texts are Go's where the command exists in Go.
 pub const LOBSTAH: [Item; 13] = [
@@ -75,16 +68,6 @@ mod tests {
             assert!(all().all(|i| i.name != n), "{n}");
             let text = ["/", n].concat();
             assert!(!matches!(parse_command(&text, None), Command::Known(..)), "{n}");
-        }
-    }
-
-    #[test]
-    fn names_and_texts_fit_telegram_limits_and_are_unique() {
-        for (at, i) in all().enumerate() {
-            assert!((1..=NAME_MAX).contains(&i.name.len()), "{}", i.name);
-            assert!(i.name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_'), "{}", i.name);
-            assert!((1..=TEXT_MAX).contains(&i.text.chars().count()), "{}", i.name);
-            assert!(all().skip(at + 1).all(|o| o.name != i.name), "{}", i.name);
         }
     }
 

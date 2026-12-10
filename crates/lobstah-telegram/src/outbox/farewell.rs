@@ -2,8 +2,8 @@
 //! The row holds the chat and the thread, so the delete of the task does not remove it. A gone topic ends it quietly.
 //! Nothing here creates a topic or deletes one.
 
+use crate::failure::Class;
 use lobstah_core::channel::{Outgoing, Title};
-use lobstah_core::telegram::Class;
 
 use super::topic::{gone_again, settled};
 use super::{FAREWELL_TEXT, Fail, OutboxRow, SendLoop};

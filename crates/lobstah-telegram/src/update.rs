@@ -1,7 +1,9 @@
 //! The update envelope. `facts` keeps only the ids the allowlist needs. `incoming` adds the content kind, the topic and
 //! the text of a text message. The allowlist runs on `facts` before anything reads an `Incoming`.
 
-use lobstah_core::telegram::{Content, Kind, MessageFacts, UpdateFacts};
+use lobstah_core::channel::route::{Content, Kind, MessageFacts};
+
+use crate::allow::UpdateFacts;
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -165,7 +167,7 @@ pub fn incoming(value: &Value) -> Option<Incoming> {
 }
 
 /// The longest callback data the Bot API sends.
-const DATA_MAX: usize = lobstah_core::telegram::callback::DATA_MAX;
+const DATA_MAX: usize = crate::callback::DATA_MAX;
 
 fn callback_of(value: &Value, kind: Kind) -> Option<CallbackFacts> {
     if kind != Kind::CallbackQuery {

@@ -2,18 +2,23 @@
 //!
 //! 1. Outgoing text: `Outgoing` redacts on construction, and `split` cuts it by UTF-16 units (SPEC 81.4).
 //! 2. Topic titles: `Title` redacts, adds the tick or wastebasket prefix and fits the name limit (SPEC 28).
-//! 3. Commands, reply keys, display, handover, nudge, permission, plan, question and typing rules.
+//! 3. Routing of an inbound message, the state icon, the command list and button labels.
+//! 4. Commands, reply keys, display, handover, nudge, permission, plan, question and typing rules.
 
+pub mod button;
 pub(crate) mod command;
 pub mod display;
 pub mod handover;
+pub mod icon;
 mod keys;
+pub mod menu;
 pub mod nudge;
 mod outgoing;
 pub mod permission;
 pub mod plan;
 pub mod question;
 pub mod questions;
+pub mod route;
 mod title;
 pub mod typing;
 

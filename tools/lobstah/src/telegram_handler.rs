@@ -6,10 +6,10 @@
 
 use std::sync::{Arc, Mutex, PoisonError};
 
+use lobstah_core::channel::route::{Content, Routed, route_update};
 use lobstah_core::channel::{Command, parse_command};
 use lobstah_core::ids::TaskId;
 use lobstah_core::input::{Route, text_ok};
-use lobstah_core::telegram::{Content, Routed, route_update};
 use lobstah_database::SqliteStore;
 use lobstah_tasks::{AppError, FirstPrompt, Log, NewTask, Sent};
 use lobstah_telegram::{Incoming, UpdateHandler};

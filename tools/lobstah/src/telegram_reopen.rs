@@ -4,10 +4,11 @@
 //! The text sits in the card payload, local only. It is never logged, never in callback data, never sent back.
 //! A tap is parsed, checked with no write, taken atomically, its buttons cleared, and only then acted on.
 
+use lobstah_core::channel::button::Action;
 use lobstah_core::task::Lifecycle;
-use lobstah_core::telegram::callback::{self, Action};
 use lobstah_database::CardRow;
 use lobstah_tasks::{AppError, Sent};
+use lobstah_telegram::callback;
 use lobstah_telegram::{Button, CallbackFacts, keyboard_json};
 
 use crate::telegram_card::{ANSWER_HANDLED, Tap};

@@ -1,10 +1,8 @@
-//! The topic icon of a task (Go `topicIconEmoji`, `resolveTopicIcon`). Pure: `now` is passed in.
+//! The Telegram topic icon rules: the sticker lookup, the sweep pacing and the verdict of a failed edit. Pure.
 
-use alloc::vec::Vec;
+use lobstah_core::channel::icon::Icon;
 
-use crate::state::Turn;
-use crate::task::Lifecycle;
-use crate::telegram::Class;
+use crate::failure::Class;
 
 /// The time between two icon passes. One topic gets at most one icon edit per pass.
 pub const PERIOD_MS: i64 = 3_000;
@@ -15,60 +13,22 @@ pub const ROWS_MAX: usize = 50;
 /// The wait after a failed sticker list call before the next try. A good list stays for the life of the daemon.
 pub const FETCH_RETRY_MS: i64 = 300_000;
 
-/// What a topic icon shows. Go has the same five choices: no icon, working, needs you, error and done.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Icon {
-    Default,
-    Working,
-    NeedsYou,
-    Error,
-    Done,
-}
-
-impl Icon {
-    /// The emoji to look up in the sticker list. Empty means Telegram's default icon (Go `topicIconEmoji`).
-    #[must_use]
-    pub const fn emoji(self) -> &'static str {
-        match self {
-            Self::Default => "",
-            Self::Working => "\u{26A1}\u{FE0F}",
-            Self::NeedsYou => "\u{2757}\u{FE0F}",
-            Self::Error => "\u{203C}\u{FE0F}",
-            Self::Done => "\u{1F4BC}",
-        }
-    }
-
-    /// The stored number. 0 is kept for "not known": set it at the next pass.
-    #[must_use]
-    pub const fn code(self) -> i64 {
-        match self {
-            Self::Default => 1,
-            Self::Working => 2,
-            Self::NeedsYou => 3,
-            Self::Error => 4,
-            Self::Done => 5,
-        }
-    }
-}
-
-/// The icon of a task. Go ignores the runtime, so does this rule. Done and archived win, then the turn counts.
+/// The emoji to look up in the sticker list. Empty means Telegram's default icon (Go `topicIconEmoji`).
 #[must_use]
-pub const fn icon_for(lifecycle: Lifecycle, turn: Turn) -> Icon {
-    match lifecycle {
-        Lifecycle::Done | Lifecycle::Archived => Icon::Done,
-        Lifecycle::Open => match turn {
-            Turn::Question | Turn::Permission => Icon::NeedsYou,
-            Turn::Error => Icon::Error,
-            Turn::Working => Icon::Working,
-            Turn::Waiting | Turn::New => Icon::Default,
-        },
+pub const fn emoji(icon: Icon) -> &'static str {
+    match icon {
+        Icon::Default => "",
+        Icon::Working => "\u{26A1}\u{FE0F}",
+        Icon::NeedsYou => "\u{2757}\u{FE0F}",
+        Icon::Error => "\u{203C}\u{FE0F}",
+        Icon::Done => "\u{1F4BC}",
     }
 }
 
 /// The custom emoji id of `icon` in a sticker list of (emoji, id) pairs. `None` when the list lacks the emoji.
 #[must_use]
 pub fn find_id<'a>(list: &[(&str, &'a str)], icon: Icon) -> Option<&'a str> {
-    list.iter().find(|(emoji, _)| *emoji == icon.emoji()).map(|(_, id)| *id)
+    list.iter().find(|(e, _)| *e == emoji(icon)).map(|(_, id)| *id)
 }
 
 /// True when the sticker list may be fetched: none is held and the wait after the last failure has passed.
@@ -130,41 +90,11 @@ mod tests {
 
     #[test]
     fn the_rows_after_the_failed_topic_come_first() {
-        let rows = alloc::vec!["a", "b", "c", "d"];
+        let rows = vec!["a", "b", "c", "d"];
         assert_eq!(rotate_after(rows.clone(), "b", |r| r), ["c", "d", "a", "b"]);
         assert_eq!(rotate_after(rows.clone(), "d", |r| r), ["a", "b", "c", "d"]);
         assert_eq!(rotate_after(rows.clone(), "", |r| r), rows);
         assert_eq!(rotate_after(Vec::<&str>::new(), "b", |r| r), Vec::<&str>::new());
-    }
-
-    #[test]
-    fn every_state_has_the_go_icon() {
-        let turns = [Turn::New, Turn::Working, Turn::Waiting, Turn::Question, Turn::Permission, Turn::Error];
-        for l in [Lifecycle::Open, Lifecycle::Done, Lifecycle::Archived] {
-            for t in turns {
-                let want = match (l, t) {
-                    (Lifecycle::Open, Turn::Question | Turn::Permission) => Icon::NeedsYou,
-                    (Lifecycle::Open, Turn::Error) => Icon::Error,
-                    (Lifecycle::Open, Turn::Working) => Icon::Working,
-                    (Lifecycle::Open, _) => Icon::Default,
-                    _ => Icon::Done,
-                };
-                assert_eq!(icon_for(l, t), want, "{l:?} {t:?}");
-            }
-        }
-    }
-
-    #[test]
-    fn emoji_and_codes_are_distinct() {
-        let all = [Icon::Default, Icon::Working, Icon::NeedsYou, Icon::Error, Icon::Done];
-        for (i, a) in all.iter().enumerate() {
-            assert_ne!(a.code(), 0);
-            for b in &all[i + 1..] {
-                assert_ne!(a.code(), b.code());
-                assert_ne!(a.emoji(), b.emoji());
-            }
-        }
-        assert_eq!(Icon::Default.emoji(), "");
     }
 
     #[test]
@@ -184,5 +114,16 @@ mod tests {
         assert!(!fetch_due(false, at, at - 1));
         assert!(fetch_due(false, at, at));
         assert_eq!(retry_at(i64::MAX), i64::MAX);
+    }
+
+    #[test]
+    fn the_emoji_are_distinct() {
+        let all = [Icon::Default, Icon::Working, Icon::NeedsYou, Icon::Error, Icon::Done];
+        for (i, a) in all.iter().enumerate() {
+            for b in &all[i + 1..] {
+                assert_ne!(emoji(*a), emoji(*b));
+            }
+        }
+        assert_eq!(emoji(Icon::Default), "");
     }
 }

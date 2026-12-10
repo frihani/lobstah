@@ -8,7 +8,7 @@ use clap::Args;
 use serde_json::{Value, json};
 
 use lobstah_claude::hooks::HookEnv;
-use lobstah_core::telegram::photo::{base_name, is_absolute};
+use lobstah_telegram::photo_rules::{base_name, is_absolute};
 
 use crate::current;
 use crate::output;

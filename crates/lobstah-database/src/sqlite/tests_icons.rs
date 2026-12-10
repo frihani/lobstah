@@ -9,9 +9,9 @@ fn topic(thread_id: i64, closed: bool) -> TopicRow {
 
 #[test]
 fn the_icon_sql_and_the_core_rule_agree() {
+    use lobstah_core::channel::icon::icon_for;
     use lobstah_core::state::Turn;
     use lobstah_core::task::Lifecycle;
-    use lobstah_core::telegram::icon::icon_for;
     let s = scratch("icon-agree");
     let (store, id) = open(&s);
     store.telegram_save_topic(&id, &topic(7, false), 1).unwrap();
@@ -34,7 +34,7 @@ fn the_icon_sql_and_the_core_rule_agree() {
 
 #[test]
 fn the_only_due_topic_is_found_past_the_limit_of_rows_that_match() {
-    use lobstah_core::telegram::icon::Icon;
+    use lobstah_core::channel::icon::Icon;
     let s = scratch("icon-limit");
     let (store, first) = open(&s);
     let mut ids = vec![first]; // no-mut: filled below
