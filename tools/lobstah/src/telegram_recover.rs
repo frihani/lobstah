@@ -10,8 +10,10 @@ use lobstah_core::channel::button::Action;
 use lobstah_core::state::Recovery;
 use lobstah_core::task::Lifecycle;
 use lobstah_database::CardRow;
+use lobstah_tasks::ChannelSurfaces;
 use lobstah_tasks::{AppError, Closed, RecoverAction, Recovered, TaskRecord};
 use lobstah_telegram::callback;
+use lobstah_telegram::ids;
 use lobstah_telegram::{Button, CallbackFacts, keyboard_json};
 
 use crate::telegram_card::{ANSWER_HANDLED, Tap};
@@ -188,7 +190,7 @@ impl Handler {
     }
 
     pub(crate) fn recover_card(&self, to: &To<'_>, thread: i64) {
-        let id = match self.store.telegram_task_of_thread(self.chat_id, thread) {
+        let id = match self.store.task_of_thread(&ids::surface(self.chat_id, thread)) {
             Ok(Some(id)) => id,
             Ok(None) => return self.say(to, NO_TASK),
             Err(_) => return (self.log)("telegram: the topic lookup failed"),

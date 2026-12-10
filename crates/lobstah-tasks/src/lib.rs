@@ -2,6 +2,7 @@
 
 mod adopt;
 mod attach;
+mod channel_store;
 mod commands;
 mod create;
 mod delayed;
@@ -34,6 +35,10 @@ mod tasks;
 mod tests;
 mod turns;
 
+pub use channel_store::{
+    ChannelOutbox, ChannelState, ChannelStore, ChannelSurfaces, Enqueued, IconDue, NewRows, OutboxRow, RowCard,
+    SurfaceRow, Target,
+};
 pub use commands::{DEFAULT_OFFER, MAX_OFFER, REPLIES_KEPT};
 pub use create::FirstPrompt;
 pub use delayed::{START_SETTLE, STOP_SETTLE, Scheduled};

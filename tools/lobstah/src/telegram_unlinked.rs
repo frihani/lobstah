@@ -4,6 +4,8 @@
 //! answers in that thread. In a task topic, slash text Lobstah does not own goes to Claude as typed.
 
 use lobstah_core::channel::passes_to_claude;
+use lobstah_tasks::ChannelSurfaces;
+use lobstah_telegram::ids;
 
 use crate::telegram_command::UNKNOWN;
 use crate::telegram_handler::{GENERAL, Handler, To};
@@ -12,7 +14,7 @@ impl Handler {
     /// `Some(true)` when no task owns `thread`, `Some(false)` for General or a task topic, `None` when the lookup failed.
     pub(crate) fn unlinked(&self, thread: Option<i64>) -> Option<bool> {
         let Some(thread) = thread else { return Some(false) };
-        match self.store.telegram_task_of_thread(self.chat_id, thread) {
+        match self.store.task_of_thread(&ids::surface(self.chat_id, thread)) {
             Ok(found) => Some(found.is_none()),
             Err(_) => {
                 (self.log)("telegram: the topic lookup failed");
@@ -26,7 +28,7 @@ impl Handler {
     pub(crate) fn unknown_slash(&self, thread: Option<i64>, text: &str) {
         let to = To::Thread(thread.unwrap_or(GENERAL));
         let Some(t) = thread else { return self.say(&to, UNKNOWN) };
-        match self.store.telegram_task_of_thread(self.chat_id, t) {
+        match self.store.task_of_thread(&ids::surface(self.chat_id, t)) {
             Ok(Some(id)) if passes_to_claude(text, self.username(text).as_deref()) => self.deliver(&id, text, &to),
             Ok(_) => self.say(&to, UNKNOWN),
             Err(_) => (self.log)("telegram: the topic lookup failed"),

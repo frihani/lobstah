@@ -6,6 +6,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use lobstah_core::channel::typing::{ACTION, PASS_MAX, batch_len, next_pass, pass_due, quiet_until};
 use lobstah_database::SqliteStore;
+use lobstah_tasks::ChannelSurfaces;
+use lobstah_telegram::ids;
 use lobstah_telegram::{BotClient, TelegramError, UreqTransport};
 
 pub struct Typing {
@@ -37,8 +39,8 @@ impl Typing {
                     return;
                 }
                 self.next_at.store(next_pass(now), Ordering::Relaxed);
-                match self.store.telegram_topics_working(PASS_MAX) {
-                    Ok(rows) => *pending = rows,
+                match self.store.surfaces_working(&ids::CHANNEL, PASS_MAX) {
+                    Ok(rows) => *pending = rows.iter().filter_map(ids::ids_of).collect(),
                     Err(_) => return,
                 }
             }

@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 const TOKEN: &str = "123456:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
 const EMPTY: &str = r#"{"ok":true,"result":[]}"#;
 const ME: &str = r#"{"ok":true,"result":{"id":99,"username":"LobstahBot"}}"#;
-/// The classifier maps a 400 with `TOPIC_ID_INVALID` to `Class::TopicGone` (`TOPIC_GONE_TEXTS` in lobstah-core).
+/// The classifier maps a 400 with `TOPIC_ID_INVALID` to `Class::TopicGone` (`TOPIC_GONE_TEXTS` in `lobstah-telegram`, module `failure`).
 const GONE: &str = r#"{"ok":false,"error_code":400,"description":"Bad Request: TOPIC_ID_INVALID"}"#;
 const FAIL: &str = r#"{"ok":false,"error_code":500,"description":"fake failure"}"#;
 const LIMIT: Duration = Duration::from_secs(25);

@@ -9,7 +9,10 @@ use std::sync::mpsc::Sender;
 
 use lobstah_core::channel::Outgoing;
 use lobstah_database::SqliteStore;
+use lobstah_tasks::ChannelOutbox;
 use lobstah_telegram::{BotClient, UreqTransport};
+
+use crate::telegram_outbox::target;
 
 /// The line after the buttons of an expired card are removed.
 pub const EXPIRED_LINE: &str = "This prompt expired. Claude asks in the terminal.";
@@ -54,7 +57,8 @@ impl CardEnd {
             let Some(message) = row.message_id else { continue };
             let _ = self.client.clear_buttons_quick(row.chat_id, message);
             if let Some(line) = end_line(&row.state) {
-                let queued = self.store.telegram_enqueue_direct(row.chat_id, row.thread_id, &Outgoing::new(line), now);
+                let queued =
+                    self.store.outbox_enqueue_direct(&target(row.chat_id, row.thread_id), &Outgoing::new(line), now);
                 if queued.is_ok() {
                     let _ = self.wake.send(());
                 }

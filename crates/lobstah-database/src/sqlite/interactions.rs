@@ -56,19 +56,6 @@ pub struct NewPermission<'a> {
 }
 
 impl SqliteStore {
-    /// The thread of the task's topic, when it has an open one.
-    ///
-    /// # Errors
-    ///
-    /// Fails with [`AppError::Storage`].
-    pub fn telegram_topic_thread(&self, task_id: &str) -> Result<Option<(i64, i64)>, AppError> {
-        let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
-        let sql = "SELECT area_ref, thread_ref FROM channel_surfaces WHERE task_id = ?1 AND closed = 0";
-        conn.query_row(sql, [task_id], |r| Ok((refs::col(r, 0)?, refs::col(r, 1)?)))
-            .optional()
-            .map_err(|_| AppError::Storage)
-    }
-
     /// Makes a pending permission interaction and queues its card in one transaction. `text` is redacted and
     /// `keyboard` is compact JSON, built by the caller from the new id through `keyboard_of`.
     ///

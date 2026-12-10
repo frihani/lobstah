@@ -5,7 +5,9 @@
 //! Other slash text in a task topic goes to Claude as typed (`telegram_unlinked`, decision 31).
 
 use lobstah_core::channel::{Name, Outgoing};
+use lobstah_tasks::ChannelSurfaces;
 use lobstah_tasks::{AppError, EscOutcome, Force, TaskRecord};
+use lobstah_telegram::ids;
 
 use crate::telegram_handler::{GENERAL, Handler, NO_TASK, To};
 
@@ -99,7 +101,7 @@ impl Handler {
     }
 
     fn topic_command(&self, to: &To<'_>, thread: i64, name: Name, args: &str) {
-        let id = match self.store.telegram_task_of_thread(self.chat_id, thread) {
+        let id = match self.store.task_of_thread(&ids::surface(self.chat_id, thread)) {
             Ok(Some(id)) => id,
             Ok(None) => return self.say(to, NO_TASK),
             Err(_) => return (self.log)("telegram: the topic lookup failed"),

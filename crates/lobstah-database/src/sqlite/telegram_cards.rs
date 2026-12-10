@@ -4,8 +4,7 @@
 //! `payload` is local only and never sent. The outbox row of a card holds the keyboard.
 
 use super::SqliteStore;
-use super::refs::{self, Opt, Ref};
-use lobstah_core::channel::Outgoing;
+use super::refs::{self, Ref};
 use lobstah_tasks::AppError;
 use rusqlite::{OptionalExtension, params};
 
@@ -21,13 +20,6 @@ pub struct CardRow {
     pub payload: String,
     pub state: String,
     pub created_at: i64,
-}
-
-/// The keyboard and card of one outbox row.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RowCard {
-    pub card_id: i64,
-    pub keyboard: String,
 }
 
 const COLS: &str = "id, task_id, kind, area_ref, thread_ref, message_ref, payload, state, created_at";
@@ -144,42 +136,5 @@ impl SqliteStore {
         let mut stmt = conn.prepare(&sql).map_err(|_| AppError::Storage)?; // no-mut: query_map needs a mutable statement
         let rows = stmt.query_map(params![task_id, kind], card).map_err(|_| AppError::Storage)?;
         rows.collect::<Result<Vec<_>, _>>().map_err(|_| AppError::Storage)
-    }
-
-    /// Queues one reply for a chat and thread with a keyboard and its card. `keyboard` is compact JSON of redacted
-    /// labels and callback data.
-    ///
-    /// # Errors
-    ///
-    /// Fails with [`AppError::Storage`].
-    pub fn telegram_enqueue_card(
-        &self,
-        chat_id: i64,
-        thread_id: i64,
-        text: &Outgoing,
-        keyboard: &str,
-        card_id: i64,
-        now_ms: i64,
-    ) -> Result<(), AppError> {
-        let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
-        let sql =
-            "INSERT INTO channel_outbox (task_id, kind, text, area_ref, thread_ref, keyboard, card_id, created_at)
-                   VALUES (NULL, 'message', ?1, ?2, ?3, ?4, ?5, ?6)";
-        conn.execute(sql, params![text.as_str(), Opt(chat_id), Opt(thread_id), keyboard, card_id, now_ms])
-            .map(|_| ())
-            .map_err(|_| AppError::Storage)
-    }
-
-    /// The keyboard and card of an outbox row, when it has them.
-    ///
-    /// # Errors
-    ///
-    /// Fails with [`AppError::Storage`].
-    pub fn telegram_row_card(&self, row_id: i64) -> Result<Option<RowCard>, AppError> {
-        let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
-        let sql = "SELECT card_id, keyboard FROM channel_outbox WHERE id = ?1 AND card_id IS NOT NULL AND keyboard IS NOT NULL";
-        conn.query_row(sql, [row_id], |r| Ok(RowCard { card_id: r.get(0)?, keyboard: r.get(1)? }))
-            .optional()
-            .map_err(|_| AppError::Storage)
     }
 }

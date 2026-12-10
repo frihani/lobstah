@@ -3,9 +3,10 @@
 use lobstah_core::channel::{Outgoing, Title};
 
 use crate::error::DeliveryError;
-use crate::ids::ChannelName;
 use crate::limits::Limits;
-use crate::types::{CommandSpec, FileRef, MessageRef, Outbound, StateIcon, SurfaceRef};
+use crate::types::{CommandSpec, FileRef, Outbound, StateIcon};
+use lobstah_core::channel::ids::ChannelName;
+use lobstah_core::channel::surface::{MessageRef, SurfaceRef};
 
 /// Outbound and file calls. An adapter implements it. It never touches the database.
 pub trait Channel: Send + Sync {

@@ -1,4 +1,4 @@
-//! Photo rules (SPEC 79): the size limit, the caption cut and the path check. Pure, no I/O.
+//! Photo rules (SPEC 79): the size limit, the caption cut. Pure, no I/O.
 
 use lobstah_core::channel::{Outgoing, split};
 
@@ -23,18 +23,6 @@ pub fn caption(raw: &str) -> Option<Outgoing> {
         return None;
     }
     split(&redacted, CAPTION_UNITS).into_iter().next()
-}
-
-/// True when the path is absolute: it starts with `/`.
-#[must_use]
-pub fn is_absolute(path: &str) -> bool {
-    path.starts_with('/')
-}
-
-/// The last path segment, or an empty string.
-#[must_use]
-pub fn base_name(path: &str) -> String {
-    path.trim_end_matches('/').rsplit('/').next().map(String::from).unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -68,13 +56,5 @@ mod tests {
     fn a_long_caption_is_cut() {
         let got = caption(&"x".repeat(3000)).unwrap();
         assert_eq!(utf16_len(got.as_str()), CAPTION_UNITS);
-    }
-
-    #[test]
-    fn path_helpers() {
-        assert!(is_absolute("/a/b.png"));
-        assert!(!is_absolute("b.png"));
-        assert_eq!(base_name("/a/b.png"), "b.png");
-        assert_eq!(base_name("/"), "");
     }
 }

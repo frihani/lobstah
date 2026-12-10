@@ -2,7 +2,9 @@
 
 use super::migrations::MIGRATIONS;
 use super::tests_channel::{build_v22, build_v23, count, dir, open_raw};
+use super::tests_channel_port::{at, offset, set_offset, tg, to};
 use super::*;
+use lobstah_tasks::{ChannelOutbox, ChannelSurfaces, SurfaceRow};
 use rusqlite::types::Value;
 
 const BIG: i64 = -1_001_234_567_890;
@@ -161,14 +163,14 @@ fn ids_round_trip_through_the_store_and_the_offset_keeps_the_larger_value() {
     let d = dir("m24rt");
     let store = SqliteStore::open(&d.0.join("state.db")).unwrap();
     for (w, want) in [(100, 100), (99, 100)] {
-        store.set_telegram_offset(w).unwrap();
-        assert_eq!(store.telegram_offset().unwrap(), want);
+        set_offset(&store, w);
+        assert_eq!(offset(&store), want);
     }
     let fresh = SqliteStore::open(&d.0.join("two.db")).unwrap();
-    fresh.set_telegram_offset(9).unwrap();
-    fresh.set_telegram_offset(10).unwrap();
-    assert_eq!(fresh.telegram_offset().unwrap(), 10);
-    assert_eq!(store.telegram_task_of_thread(BIG, 7).unwrap(), None);
+    set_offset(&fresh, 9);
+    set_offset(&fresh, 10);
+    assert_eq!(offset(&fresh), 10);
+    assert_eq!(store.task_of_thread(&at(BIG, 7)).unwrap(), None);
     let raw = open_raw(&d.0.join("state.db"));
     raw.execute_batch(
         "INSERT INTO tasks (id, short_id, title, slug, origin, cwd, lifecycle, runtime, turn, claude_session_id,
@@ -176,20 +178,19 @@ fn ids_round_trip_through_the_store_and_the_offset_keeps_the_larger_value() {
          'c1', 'tm1', '1', '1');",
     )
     .unwrap();
-    let topic = TopicRow {
-        chat_id: BIG,
-        thread_id: 9_007_199_254_740_993,
+    let topic = SurfaceRow {
+        surface: at(BIG, 9_007_199_254_740_993),
         title: "one".to_owned(),
         closed: false,
         created_at: 5,
         recreate_ok_at: -1,
     };
-    store.telegram_save_topic("t1", &topic, 6).unwrap();
-    let back = store.telegram_topic("t1").unwrap().unwrap();
-    assert_eq!((back.chat_id, back.thread_id, back.recreate_ok_at), (BIG, 9_007_199_254_740_993, -1));
-    assert_eq!(store.telegram_task_of_thread(BIG, 9_007_199_254_740_993).unwrap().as_deref(), Some("t1"));
-    assert_eq!(store.telegram_topic_thread("t1").unwrap(), Some((BIG, 9_007_199_254_740_993)));
-    store.telegram_enqueue_direct(BIG, 0, &lobstah_core::channel::Outgoing::new("hi"), 1).unwrap();
+    store.save_surface("t1", &topic, 6).unwrap();
+    let back = store.surface(&tg(), "t1").unwrap().unwrap();
+    assert_eq!((back.surface, back.recreate_ok_at), (at(BIG, 9_007_199_254_740_993), -1));
+    assert_eq!(store.task_of_thread(&at(BIG, 9_007_199_254_740_993)).unwrap().as_deref(), Some("t1"));
+    assert_eq!(store.surface_thread(&tg(), "t1").unwrap(), Some(at(BIG, 9_007_199_254_740_993)));
+    store.outbox_enqueue_direct(&to(BIG, 0), &lobstah_core::channel::Outgoing::new("hi"), 1).unwrap();
     let conn = open_raw(&d.0.join("state.db"));
     assert_eq!(rows(&conn, "SELECT area_ref, thread_ref FROM channel_outbox"), [[text("-1001234567890"), text("")]]);
 }
@@ -234,7 +235,7 @@ fn an_old_farewell_row_still_blocks_a_second_farewell_after_the_upgrade() {
     migrate_to_24(&path);
     let before = count(&open_raw(&path), "SELECT count(*) FROM channel_outbox");
     let store = SqliteStore::open(&path).unwrap();
-    let queued = store.telegram_queue_farewell("t1", &lobstah_core::channel::Outgoing::new("bye"), 99).unwrap();
+    let queued = store.outbox_queue_farewell(&tg(), "t1", &lobstah_core::channel::Outgoing::new("bye"), 99).unwrap();
     assert!(!queued, "the old farewell key still dedups");
     assert_eq!(count(&open_raw(&path), "SELECT count(*) FROM channel_outbox"), before);
 }

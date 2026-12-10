@@ -12,6 +12,7 @@ mod client;
 mod envelope;
 mod error;
 pub mod failure;
+pub mod ids;
 pub mod menu;
 mod multipart;
 mod outbox;

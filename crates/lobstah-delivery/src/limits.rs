@@ -2,7 +2,7 @@
 
 use lobstah_core::channel::utf16_len;
 
-use crate::ids::ActionId;
+use lobstah_core::channel::ids::ActionId;
 
 /// What one channel can take and do. The adapter fills it. The flows read it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

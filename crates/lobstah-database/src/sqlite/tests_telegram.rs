@@ -1,6 +1,7 @@
 //! The Telegram offset table and migration 16.
 
 use super::migrations::MIGRATIONS;
+use super::tests_channel_port::{offset, set_offset};
 use super::*;
 use std::fs;
 use std::path::PathBuf;
@@ -25,12 +26,12 @@ fn dir(name: &str) -> Dir {
 fn the_offset_starts_at_zero_and_never_lowers() {
     let d = dir("never");
     let store = SqliteStore::open(&d.0.join("state.db")).unwrap();
-    assert_eq!(store.telegram_offset().unwrap(), 0);
-    store.set_telegram_offset(10).unwrap();
-    store.set_telegram_offset(7).unwrap();
-    assert_eq!(store.telegram_offset().unwrap(), 10);
-    store.set_telegram_offset(11).unwrap();
-    assert_eq!(store.telegram_offset().unwrap(), 11);
+    assert_eq!(offset(&store), 0);
+    set_offset(&store, 10);
+    set_offset(&store, 7);
+    assert_eq!(offset(&store), 10);
+    set_offset(&store, 11);
+    assert_eq!(offset(&store), 11);
 }
 
 #[test]
@@ -38,8 +39,8 @@ fn the_table_holds_one_row_only() {
     let d = dir("single");
     let path = d.0.join("state.db");
     let store = SqliteStore::open(&path).unwrap();
-    store.set_telegram_offset(3).unwrap();
-    store.set_telegram_offset(4).unwrap();
+    set_offset(&store, 3);
+    set_offset(&store, 4);
     drop(store);
     let conn = Connection::open(&path).unwrap();
     let rows: i64 = conn.query_row("SELECT count(*) FROM channel_state", [], |r| r.get(0)).unwrap();
@@ -58,6 +59,6 @@ fn migration_sixteen_adds_the_table_to_a_version_fifteen_database() {
     let store = SqliteStore::open(&path).unwrap();
     assert_eq!(store.schema_version().unwrap(), 25);
     assert_eq!(MIGRATIONS.len(), 25);
-    store.set_telegram_offset(5).unwrap();
-    assert_eq!(store.telegram_offset().unwrap(), 5);
+    set_offset(&store, 5);
+    assert_eq!(offset(&store), 5);
 }

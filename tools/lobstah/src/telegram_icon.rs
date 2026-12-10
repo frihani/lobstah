@@ -8,6 +8,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use lobstah_core::channel::icon::Icon;
 use lobstah_core::channel::typing::quiet_until;
 use lobstah_database::SqliteStore;
+use lobstah_tasks::{ChannelSurfaces, IconDue};
+use lobstah_telegram::ids;
 use lobstah_telegram::topic_icon::{
     BATCH_MAX, PERIOD_MS, ROWS_MAX, Verdict, fetch_due, find_id, retry_at, rotate_after, verdict,
 };
@@ -78,14 +80,16 @@ impl Icons {
             return;
         }
         self.next_at.store(now.saturating_add(PERIOD_MS), Ordering::Relaxed);
-        let Ok(due) = self.store.telegram_icons_due(ROWS_MAX) else { return };
+        let Ok(due) = self.store.icons_due(&ids::CHANNEL, ROWS_MAX) else { return };
         let last = self.last_failed.lock().unwrap_or_else(PoisonError::into_inner).clone();
-        let due = rotate_after(due, &last, |r| r.0.as_str());
+        let due = rotate_after(due, &last, |r| r.task_id.as_str());
         let mut calls = 0_usize; // no-mut: counts up
-        for (task, chat, thread, want, unknown) in due {
+        for IconDue { task_id: task, surface, icon: want, unknown } in due {
+            // A place with ids that are not numbers is skipped.
+            let Some((chat, thread)) = ids::ids_of(&surface) else { continue };
             // A topic with an unknown icon that wants no icon is taken as plain: no call is made.
             if unknown && want == Icon::Default {
-                let _ = self.store.telegram_icon_set(&task, want);
+                let _ = self.store.set_icon(&ids::CHANNEL, &task, want);
                 continue;
             }
             if calls >= BATCH_MAX {
@@ -94,12 +98,12 @@ impl Icons {
             let Some(id) = self.id_of(want, now) else { continue };
             calls += 1;
             let Err(e) = self.client.set_topic_icon(chat, thread, &id) else {
-                let _ = self.store.telegram_icon_set(&task, want);
+                let _ = self.store.set_icon(&ids::CHANNEL, &task, want);
                 continue;
             };
             match verdict(e.class()) {
                 Verdict::Done | Verdict::Settled => {
-                    let _ = self.store.telegram_icon_set(&task, want);
+                    let _ = self.store.set_icon(&ids::CHANNEL, &task, want);
                 }
                 Verdict::Wait(secs) => {
                     self.quiet_until.store(quiet_until(now, secs), Ordering::Relaxed);

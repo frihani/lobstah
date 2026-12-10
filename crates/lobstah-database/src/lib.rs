@@ -4,7 +4,7 @@ pub mod sqlite;
 pub mod store;
 
 pub use sqlite::{
-    CardRow, Enqueued, HISTORY_TABLES, HistoryTable, Imported, InteractionRow, NewPermission, OUTBOX_CAP_PER_TASK,
-    OutboxRow, RowCard, SearchDb, SqliteStore, StoreError, TopicRow,
+    CardRow, HISTORY_TABLES, HistoryTable, Imported, InteractionRow, NewPermission, OUTBOX_CAP_PER_TASK, SearchDb,
+    SqliteStore, StoreError,
 };
 pub use store::MemoryStore;

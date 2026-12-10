@@ -9,9 +9,12 @@ use lobstah_core::channel::nudge::{SWEEP_MAX, sweep_due};
 use lobstah_core::channel::{MESSAGE_UNITS, Outgoing, Phase, split};
 use lobstah_core::ids::TaskId;
 use lobstah_core::task::Lifecycle;
-use lobstah_database::{OutboxRow, SqliteStore, TopicRow};
-use lobstah_tasks::{Log, Notifier};
-use lobstah_telegram::{OutboxStore, Rest, RowKind, StoreFault, Topic, TopicStore};
+use lobstah_database::SqliteStore;
+use lobstah_tasks::{ChannelOutbox, ChannelSurfaces, Log, NewRows, Notifier, SurfaceRow};
+use lobstah_telegram::{OutboxStore, Rest, RowKind, StoreFault, Topic, TopicStore, ids};
+
+use crate::telegram_rows::row_of;
+pub(crate) use crate::telegram_rows::target;
 
 pub fn now_ms() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
@@ -23,50 +26,40 @@ pub struct Db {
     pub chat_id: i64,
 }
 
-fn row_of(r: OutboxRow) -> Option<lobstah_telegram::OutboxRow> {
-    Some(lobstah_telegram::OutboxRow {
-        id: r.id,
-        task_id: r.task_id,
-        chat_id: r.chat_id,
-        thread_id: r.thread_id,
-        step: r.step,
-        group_id: r.group_id,
-        kind: RowKind::parse(&r.kind)?,
-        text: r.text,
-        alert: r.alert,
-        attempts: r.attempts,
-        created_at_ms: r.created_at,
-    })
-}
-
 impl OutboxStore for Db {
     fn heads_due(&self, now: i64) -> Result<Vec<lobstah_telegram::OutboxRow>, StoreFault> {
-        let rows = self.store.telegram_heads_due(now).map_err(|_| StoreFault)?;
-        Ok(rows.into_iter().filter_map(row_of).collect())
+        let rows = self.store.outbox_heads_due(&ids::CHANNEL, now).map_err(|_| StoreFault)?;
+        let rows: Result<Vec<_>, i64> = rows.into_iter().map(row_of).collect();
+        // A row that cannot convert stays queued. The fault makes the send loop back off.
+        let rows = rows.map_err(|id| {
+            (crate::daemon::log_sink())(&format!("telegram: outbox row {id} has an id that is not a number"));
+            StoreFault
+        })?;
+        Ok(rows.into_iter().flatten().collect())
     }
     fn next_due(&self) -> Result<Option<i64>, StoreFault> {
-        self.store.telegram_next_due().map_err(|_| StoreFault)
+        self.store.outbox_next_due(&ids::CHANNEL).map_err(|_| StoreFault)
     }
     fn mark_sent(&self, id: i64) -> Result<(), StoreFault> {
-        self.store.telegram_mark_sent(id).map_err(|_| StoreFault)
+        self.store.outbox_mark_sent(&ids::CHANNEL, id).map_err(|_| StoreFault)
     }
     fn retry_later(&self, id: i64, attempts: u32, next: i64) -> Result<(), StoreFault> {
-        self.store.telegram_retry(id, attempts, next).map_err(|_| StoreFault)
+        self.store.outbox_retry(&ids::CHANNEL, id, attempts, next).map_err(|_| StoreFault)
     }
     fn drop_row(&self, id: i64) -> Result<(), StoreFault> {
-        self.store.telegram_drop(id).map_err(|_| StoreFault)
+        self.store.outbox_drop(&ids::CHANNEL, id).map_err(|_| StoreFault)
     }
     fn drop_group(&self, task: &str, group: i64) -> Result<(), StoreFault> {
-        self.store.telegram_drop_group(task, group).map(|_| ()).map_err(|_| StoreFault)
+        self.store.outbox_drop_group(&ids::CHANNEL, task, group).map(|_| ()).map_err(|_| StoreFault)
     }
     fn set_step(&self, id: i64, step: u32) -> Result<(), StoreFault> {
-        self.store.telegram_set_step(id, step).map_err(|_| StoreFault)
+        self.store.set_outbox_step(&ids::CHANNEL, id, step).map_err(|_| StoreFault)
     }
     fn card_of(&self, row_id: i64) -> Result<Option<lobstah_telegram::CardSend>, StoreFault> {
         if let Some((id, keyboard)) = self.store.interaction_row_card(row_id).map_err(|_| StoreFault)? {
             return Ok(Some(lobstah_telegram::CardSend { card_id: -id, keyboard }));
         }
-        let found = self.store.telegram_row_card(row_id).map_err(|_| StoreFault)?;
+        let found = self.store.outbox_row_card(&ids::CHANNEL, row_id).map_err(|_| StoreFault)?;
         Ok(found.map(|c| lobstah_telegram::CardSend { card_id: c.card_id, keyboard: c.keyboard }))
     }
     fn card_sent(&self, card_id: i64, message_id: i64) -> Result<(), StoreFault> {
@@ -80,9 +73,11 @@ impl OutboxStore for Db {
 
 impl TopicStore for Db {
     fn topic(&self, task: &str) -> Result<Option<Topic>, StoreFault> {
-        let found = self.store.telegram_topic(task).map_err(|_| StoreFault)?;
-        Ok(found.map(|t| Topic {
-            thread_id: t.thread_id,
+        let Some(t) = self.store.surface(&ids::CHANNEL, task).map_err(|_| StoreFault)? else { return Ok(None) };
+        // A thread id that is not a number is a store fault, never thread 0.
+        let thread_id = ids::thread_id(&t.surface.thread).ok_or(StoreFault)?;
+        Ok(Some(Topic {
+            thread_id,
             title: t.title,
             closed: t.closed,
             created_at_ms: t.created_at,
@@ -90,30 +85,29 @@ impl TopicStore for Db {
         }))
     }
     fn save_topic(&self, task: &str, t: &Topic) -> Result<(), StoreFault> {
-        let row = TopicRow {
-            chat_id: self.chat_id,
-            thread_id: t.thread_id,
+        let row = SurfaceRow {
+            surface: ids::surface(self.chat_id, t.thread_id),
             title: t.title.clone(),
             closed: t.closed,
             created_at: t.created_at_ms,
             recreate_ok_at: t.recreate_ok_at_ms,
         };
-        self.store.telegram_save_topic(task, &row, now_ms()).map_err(|_| StoreFault)
+        self.store.save_surface(task, &row, now_ms()).map_err(|_| StoreFault)
     }
     fn forget_topic(&self, task: &str) -> Result<(), StoreFault> {
-        self.store.telegram_forget_topic(task).map_err(|_| StoreFault)
+        self.store.forget_surface(&ids::CHANNEL, task).map_err(|_| StoreFault)
     }
     fn set_title(&self, task: &str, title: &str) -> Result<(), StoreFault> {
-        self.store.telegram_set_title(task, title, now_ms()).map_err(|_| StoreFault)
+        self.store.set_surface_title(&ids::CHANNEL, task, title, now_ms()).map_err(|_| StoreFault)
     }
     fn set_closed(&self, task: &str, closed: bool) -> Result<(), StoreFault> {
-        self.store.telegram_set_closed(task, closed, now_ms()).map_err(|_| StoreFault)
+        self.store.set_surface_closed(&ids::CHANNEL, task, closed, now_ms()).map_err(|_| StoreFault)
     }
     fn set_recreate_ok_at(&self, task: &str, at_ms: i64) -> Result<(), StoreFault> {
-        self.store.telegram_set_recreate_ok_at(task, at_ms, now_ms()).map_err(|_| StoreFault)
+        self.store.set_surface_recreate_ok_at(&ids::CHANNEL, task, at_ms, now_ms()).map_err(|_| StoreFault)
     }
     fn task_title(&self, task: &str) -> Result<Option<(String, Phase)>, StoreFault> {
-        let found = self.store.telegram_task_title(task).map_err(|_| StoreFault)?;
+        let found = self.store.task_title(task).map_err(|_| StoreFault)?;
         Ok(found.map(|(title, life)| {
             let phase = match Lifecycle::parse(&life) {
                 Some(Lifecycle::Done) => Phase::Done,
@@ -203,7 +197,7 @@ impl Notify {
 
     /// Queues text that has already passed redaction for a thread of the chat. It does not redact again.
     pub fn reply_out(&self, thread_id: i64, text: &Outgoing) -> bool {
-        match self.store.telegram_enqueue_direct(self.chat_id, thread_id, text, now_ms()) {
+        match self.store.outbox_enqueue_direct(&target(self.chat_id, thread_id), text, now_ms()) {
             Ok(()) => {
                 let _ = self.wake.send(());
                 true
@@ -218,7 +212,7 @@ impl Notify {
     /// Queues a fixed line with a keyboard for a thread of the chat. The labels are already redacted.
     pub fn card(&self, thread_id: i64, text: &str, keyboard: &str, card_id: i64) -> bool {
         let line = Outgoing::new(text);
-        match self.store.telegram_enqueue_card(self.chat_id, thread_id, &line, keyboard, card_id, now_ms()) {
+        match self.store.outbox_enqueue_card(&target(self.chat_id, thread_id), &line, keyboard, card_id, now_ms()) {
             Ok(()) => {
                 let _ = self.wake.send(());
                 true
@@ -239,7 +233,8 @@ impl Notify {
         key: Option<&str>,
         alert: bool,
     ) -> bool {
-        match self.store.telegram_enqueue(task.as_str(), kind.as_str(), chunks, key, alert, now_ms()) {
+        let rows = NewRows { kind: kind.as_str(), chunks, key, alert };
+        match self.store.outbox_enqueue(&ids::CHANNEL, task.as_str(), &rows, now_ms()) {
             Ok(done) => {
                 if !done.dropped.is_empty() {
                     (self.log)(&format!("telegram: outbox full for task {task}, dropped rows {:?}", done.dropped));
@@ -261,7 +256,7 @@ impl Notifier for Notify {
     }
 
     fn topic_adopted(&self, id: &TaskId, thread: i64, title: &str, phase: Phase) {
-        match self.store.telegram_adopt_topic(id.as_str(), self.chat_id, thread, now_ms()) {
+        match self.store.adopt_surface(id.as_str(), &ids::surface(self.chat_id, thread), now_ms()) {
             Ok(true) => {}
             Ok(false) => (self.log)(&format!("telegram: thread {thread} was not bound, task {id} gets its own topic")),
             Err(_) => (self.log)(&format!("telegram: bind failed, task {id} gets its own topic")),
@@ -270,7 +265,7 @@ impl Notifier for Notify {
     }
 
     fn task_deleted(&self, id: &TaskId, title: &str) {
-        match self.store.telegram_queue_farewell(id.as_str(), &Outgoing::new(title), now_ms()) {
+        match self.store.outbox_queue_farewell(&ids::CHANNEL, id.as_str(), &Outgoing::new(title), now_ms()) {
             Ok(true) => {
                 let _ = self.wake.send(());
             }
@@ -354,7 +349,7 @@ impl Notifier for Notify {
     }
 
     fn reminder_stuck(&self, id: &TaskId, reminder: &str, text: &str) -> bool {
-        if !matches!(self.store.telegram_topic(id.as_str()), Ok(Some(_))) {
+        if !matches!(self.store.surface(&ids::CHANNEL, id.as_str()), Ok(Some(_))) {
             return false;
         }
         if !self.queue(id, RowKind::Message, &split(&Outgoing::new(text), MESSAGE_UNITS), true) {

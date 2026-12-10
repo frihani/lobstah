@@ -10,7 +10,9 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use lobstah_database::SqliteStore;
+use lobstah_tasks::ChannelState;
 use lobstah_tasks::Notifier;
+use lobstah_telegram::ids;
 use lobstah_telegram::{
     API_BASE_ENV, Allowed, BaseUrl, BotClient, GET_UPDATES_TIMEOUT, LoopState, OffsetError, OffsetStore, Poller,
     SendLoop, SystemPacer, Token, UreqTransport, load_token,
@@ -35,11 +37,13 @@ struct DbOffset(SqliteStore);
 
 impl OffsetStore for DbOffset {
     fn load(&self) -> Result<i64, OffsetError> {
-        self.0.telegram_offset().map_err(|_| OffsetError)
+        let saved = self.0.cursor(&ids::CHANNEL).map_err(|_| OffsetError)?;
+        // No cursor saved is 0. Text that is not a number is an error, never 0.
+        saved.map_or(Ok(0), |text| ids::offset(&text).ok_or(OffsetError))
     }
 
     fn store(&self, next: i64) -> Result<(), OffsetError> {
-        self.0.set_telegram_offset(next).map_err(|_| OffsetError)
+        self.0.set_cursor(&ids::CHANNEL, &ids::cursor(next)).map_err(|_| OffsetError)
     }
 }
 

@@ -9,8 +9,10 @@ use lobstah_core::channel::permission::ANSWERED_LINE;
 use lobstah_core::channel::question::{answered_line, card_text, note_text};
 use lobstah_core::ids::TaskId;
 use lobstah_database::{InteractionRow, NewPermission};
+use lobstah_tasks::ChannelSurfaces;
 use lobstah_tasks::Opened;
 use lobstah_telegram::callback::{self, Callback};
+use lobstah_telegram::ids;
 use lobstah_telegram::{Button, CallbackFacts, keyboard_json};
 use serde_json::json;
 
@@ -48,7 +50,8 @@ impl Notify {
         if !self.permission_cards {
             return None;
         }
-        let (chat_id, thread_id) = self.store.telegram_topic_thread(id.as_str()).ok().flatten()?;
+        let (chat_id, thread_id) =
+            self.store.surface_thread(&ids::CHANNEL, id.as_str()).ok().flatten().as_ref().and_then(ids::ids_of)?;
         let now_ms = now_ms();
         let expires_at = now_ms.saturating_add(self.permission_expiry_ms);
         let new = NewPermission { task_id: id.as_str(), session_id: session, chat_id, thread_id, now_ms, expires_at };
@@ -71,7 +74,11 @@ impl Notify {
         if !self.permission_cards {
             return;
         }
-        let Some((chat_id, thread_id)) = self.store.telegram_topic_thread(id.as_str()).ok().flatten() else { return };
+        let Some((chat_id, thread_id)) =
+            self.store.surface_thread(&ids::CHANNEL, id.as_str()).ok().flatten().as_ref().and_then(ids::ids_of)
+        else {
+            return;
+        };
         let now_ms = now_ms();
         let new =
             NewPermission { task_id: id.as_str(), session_id: session, chat_id, thread_id, now_ms, expires_at: now_ms };

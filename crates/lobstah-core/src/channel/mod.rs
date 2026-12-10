@@ -10,15 +10,18 @@ pub(crate) mod command;
 pub mod display;
 pub mod handover;
 pub mod icon;
+pub mod ids;
 mod keys;
 pub mod menu;
 pub mod nudge;
 mod outgoing;
+pub mod paths;
 pub mod permission;
 pub mod plan;
 pub mod question;
 pub mod questions;
 pub mod route;
+pub mod surface;
 mod title;
 pub mod typing;
 

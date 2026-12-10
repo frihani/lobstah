@@ -1,28 +1,8 @@
 //! The neutral value types that cross the contract.
 
 use lobstah_core::channel::Outgoing;
-
-use crate::ids::{ActionId, AreaId, ChannelName, MessageId, ThreadId, UserRef};
-
-/// Where a task talks.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct SurfaceRef {
-    /// The channel that owns the surface.
-    pub channel: ChannelName,
-    /// The group chat or channel.
-    pub area: AreaId,
-    /// The topic or parent message inside the area.
-    pub thread: ThreadId,
-}
-
-/// One message in a surface.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct MessageRef {
-    /// The surface that holds the message.
-    pub surface: SurfaceRef,
-    /// The message id inside the surface.
-    pub id: MessageId,
-}
+use lobstah_core::channel::ids::{ActionId, UserRef};
+use lobstah_core::channel::surface::{MessageRef, SurfaceRef};
 
 /// The state a surface shows next to its title.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -1,7 +1,9 @@
 //! The `reminders` table: migration 12 on a version 11 database, the constraints, the store and the cascade.
 
+use super::tests_channel_port::{enq, srow, tg};
 use super::*;
 use lobstah_core::ids::{ClaudeSessionId, SessionName};
+use lobstah_tasks::{ChannelOutbox, ChannelSurfaces};
 use lobstah_tasks::{ReminderRow, ReminderStore};
 use std::fs;
 use std::path::PathBuf;
@@ -219,9 +221,8 @@ fn mark_stuck_sets_the_column_once_and_ignores_an_unknown_id() {
 fn a_finished_topic_with_a_pending_topic_row_is_not_listed_again() {
     let (_d, store) = open("sweep-pending");
     let id = tid(1).as_str().to_owned();
-    let topic =
-        TopicRow { chat_id: 22, thread_id: 7, title: "t".to_owned(), closed: false, created_at: 1, recreate_ok_at: 0 };
-    store.telegram_save_topic(&id, &topic, 1).unwrap();
+    let topic = srow(22, 7);
+    store.save_surface(&id, &topic, 1).unwrap();
     store
         .conn
         .lock()
@@ -230,11 +231,11 @@ fn a_finished_topic_with_a_pending_topic_row_is_not_listed_again() {
         .unwrap();
     assert_eq!(store.finished_open_topics().unwrap().len(), 1);
     let chunks = [lobstah_core::channel::Outgoing::new("t")];
-    store.telegram_enqueue(&id, "topic_archived", &chunks, None, false, 2).unwrap();
+    enq(&store, &id, "topic_archived", &chunks, None, false, 2).unwrap();
     assert!(store.finished_open_topics().unwrap().is_empty());
-    let row = store.telegram_heads_due(10).unwrap().remove(0);
-    store.telegram_mark_sent(row.id).unwrap();
+    let row = store.outbox_heads_due(&tg(), 10).unwrap().remove(0);
+    store.outbox_mark_sent(&tg(), row.id).unwrap();
     assert_eq!(store.finished_open_topics().unwrap().len(), 1);
-    store.telegram_set_closed(&id, true, 3).unwrap();
+    store.set_surface_closed(&tg(), &id, true, 3).unwrap();
     assert!(store.finished_open_topics().unwrap().is_empty());
 }

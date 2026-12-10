@@ -1,13 +1,19 @@
-//! Text ids. Each is built once, where text enters, and is valid after that.
+//! Text ids for channels. Each is built once, where text enters, and is valid after that.
 
-use std::error::Error;
-use std::fmt;
+use alloc::borrow::{Cow, ToOwned};
+use alloc::format;
+use alloc::string::String;
+use core::error::Error;
+use core::fmt;
 
 /// The most bytes in an area, thread, message, user or channel id.
 pub const MAX_ID_BYTES: usize = 256;
 
 /// The most bytes in an action id. It is the strictest limit of any channel.
 pub const MAX_ACTION_ID_BYTES: usize = 64;
+
+/// The most bytes in a channel name.
+const MAX_NAME_BYTES: usize = 32;
 
 /// Why a text did not become an id.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -63,6 +69,12 @@ macro_rules! text_id {
                 Ok(Self(text.to_owned()))
             }
 
+            /// The decimal text of a number. It is always a valid id.
+            #[must_use]
+            pub fn from_number(n: i64) -> Self {
+                Self(format!("{n}"))
+            }
+
             /// The id as text.
             #[must_use]
             pub fn as_str(&self) -> &str {
@@ -106,7 +118,7 @@ text_id!(
 
 /// A channel name such as `chat-a`. It is stored in the `channel` column.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct ChannelName(String);
+pub struct ChannelName(Cow<'static, str>);
 
 impl ChannelName {
     /// Checks `text` and keeps it. Only lowercase letters, digits and `-` pass.
@@ -114,12 +126,19 @@ impl ChannelName {
     /// # Errors
     /// Returns `IdError` when the text is empty, too long or has another character.
     pub fn parse(text: &str) -> Result<Self, IdError> {
-        check(text, 32)?;
+        check(text, MAX_NAME_BYTES)?;
         if text.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-') {
-            Ok(Self(text.to_owned()))
+            Ok(Self(Cow::Owned(text.to_owned())))
         } else {
             Err(IdError::BadName)
         }
+    }
+
+    /// Keeps a fixed name without a check, so an adapter can hold it in a constant.
+    /// The caller owns the rule of `parse`. A test of the constant proves it.
+    #[must_use]
+    pub const fn from_static(name: &'static str) -> Self {
+        Self(Cow::Borrowed(name))
     }
 
     /// The name as text.
@@ -134,3 +153,6 @@ impl fmt::Display for ChannelName {
         f.write_str(&self.0)
     }
 }
+
+#[cfg(test)]
+mod tests;

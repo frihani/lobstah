@@ -4,7 +4,9 @@
 //! It reports only. Nothing is resumed. A row queued in the last hour stops a second summary, so a crash loop sends one.
 
 use lobstah_core::channel::Outgoing;
+use lobstah_tasks::ChannelOutbox;
 use lobstah_tasks::{RecoverAction, Recovered};
+use lobstah_telegram::ids;
 
 use crate::telegram_handler::Handler;
 use crate::telegram_recover::{list_lines, list_text};
@@ -33,7 +35,7 @@ impl Handler {
             return (self.log)("telegram: the recovery summary could not be built");
         };
         let Some(text) = summary_text(&list_lines(&tasks), tasks.len()) else { return };
-        match self.store.telegram_row_since(HEAD, window_start(now_ms)) {
+        match self.store.outbox_row_since(&ids::CHANNEL, HEAD, window_start(now_ms)) {
             Ok(false) => {}
             Ok(true) => return,
             Err(_) => return (self.log)("telegram: the recovery summary check failed"),

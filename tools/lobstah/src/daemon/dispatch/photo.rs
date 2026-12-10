@@ -7,8 +7,10 @@
 use std::io::Read;
 
 use lobstah_core::channel::Outgoing;
-use lobstah_database::TopicRow;
-use lobstah_telegram::photo_rules::{MAX_PHOTO_BYTES, base_name, caption, is_absolute, over_limit};
+use lobstah_core::channel::paths::{base_name, is_absolute};
+use lobstah_tasks::{ChannelSurfaces, SurfaceRow};
+use lobstah_telegram::ids;
+use lobstah_telegram::photo_rules::{MAX_PHOTO_BYTES, caption, over_limit};
 
 use super::*;
 
@@ -79,8 +81,8 @@ fn read_bounded(reader: impl Read, path: &str, limit: u64) -> Result<Vec<u8>, St
 }
 
 /// The chat and thread of a stored topic row. Both come from the row, never from the config.
-fn target(row: &TopicRow) -> Option<(i64, i64)> {
-    (row.thread_id > 0).then_some((row.chat_id, row.thread_id))
+fn target(row: &SurfaceRow) -> Option<(i64, i64)> {
+    ids::ids_of(&row.surface).filter(|&(_, thread)| thread > 0)
 }
 
 /// The name sent to Telegram: the base name through redaction, `photo` when nothing is left.
@@ -100,7 +102,8 @@ pub(super) fn photo_response(state: &State, id: &str, params: &Value) -> Respons
         Err(e) => return Response::fail(id, code_for(&e), &e.to_string()),
     };
     // Rules 3 and 9: the thread id is read now, and a missing topic is never created here.
-    let (chat, thread) = match wire.store.telegram_topic(task.id.as_str()).map(|r| r.as_ref().and_then(target)) {
+    let (chat, thread) = match wire.store.surface(&ids::CHANNEL, task.id.as_str()).map(|r| r.as_ref().and_then(target))
+    {
         Ok(Some(pair)) => pair,
         Ok(None) => return invalid(id, "task has no telegram topic yet: no topic is recorded"),
         Err(e) => return invalid(id, &format!("task has no telegram topic yet: {e}")),
@@ -126,8 +129,14 @@ pub(super) fn photo_response(state: &State, id: &str, params: &Value) -> Respons
 mod tests {
     use super::*;
 
-    fn row(chat_id: i64, thread_id: i64) -> TopicRow {
-        TopicRow { chat_id, thread_id, title: String::new(), closed: false, created_at: 0, recreate_ok_at: 0 }
+    fn row(chat_id: i64, thread_id: i64) -> SurfaceRow {
+        SurfaceRow {
+            surface: ids::surface(chat_id, thread_id),
+            title: String::new(),
+            closed: false,
+            created_at: 0,
+            recreate_ok_at: 0,
+        }
     }
 
     #[test]

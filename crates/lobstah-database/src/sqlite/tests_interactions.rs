@@ -1,9 +1,11 @@
 //! The `interactions` table: first response wins, expiry, cancel and cascade.
 
 use super::interactions::NewPermission;
+use super::tests_channel_port::{chat_thread, tg};
 use super::*;
 use lobstah_core::channel::Outgoing;
 use lobstah_core::ids::{ClaudeSessionId, SessionName};
+use lobstah_tasks::ChannelOutbox;
 use std::fs;
 use std::path::PathBuf;
 
@@ -124,7 +126,7 @@ fn a_cancelled_interaction_cannot_be_resolved_and_ids_are_not_reused() {
 fn the_card_row_is_queued_with_its_keyboard_and_the_interaction_goes_with_the_task() {
     let (_s, store, task) = open("cascade");
     let id = ask(&store, &task, 1000);
-    let card = store.telegram_heads_due(i64::MAX).unwrap();
+    let card = store.outbox_heads_due(&tg(), i64::MAX).unwrap();
     assert_eq!(card.len(), 1);
     assert!(card[0].alert);
     assert_eq!(store.interaction_row_card(card[0].id).unwrap(), Some((id, format!("k{id}"))));
@@ -143,11 +145,11 @@ fn a_question_note_is_a_cancelled_question_row_with_one_plain_message() {
     assert_eq!((row.kind.as_str(), row.state.as_str(), row.answer), ("question", "cancelled", None));
     assert!(!store.interaction_resolve_choice(id, 0, "telegram", 101).unwrap());
     assert_eq!(store.interaction(id).unwrap().unwrap().state, "cancelled");
-    let queued = store.telegram_heads_due(i64::MAX).unwrap();
+    let queued = store.outbox_heads_due(&tg(), i64::MAX).unwrap();
     assert_eq!(queued.len(), 1);
     assert_eq!(store.interaction_row_card(queued[0].id).unwrap(), None);
-    assert!(store.telegram_row_card(queued[0].id).unwrap().is_none());
-    assert_eq!((queued[0].chat_id, queued[0].thread_id), (5, 7));
+    assert!(store.outbox_row_card(&tg(), queued[0].id).unwrap().is_none());
+    assert_eq!(chat_thread(&queued[0]), (5, 7));
 }
 
 #[test]
@@ -194,10 +196,10 @@ fn a_note_is_a_cancelled_row_with_one_plain_message_and_nothing_to_tap() {
     let row = store.interaction(id).unwrap().unwrap();
     assert_eq!((row.state.as_str(), row.answer), ("cancelled", None));
     assert!(!store.interaction_resolve(id, "allow", "telegram", 101).unwrap());
-    let queued = store.telegram_heads_due(i64::MAX).unwrap();
+    let queued = store.outbox_heads_due(&tg(), i64::MAX).unwrap();
     assert_eq!(queued.len(), 1);
     assert_eq!(store.interaction_row_card(queued[0].id).unwrap(), None);
-    assert_eq!((queued[0].chat_id, queued[0].thread_id), (5, 7));
+    assert_eq!(chat_thread(&queued[0]), (5, 7));
 }
 
 #[test]

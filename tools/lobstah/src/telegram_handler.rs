@@ -11,7 +11,9 @@ use lobstah_core::channel::{Command, parse_command};
 use lobstah_core::ids::TaskId;
 use lobstah_core::input::{Route, text_ok};
 use lobstah_database::SqliteStore;
+use lobstah_tasks::ChannelSurfaces;
 use lobstah_tasks::{AppError, FirstPrompt, Log, NewTask, Sent};
+use lobstah_telegram::ids;
 use lobstah_telegram::{Incoming, UpdateHandler};
 
 use crate::daemon::State;
@@ -145,7 +147,7 @@ impl Handler {
 
     fn task_input(&self, thread: i64, text: &str) {
         let to = To::Thread(thread);
-        match self.store.telegram_task_of_thread(self.chat_id, thread) {
+        match self.store.task_of_thread(&ids::surface(self.chat_id, thread)) {
             Ok(Some(id)) => self.deliver(&id, text, &to),
             Ok(None) => self.new_task_in(text, Some(thread)),
             Err(_) => (self.log)("telegram: the topic lookup failed"),

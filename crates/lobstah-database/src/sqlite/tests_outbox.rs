@@ -1,9 +1,11 @@
 //! The Telegram topic and outbox tables: migrations 17 and 18, the cap, the event key and the cascade.
 
 use super::migrations::MIGRATIONS;
+use super::tests_channel_port::{at, chat_thread, enq, tg, to};
 use super::*;
 use lobstah_core::channel::Outgoing;
 use lobstah_core::ids::{ClaudeSessionId, SessionName};
+use lobstah_tasks::{ChannelOutbox, ChannelSurfaces, IconDue, SurfaceRow};
 use std::fs;
 use std::path::PathBuf;
 
@@ -70,8 +72,8 @@ fn migrations_seventeen_and_eighteen_apply_to_a_version_sixteen_database() {
     let t = task(2);
     store.insert_provisional(&t).unwrap();
     let id = t.id.as_str();
-    assert_eq!(store.telegram_enqueue(id, "message", &one("hi"), None, false, 1).unwrap().ids.len(), 1);
-    assert_eq!(store.telegram_topic(id).unwrap(), None);
+    assert_eq!(enq(&store, id, "message", &one("hi"), None, false, 1).unwrap().ids.len(), 1);
+    assert_eq!(store.surface(&tg(), id).unwrap(), None);
 }
 
 #[test]
@@ -81,17 +83,17 @@ fn rows_come_back_oldest_first_per_task_and_a_waiting_head_blocks_its_task_only(
     let t2 = task(2);
     store.insert_provisional(&t2).unwrap();
     let b = t2.id.as_str();
-    store.telegram_enqueue(&a, "message", &one("a1"), None, false, 1).unwrap();
-    store.telegram_enqueue(&a, "message", &one("a2"), None, false, 2).unwrap();
-    store.telegram_enqueue(b, "message", &one("b1"), None, false, 3).unwrap();
-    let heads = store.telegram_heads_due(10).unwrap();
+    enq(&store, &a, "message", &one("a1"), None, false, 1).unwrap();
+    enq(&store, &a, "message", &one("a2"), None, false, 2).unwrap();
+    enq(&store, b, "message", &one("b1"), None, false, 3).unwrap();
+    let heads = store.outbox_heads_due(&tg(), 10).unwrap();
     assert_eq!(heads.iter().map(|r| r.text.as_str()).collect::<Vec<_>>(), ["a1", "b1"]);
-    store.telegram_retry(heads[0].id, 1, 99).unwrap();
-    let heads = store.telegram_heads_due(10).unwrap();
+    store.outbox_retry(&tg(), heads[0].id, 1, 99).unwrap();
+    let heads = store.outbox_heads_due(&tg(), 10).unwrap();
     assert_eq!(heads.iter().map(|r| r.text.as_str()).collect::<Vec<_>>(), ["b1"]);
-    assert_eq!(store.telegram_next_due().unwrap(), Some(0));
-    store.telegram_mark_sent(heads[0].id).unwrap();
-    assert_eq!(store.telegram_next_due().unwrap(), Some(99));
+    assert_eq!(store.outbox_next_due(&tg()).unwrap(), Some(0));
+    store.outbox_mark_sent(&tg(), heads[0].id).unwrap();
+    assert_eq!(store.outbox_next_due(&tg()).unwrap(), Some(99));
 }
 
 #[test]
@@ -99,23 +101,23 @@ fn chunks_share_a_group_and_a_group_drops_together() {
     let s = scratch("group");
     let (store, a) = open(&s);
     let chunks = [Outgoing::new("one"), Outgoing::new("two"), Outgoing::new("three")];
-    store.telegram_enqueue(&a, "message", &chunks, None, false, 1).unwrap();
-    store.telegram_enqueue(&a, "message", &one("next"), None, false, 2).unwrap();
-    let head = &store.telegram_heads_due(5).unwrap()[0];
-    assert_eq!(store.telegram_drop_group(&a, head.group_id).unwrap(), 3);
-    assert_eq!(store.telegram_queued(&a).unwrap(), 1);
+    enq(&store, &a, "message", &chunks, None, false, 1).unwrap();
+    enq(&store, &a, "message", &one("next"), None, false, 2).unwrap();
+    let head = &store.outbox_heads_due(&tg(), 5).unwrap()[0];
+    assert_eq!(store.outbox_drop_group(&tg(), &a, head.group_id).unwrap(), 3);
+    assert_eq!(store.outbox_queued(&tg(), &a).unwrap(), 1);
 }
 
 #[test]
 fn the_event_key_is_unique_and_survives_a_sent_row() {
     let s = scratch("key");
     let (store, a) = open(&s);
-    let first = store.telegram_enqueue(&a, "message", &one("x"), Some("question:1"), false, 1).unwrap();
+    let first = enq(&store, &a, "message", &one("x"), Some("question:1"), false, 1).unwrap();
     assert_eq!(first.ids.len(), 1);
-    assert!(store.telegram_enqueue(&a, "message", &one("y"), Some("question:1"), false, 2).unwrap().ids.is_empty());
-    store.telegram_mark_sent(first.ids[0]).unwrap();
-    assert!(store.telegram_enqueue(&a, "message", &one("z"), Some("question:1"), false, 3).unwrap().ids.is_empty());
-    assert_eq!(store.telegram_queued(&a).unwrap(), 0);
+    assert!(enq(&store, &a, "message", &one("y"), Some("question:1"), false, 2).unwrap().ids.is_empty());
+    store.outbox_mark_sent(&tg(), first.ids[0]).unwrap();
+    assert!(enq(&store, &a, "message", &one("z"), Some("question:1"), false, 3).unwrap().ids.is_empty());
+    assert_eq!(store.outbox_queued(&tg(), &a).unwrap(), 0);
 }
 
 #[test]
@@ -124,11 +126,11 @@ fn the_cap_drops_the_oldest_queued_rows() {
     let (store, a) = open(&s);
     let mut dropped = Vec::new(); // no-mut: filled in the loop
     for n in 0..205_i64 {
-        dropped.extend(store.telegram_enqueue(&a, "message", &one(&format!("m{n}")), None, false, n).unwrap().dropped);
+        dropped.extend(enq(&store, &a, "message", &one(&format!("m{n}")), None, false, n).unwrap().dropped);
     }
     assert_eq!(dropped.len(), 5);
-    assert_eq!(store.telegram_queued(&a).unwrap(), OUTBOX_CAP_PER_TASK);
-    assert_eq!(store.telegram_heads_due(1000).unwrap()[0].text, "m5");
+    assert_eq!(store.outbox_queued(&tg(), &a).unwrap(), OUTBOX_CAP_PER_TASK);
+    assert_eq!(store.outbox_heads_due(&tg(), 1000).unwrap()[0].text, "m5");
 }
 
 #[test]
@@ -136,19 +138,19 @@ fn the_cap_counts_messages_and_never_cuts_a_message_or_a_topic_row() {
     let s = scratch("capgroups");
     let (store, a) = open(&s);
     let three = [Outgoing::new("c1"), Outgoing::new("c2"), Outgoing::new("c3")];
-    store.telegram_enqueue(&a, "message", &three, None, false, 0).unwrap();
-    store.telegram_enqueue(&a, "topic_done", &one("T"), None, false, 1).unwrap();
+    enq(&store, &a, "message", &three, None, false, 0).unwrap();
+    enq(&store, &a, "topic_done", &one("T"), None, false, 1).unwrap();
     let mut dropped = Vec::new(); // no-mut: filled in the loop
     for n in 1..OUTBOX_CAP_PER_TASK {
-        let made = store.telegram_enqueue(&a, "message", &one(&format!("m{n}")), None, false, 2).unwrap();
+        let made = enq(&store, &a, "message", &one(&format!("m{n}")), None, false, 2).unwrap();
         dropped.extend(made.dropped);
     }
     assert!(dropped.is_empty(), "199 later messages and the long one make 200: nothing drops");
-    let over = store.telegram_enqueue(&a, "message", &one("last"), None, false, 3).unwrap();
+    let over = enq(&store, &a, "message", &one("last"), None, false, 3).unwrap();
     assert_eq!(over.dropped.len(), 3, "the whole three-chunk message goes, not one chunk");
-    let rows = store.telegram_heads_due(10).unwrap();
+    let rows = store.outbox_heads_due(&tg(), 10).unwrap();
     assert_eq!(rows[0].kind, "topic_done", "the topic row stays and is now the head");
-    assert_eq!(store.telegram_queued(&a).unwrap(), OUTBOX_CAP_PER_TASK + 1);
+    assert_eq!(store.outbox_queued(&tg(), &a).unwrap(), OUTBOX_CAP_PER_TASK + 1);
 }
 
 #[test]
@@ -156,27 +158,27 @@ fn a_farewell_row_outlives_its_task_and_is_its_own_head() {
     let s = scratch("farewell");
     let (store, a) = open(&s);
     let topic =
-        TopicRow { chat_id: 22, thread_id: 7, title: "t".to_owned(), closed: false, created_at: 1, recreate_ok_at: 0 };
-    store.telegram_save_topic(&a, &topic, 1).unwrap();
-    assert!(store.telegram_queue_farewell(&a, &Outgoing::new("t"), 5).unwrap());
+        SurfaceRow { surface: at(22, 7), title: "t".to_owned(), closed: false, created_at: 1, recreate_ok_at: 0 };
+    store.save_surface(&a, &topic, 1).unwrap();
+    assert!(store.outbox_queue_farewell(&tg(), &a, &Outgoing::new("t"), 5).unwrap());
     // A retried delete queues no second farewell for the same topic.
-    assert!(!store.telegram_queue_farewell(&a, &Outgoing::new("t"), 6).unwrap());
+    assert!(!store.outbox_queue_farewell(&tg(), &a, &Outgoing::new("t"), 6).unwrap());
     store.delete(&TaskId::from_bytes([1; 16])).unwrap();
-    let rows = store.telegram_heads_due(10).unwrap();
+    let rows = store.outbox_heads_due(&tg(), 10).unwrap();
     assert_eq!(rows.len(), 1);
-    assert!(rows.iter().all(|r| r.kind == "farewell" && r.task_id.is_empty() && (r.chat_id, r.thread_id) == (22, 7)));
-    store.telegram_set_step(rows[0].id, 2).unwrap();
-    assert_eq!(store.telegram_heads_due(10).unwrap()[0].step, 2);
-    assert!(store.telegram_set_step(rows[0].id, 3).is_err(), "step is 0 to 2");
-    assert_eq!(store.telegram_next_due().unwrap(), Some(0));
+    assert!(rows.iter().all(|r| r.kind == "farewell" && r.task_id.is_empty() && chat_thread(r) == (22, 7)));
+    store.set_outbox_step(&tg(), rows[0].id, 2).unwrap();
+    assert_eq!(store.outbox_heads_due(&tg(), 10).unwrap()[0].step, 2);
+    assert!(store.set_outbox_step(&tg(), rows[0].id, 3).is_err(), "step is 0 to 2");
+    assert_eq!(store.outbox_next_due(&tg()).unwrap(), Some(0));
 }
 
 #[test]
 fn a_task_with_no_topic_queues_no_farewell() {
     let s = scratch("nofarewell");
     let (store, a) = open(&s);
-    assert!(!store.telegram_queue_farewell(&a, &Outgoing::new("t"), 5).unwrap());
-    assert!(store.telegram_heads_due(10).unwrap().is_empty());
+    assert!(!store.outbox_queue_farewell(&tg(), &a, &Outgoing::new("t"), 5).unwrap());
+    assert!(store.outbox_heads_due(&tg(), 10).unwrap().is_empty());
 }
 
 #[test]
@@ -184,10 +186,10 @@ fn the_recreate_time_is_stored() {
     let s = scratch("okat");
     let (store, a) = open(&s);
     let topic =
-        TopicRow { chat_id: 22, thread_id: 7, title: "t".to_owned(), closed: false, created_at: 9, recreate_ok_at: -1 };
-    store.telegram_save_topic(&a, &topic, 9).unwrap();
-    store.telegram_set_recreate_ok_at(&a, 60_009, 10).unwrap();
-    let got = store.telegram_topic(&a).unwrap().unwrap();
+        SurfaceRow { surface: at(22, 7), title: "t".to_owned(), closed: false, created_at: 9, recreate_ok_at: -1 };
+    store.save_surface(&a, &topic, 9).unwrap();
+    store.set_surface_recreate_ok_at(&tg(), &a, 60_009, 10).unwrap();
+    let got = store.surface(&tg(), &a).unwrap().unwrap();
     assert_eq!((got.created_at, got.recreate_ok_at), (9, 60_009));
 }
 
@@ -195,8 +197,8 @@ fn the_recreate_time_is_stored() {
 fn the_outbox_keeps_only_the_redacted_text() {
     let s = scratch("redacted");
     let (store, a) = open(&s);
-    store.telegram_enqueue(&a, "message", &one("Bearer abcdef0123456789abcdef"), None, true, 1).unwrap();
-    let row = &store.telegram_heads_due(5).unwrap()[0];
+    enq(&store, &a, "message", &one("Bearer abcdef0123456789abcdef"), None, true, 1).unwrap();
+    let row = &store.outbox_heads_due(&tg(), 5).unwrap()[0];
     assert!(!row.text.contains("abcdef0123"));
     assert!(row.alert);
 }
@@ -206,24 +208,24 @@ fn topic_rows_round_trip_and_cascade_with_the_task() {
     let s = scratch("cascade");
     let (store, a) = open(&s);
     let topic =
-        TopicRow { chat_id: 22, thread_id: 7, title: "t".to_owned(), closed: false, created_at: 1, recreate_ok_at: 0 };
-    store.telegram_save_topic(&a, &topic, 1).unwrap();
-    store.telegram_set_title(&a, "u", 2).unwrap();
-    store.telegram_set_closed(&a, true, 3).unwrap();
-    assert_eq!(store.telegram_topic(&a).unwrap(), Some(TopicRow { title: "u".to_owned(), closed: true, ..topic }));
-    store.telegram_enqueue(&a, "message", &one("x"), Some("k"), false, 1).unwrap();
+        SurfaceRow { surface: at(22, 7), title: "t".to_owned(), closed: false, created_at: 1, recreate_ok_at: 0 };
+    store.save_surface(&a, &topic, 1).unwrap();
+    store.set_surface_title(&tg(), &a, "u", 2).unwrap();
+    store.set_surface_closed(&tg(), &a, true, 3).unwrap();
+    assert_eq!(store.surface(&tg(), &a).unwrap(), Some(SurfaceRow { title: "u".to_owned(), closed: true, ..topic }));
+    enq(&store, &a, "message", &one("x"), Some("k"), false, 1).unwrap();
     store.delete(&TaskId::from_bytes([1; 16])).unwrap();
-    assert_eq!(store.telegram_topic(&a).unwrap(), None);
-    assert_eq!(store.telegram_queued(&a).unwrap(), 0);
-    assert!(store.telegram_enqueue(&a, "message", &one("x"), None, false, 1).is_err());
+    assert_eq!(store.surface(&tg(), &a).unwrap(), None);
+    assert_eq!(store.outbox_queued(&tg(), &a).unwrap(), 0);
+    assert!(enq(&store, &a, "message", &one("x"), None, false, 1).is_err());
 }
 
 #[test]
 fn the_task_title_is_readable_for_a_topic_without_a_row() {
     let s = scratch("title");
     let (store, a) = open(&s);
-    assert_eq!(store.telegram_task_title(&a).unwrap(), Some(("t".to_owned(), "OPEN".to_owned())));
-    assert_eq!(store.telegram_task_title("none").unwrap(), None);
+    assert_eq!(store.task_title(&a).unwrap(), Some(("t".to_owned(), "OPEN".to_owned())));
+    assert_eq!(store.task_title("none").unwrap(), None);
 }
 
 #[test]
@@ -232,24 +234,18 @@ fn a_thread_finds_its_task_and_a_direct_reply_has_no_task() {
     let store = SqliteStore::open(&dir.0.join("t.db")).unwrap();
     let t = task(7);
     store.insert_provisional(&t).unwrap();
-    let topic = TopicRow {
-        chat_id: 22,
-        thread_id: 501,
-        title: "t".to_owned(),
-        closed: false,
-        created_at: 1,
-        recreate_ok_at: 0,
-    };
-    store.telegram_save_topic(t.id.as_str(), &topic, 1).unwrap();
-    assert_eq!(store.telegram_task_of_thread(22, 501).unwrap().as_deref(), Some(t.id.as_str()));
-    assert_eq!(store.telegram_task_of_thread(22, 502).unwrap(), None);
-    assert_eq!(store.telegram_task_of_thread(23, 501).unwrap(), None);
-    store.telegram_enqueue_direct(22, 501, &Outgoing::new("fixed"), 5).unwrap();
-    let rows = store.telegram_heads_due(10).unwrap();
-    assert_eq!((rows.len(), rows[0].task_id.as_str(), rows[0].chat_id, rows[0].thread_id), (1, "", 22, 501));
+    let topic =
+        SurfaceRow { surface: at(22, 501), title: "t".to_owned(), closed: false, created_at: 1, recreate_ok_at: 0 };
+    store.save_surface(t.id.as_str(), &topic, 1).unwrap();
+    assert_eq!(store.task_of_thread(&at(22, 501)).unwrap().as_deref(), Some(t.id.as_str()));
+    assert_eq!(store.task_of_thread(&at(22, 502)).unwrap(), None);
+    assert_eq!(store.task_of_thread(&at(23, 501)).unwrap(), None);
+    store.outbox_enqueue_direct(&to(22, 501), &Outgoing::new("fixed"), 5).unwrap();
+    let rows = store.outbox_heads_due(&tg(), 10).unwrap();
+    assert_eq!((rows.len(), rows[0].task_id.as_str(), chat_thread(&rows[0])), (1, "", (22, 501)));
     assert_eq!((rows[0].kind.as_str(), rows[0].text.as_str()), ("message", "fixed"));
     store.delete(&t.id).unwrap();
-    assert_eq!(store.telegram_heads_due(10).unwrap().len(), 1);
+    assert_eq!(store.outbox_heads_due(&tg(), 10).unwrap().len(), 1);
 }
 
 #[test]
@@ -300,12 +296,12 @@ fn a_card_row_keeps_its_keyboard_and_a_delete_removes_the_card() {
     let s = scratch("cards-row");
     let (store, task) = open(&s);
     let id = store.telegram_card_create(&task, "run", 5, 7, "[]", 1).unwrap();
-    store.telegram_enqueue_card(5, 7, &Outgoing::new("Tap."), "[[{\"text\":\"a\"}]]", id, 2).unwrap();
-    let row = store.telegram_heads_due(10).unwrap().remove(0);
-    let got = store.telegram_row_card(row.id).unwrap().unwrap();
+    store.outbox_enqueue_card(&to(5, 7), &Outgoing::new("Tap."), "[[{\"text\":\"a\"}]]", id, 2).unwrap();
+    let row = store.outbox_heads_due(&tg(), 10).unwrap().remove(0);
+    let got = store.outbox_row_card(&tg(), row.id).unwrap().unwrap();
     assert_eq!((got.card_id, got.keyboard.as_str()), (id, "[[{\"text\":\"a\"}]]"));
-    store.telegram_enqueue_direct(5, 7, &Outgoing::new("plain"), 3).unwrap();
-    assert_eq!(store.telegram_row_card(row.id + 1).unwrap(), None);
+    store.outbox_enqueue_direct(&to(5, 7), &Outgoing::new("plain"), 3).unwrap();
+    assert_eq!(store.outbox_row_card(&tg(), row.id + 1).unwrap(), None);
     store.delete(&TaskId::from_bytes([1; 16])).unwrap();
     assert_eq!(store.telegram_card(id).unwrap(), None);
 }
@@ -314,24 +310,24 @@ fn a_card_row_keeps_its_keyboard_and_a_delete_removes_the_card() {
 fn only_open_unclosed_topics_of_working_or_starting_tasks_are_listed() {
     let s = scratch("working");
     let (store, task) = open(&s);
-    assert_eq!(store.telegram_topics_working(5).unwrap(), []);
+    assert_eq!(store.surfaces_working(&tg(), 5).unwrap(), []);
     let topic =
-        TopicRow { chat_id: 5, thread_id: 7, title: "t".to_owned(), closed: false, created_at: 1, recreate_ok_at: 0 };
-    store.telegram_save_topic(&task, &topic, 1).unwrap();
+        SurfaceRow { surface: at(5, 7), title: "t".to_owned(), closed: false, created_at: 1, recreate_ok_at: 0 };
+    store.save_surface(&task, &topic, 1).unwrap();
     let set = |sql: &str| store.conn.lock().unwrap().execute(sql, []).unwrap();
-    assert_eq!(store.telegram_topics_working(5).unwrap(), [(5, 7)], "starting");
+    assert_eq!(store.surfaces_working(&tg(), 5).unwrap(), [at(5, 7)], "starting");
     set("UPDATE tasks SET runtime = 'LIVE', turn = 'WAITING'");
-    assert_eq!(store.telegram_topics_working(5).unwrap(), [], "live and waiting");
+    assert_eq!(store.surfaces_working(&tg(), 5).unwrap(), [], "live and waiting");
     set("UPDATE tasks SET turn = 'WORKING'");
-    assert_eq!(store.telegram_topics_working(5).unwrap(), [(5, 7)], "working");
-    assert_eq!(store.telegram_topics_working(0).unwrap(), [], "limit");
+    assert_eq!(store.surfaces_working(&tg(), 5).unwrap(), [at(5, 7)], "working");
+    assert_eq!(store.surfaces_working(&tg(), 0).unwrap(), [], "limit");
     set("UPDATE tasks SET runtime = 'INTERRUPTED'");
-    assert_eq!(store.telegram_topics_working(5).unwrap(), [], "interrupted");
+    assert_eq!(store.surfaces_working(&tg(), 5).unwrap(), [], "interrupted");
     set("UPDATE tasks SET runtime = 'LIVE', lifecycle = 'DONE'");
-    assert_eq!(store.telegram_topics_working(5).unwrap(), [], "done");
+    assert_eq!(store.surfaces_working(&tg(), 5).unwrap(), [], "done");
     set("UPDATE tasks SET lifecycle = 'OPEN'");
     set("UPDATE channel_surfaces SET closed = 1");
-    assert_eq!(store.telegram_topics_working(5).unwrap(), [], "closed");
+    assert_eq!(store.surfaces_working(&tg(), 5).unwrap(), [], "closed");
 }
 
 #[test]
@@ -342,19 +338,20 @@ fn the_icon_column_follows_the_state_and_a_new_topic_forgets_it() {
     let s = scratch("icon");
     let (store, task) = open(&s);
     let topic =
-        TopicRow { chat_id: 5, thread_id: 7, title: "t".to_owned(), closed: false, created_at: 1, recreate_ok_at: 0 };
-    store.telegram_save_topic(&task, &topic, 1).unwrap();
+        SurfaceRow { surface: at(5, 7), title: "t".to_owned(), closed: false, created_at: 1, recreate_ok_at: 0 };
+    store.save_surface(&task, &topic, 1).unwrap();
     let turns = [Turn::New, Turn::Working, Turn::Waiting, Turn::Question, Turn::Permission, Turn::Error];
     for l in [Lifecycle::Open, Lifecycle::Done, Lifecycle::Archived] {
         for t in turns {
             let sql = format!("UPDATE tasks SET lifecycle = '{}', turn = '{}'", l.as_str(), t.as_str());
             store.conn.lock().unwrap().execute(&sql, []).unwrap();
             let want = icon_for(l, t);
-            let due = store.telegram_icons_due(5).unwrap();
-            assert_eq!(due, [(task.clone(), 5, 7, want, true)], "{l:?} {t:?} unknown");
-            store.telegram_icon_set(&task, want).unwrap();
-            assert_eq!(store.telegram_icons_due(5).unwrap(), [], "{l:?} {t:?} set");
-            store.telegram_save_topic(&task, &topic, 2).unwrap();
+            let due = store.icons_due(&tg(), 5).unwrap();
+            let one_due = IconDue { task_id: task.clone(), surface: at(5, 7), icon: want, unknown: true };
+            assert_eq!(due, [one_due], "{l:?} {t:?} unknown");
+            store.set_icon(&tg(), &task, want).unwrap();
+            assert_eq!(store.icons_due(&tg(), 5).unwrap(), [], "{l:?} {t:?} set");
+            store.save_surface(&task, &topic, 2).unwrap();
         }
     }
 }
@@ -367,8 +364,8 @@ fn the_sql_and_shows_activity_agree() {
     let s = scratch("agree");
     let (store, task) = open(&s);
     let topic =
-        TopicRow { chat_id: 5, thread_id: 7, title: "t".to_owned(), closed: false, created_at: 1, recreate_ok_at: 0 };
-    store.telegram_save_topic(&task, &topic, 1).unwrap();
+        SurfaceRow { surface: at(5, 7), title: "t".to_owned(), closed: false, created_at: 1, recreate_ok_at: 0 };
+    store.save_surface(&task, &topic, 1).unwrap();
     let lifecycles = [Lifecycle::Open, Lifecycle::Done, Lifecycle::Archived];
     let runtimes = [Runtime::Starting, Runtime::Live, Runtime::Paused, Runtime::Interrupted, Runtime::None];
     let turns = [Turn::New, Turn::Working, Turn::Waiting, Turn::Question, Turn::Permission, Turn::Error];
@@ -382,7 +379,7 @@ fn the_sql_and_shows_activity_agree() {
                     t.as_str()
                 );
                 store.conn.lock().unwrap().execute(&sql, []).unwrap();
-                let listed = !store.telegram_topics_working(5).unwrap().is_empty();
+                let listed = !store.surfaces_working(&tg(), 5).unwrap().is_empty();
                 assert_eq!(listed, shows_activity(l, r, t), "{l:?} {r:?} {t:?}");
             }
         }

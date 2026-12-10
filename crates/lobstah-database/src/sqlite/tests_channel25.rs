@@ -2,9 +2,11 @@
 
 use super::migrations::MIGRATIONS;
 use super::tests_channel::{build_v22, count, dir, open_raw};
+use super::tests_channel_port::ch;
 use super::tests_channel24::{migrate_to_24, rows, text};
 use super::tests_interactions::{ended_card, open};
 use super::*;
+use lobstah_tasks::ChannelState;
 
 const NULL: &str = "Null";
 const EXTRA: &str = "
@@ -154,13 +156,13 @@ fn the_cleared_mark_is_exactly_once_and_reads_as_the_old_negative_id() {
 #[test]
 fn channel_seen_inserts_once_and_prunes_old_keys() {
     let (_s, store, _task) = open("m25seen");
-    assert!(store.channel_seen_insert("slack", "k1", 100).unwrap());
-    assert!(!store.channel_seen_insert("slack", "k1", 200).unwrap());
-    assert!(store.channel_seen_insert("telegram", "k1", 300).unwrap());
-    assert_eq!(store.channel_seen_prune(300).unwrap(), 1);
-    assert_eq!(store.channel_seen_prune(300).unwrap(), 0);
-    assert!(!store.channel_seen_insert("telegram", "k1", 400).unwrap());
-    assert!(store.channel_seen_insert("slack", "k1", 400).unwrap());
+    assert!(store.seen_insert(&ch("slack"), "k1", 100).unwrap());
+    assert!(!store.seen_insert(&ch("slack"), "k1", 200).unwrap());
+    assert!(store.seen_insert(&ch("telegram"), "k1", 300).unwrap());
+    assert_eq!(store.seen_prune(300).unwrap(), 1);
+    assert_eq!(store.seen_prune(300).unwrap(), 0);
+    assert!(!store.seen_insert(&ch("telegram"), "k1", 400).unwrap());
+    assert!(store.seen_insert(&ch("slack"), "k1", 400).unwrap());
 }
 
 #[test]
