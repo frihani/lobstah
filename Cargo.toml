@@ -18,6 +18,7 @@ lobstah-rpc = { path = "crates/lobstah-rpc", version = "0.1.0" }
 lobstah-claude = { path = "crates/lobstah-claude", version = "0.1.0" }
 lobstah-import = { path = "crates/lobstah-import", version = "0.1.0" }
 lobstah-telegram = { path = "crates/lobstah-telegram", version = "0.1.0" }
+lobstah-delivery = { path = "crates/lobstah-delivery", version = "0.1.0" }
 serde_json = "=1.0.157"
 rustix = { version = "=1.1.6", features = ["fs", "process"] }
 signal-hook = "=0.3.18"

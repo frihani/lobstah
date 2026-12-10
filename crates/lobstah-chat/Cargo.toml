@@ -1,0 +1,16 @@
+[package]
+name = "lobstah-chat"
+description = "Chat flows for lobstah, written against the delivery contract"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+lobstah-core.workspace = true
+lobstah-tasks.workspace = true
+lobstah-delivery.workspace = true
+
+[lints]
+workspace = true

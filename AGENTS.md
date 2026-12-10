@@ -43,7 +43,7 @@ cargo run -p lobstah -- --version
 
 Model: one library crate per capability in `crates/`, thin tools in `tools/`, modules of about 400 lines at most.
 Dependencies point one way: `lobstah-core` <- `lobstah-tasks` <- `lobstah-database` and `lobstah-tmux`.
-`lobstah-rpc` <- `lobstah-claude`. `lobstah-telegram` may use `lobstah-core` only, and declares it. `lobstah-import` uses core, tasks, database and tmux. The `lobstah` tool uses all of them. Cargo rejects an undeclared dependency.
+`lobstah-rpc` <- `lobstah-claude`. `lobstah-core` <- `lobstah-delivery` <- `lobstah-telegram` and `lobstah-chat`. `lobstah-chat` also uses `lobstah-tasks`. `lobstah-telegram` may use `lobstah-core` and `lobstah-delivery`. Today it declares `lobstah-core` only. `lobstah-import` uses core, tasks, database and tmux. The `lobstah` tool uses all of them. Cargo rejects an undeclared dependency.
 
 | Package | Role | Modules |
 |---|---|---|
@@ -52,6 +52,8 @@ Dependencies point one way: `lobstah-core` <- `lobstah-tasks` <- `lobstah-databa
 | `lobstah-database` | SQLite store and the in-memory store for tests. | `sqlite`, `store` |
 | `lobstah-tmux` | The tmux adapter. | `client` (`with_config`, `apply_config`) |
 | `lobstah-telegram` | The Telegram Bot API adapter. Slices T1 and T2: token file, base URL policy, `getMe`, the `getUpdates` poll loop. | `token`, `base`, `envelope`, `error`, `client`, `transport`, `update`, `poll` |
+| `lobstah-delivery` | The neutral delivery contract. Depends on `lobstah-core` only. No platform name in any item. | `ids` (text id newtypes), `types` (surface, message, card, event), `limits` (`Limits`), `error` (`DeliveryError`), `channel` (the `Channel` trait), `inbound` (the `Inbound` trait) |
+| `lobstah-chat` | The chat flows: cards, commands, mirror, sweeps and sender loops. Uses core, tasks and delivery. Empty for now. | none yet |
 | `lobstah-rpc` | Local protocol: frames, error codes, request parsing, the client `call`. | `wire` |
 | `lobstah-claude` | Everything about Claude: the settings file, the hook command and the session wrapper. | `settings`, `hooks`, `runtime` |
 | `lobstah-import` | One-time import of an original database: pure row mapping, safe read of a copy, plan, then one transaction. Uses core, tasks, database and tmux. Only the `lobstah` tool uses it. | `map`, `time`, `source`, `plan`, `error` |
@@ -73,7 +75,16 @@ The `hook` command lives in `lobstah-claude::hooks`. It reads one Claude event f
 
 `lobstah-core` is `no_std`. The compiler rejects IO, the clock, the environment and threads there.
 `make layers` checks what Cargo cannot. `lobstah-core` has no dependencies and keeps the `#![no_std]` line.
-`lobstah-tasks` has only `lobstah-core`. `lobstah-telegram` may have only `lobstah-core`, and declares it. No library crate depends on the tool. `lobstah-e2e` has no workspace dependency.
+`make layers` reads the real dependencies and checks this map. A crate may use only the workspace crates listed, and the check names the crate and the forbidden dependency. Core may have no dependency at all. Tasks may have `lobstah-core` and nothing else, not even an external crate. A workspace package with no row in the table fails the check. Only the `lobstah` tool is exempt from the table.
+- `lobstah-core`, `lobstah-rpc` and `lobstah-e2e`: none.
+- `lobstah-delivery` and `lobstah-tasks`: core.
+- `lobstah-telegram` and a later `lobstah-slack`: core and delivery. Never another adapter, tasks, database or chat.
+- `lobstah-chat`: core, tasks and delivery. Never an adapter, database or tmux.
+- `lobstah-database` and `lobstah-tmux`: core and tasks.
+- `lobstah-claude`: rpc.
+- `lobstah-import`: core, tasks, database and tmux.
+
+No library crate depends on the tool. A self-test proves the check fails on sample broken edges. It also covers an external dependency of core or tasks, and a package with no row.
 `deny.toml` also lists which packages may use `lobstah-database`, `lobstah-tmux`, `lobstah-import`, `lobstah-claude` and `lobstah-rpc`.
 
 ## Pattern catalog

@@ -1,0 +1,95 @@
+//! The outbound side of a channel.
+
+use lobstah_core::telegram::{Outgoing, Title};
+
+use crate::error::DeliveryError;
+use crate::ids::ChannelName;
+use crate::limits::Limits;
+use crate::types::{CommandSpec, FileRef, MessageRef, Outbound, StateIcon, SurfaceRef};
+
+/// Outbound and file calls. An adapter implements it. It never touches the database.
+pub trait Channel: Send + Sync {
+    /// The name of this channel.
+    fn name(&self) -> ChannelName;
+
+    /// What this channel can take and do.
+    fn limits(&self) -> &Limits;
+
+    /// Creates the task surface and returns its ref.
+    ///
+    /// # Errors
+    /// Returns `DeliveryError` when the platform call fails.
+    fn open_surface(&self, title: &Title, icon: StateIcon) -> Result<SurfaceRef, DeliveryError>;
+
+    /// Posts one message. The text is already within `limits().max_text`.
+    ///
+    /// # Errors
+    /// Returns `DeliveryError` when the platform call fails.
+    fn send(&self, to: &SurfaceRef, msg: &Outbound) -> Result<MessageRef, DeliveryError>;
+
+    /// Replaces the text or card of one of our own messages. Used only when `limits().edit` is true.
+    ///
+    /// # Errors
+    /// Returns `DeliveryError` when the platform call fails.
+    fn edit(&self, at: &MessageRef, msg: &Outbound) -> Result<(), DeliveryError>;
+
+    /// Removes the buttons from one of our own messages and keeps its text.
+    ///
+    /// # Errors
+    /// Returns `DeliveryError` when the platform call fails.
+    fn clear_buttons(&self, at: &MessageRef) -> Result<(), DeliveryError>;
+
+    /// Retitles the surface and shows the state.
+    ///
+    /// # Errors
+    /// Returns `DeliveryError` when the platform call fails.
+    fn set_state(&self, surface: &SurfaceRef, title: &Title, icon: StateIcon) -> Result<(), DeliveryError>;
+
+    /// Marks the surface finished. It never deletes it.
+    ///
+    /// # Errors
+    /// Returns `DeliveryError` when the platform call fails.
+    fn close(&self, surface: &SurfaceRef, title: &Title) -> Result<(), DeliveryError>;
+
+    /// Marks a finished surface live again.
+    ///
+    /// # Errors
+    /// Returns `DeliveryError` when the platform call fails.
+    fn reopen(&self, surface: &SurfaceRef, title: &Title) -> Result<(), DeliveryError>;
+
+    /// Shows a working signal. Used only when `limits().typing` is true.
+    ///
+    /// # Errors
+    /// Returns `DeliveryError` when the platform call fails.
+    fn typing(&self, surface: &SurfaceRef) -> Result<(), DeliveryError>;
+
+    /// Publishes the command menu. Used only when `limits().command_menu` is true.
+    ///
+    /// # Errors
+    /// Returns `DeliveryError` when the platform call fails.
+    fn sync_commands(&self, commands: &[CommandSpec]) -> Result<(), DeliveryError>;
+
+    /// Tells the platform that a tap arrived.
+    ///
+    /// # Errors
+    /// Returns `DeliveryError` when the platform call fails.
+    fn answer_tap(&self, token: &str, note: &Outgoing) -> Result<(), DeliveryError>;
+
+    /// Downloads a file the user sent. It refuses a file above `max_bytes`.
+    ///
+    /// # Errors
+    /// Returns `DeliveryError` when the platform call fails or the file is too large.
+    fn fetch_file(&self, file: &FileRef, max_bytes: u64) -> Result<Vec<u8>, DeliveryError>;
+
+    /// Sends a file with a caption.
+    ///
+    /// # Errors
+    /// Returns `DeliveryError` when the platform call fails.
+    fn send_file(
+        &self,
+        to: &SurfaceRef,
+        name: &str,
+        bytes: &[u8],
+        caption: &Outgoing,
+    ) -> Result<MessageRef, DeliveryError>;
+}
