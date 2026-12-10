@@ -5,9 +5,9 @@
 //! Mark Done runs `complete_if_interrupted`: under one lock it needs an open task with interrupted work and an
 //! `INTERRUPTED` runtime. Recover runs the `recover` use case of the CLI, which never replaces a `STARTING` or `LIVE` runtime.
 //! The card never appears on its own, and no button deletes or purges anything.
+use lobstah_core::channel::Outgoing;
 use lobstah_core::state::Recovery;
 use lobstah_core::task::Lifecycle;
-use lobstah_core::telegram::Outgoing;
 use lobstah_core::telegram::callback::{self, Action};
 use lobstah_database::CardRow;
 use lobstah_tasks::{AppError, Closed, RecoverAction, Recovered, TaskRecord};

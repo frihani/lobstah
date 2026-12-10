@@ -189,7 +189,7 @@ fn ids_round_trip_through_the_store_and_the_offset_keeps_the_larger_value() {
     assert_eq!((back.chat_id, back.thread_id, back.recreate_ok_at), (BIG, 9_007_199_254_740_993, -1));
     assert_eq!(store.telegram_task_of_thread(BIG, 9_007_199_254_740_993).unwrap().as_deref(), Some("t1"));
     assert_eq!(store.telegram_topic_thread("t1").unwrap(), Some((BIG, 9_007_199_254_740_993)));
-    store.telegram_enqueue_direct(BIG, 0, &lobstah_core::telegram::Outgoing::new("hi"), 1).unwrap();
+    store.telegram_enqueue_direct(BIG, 0, &lobstah_core::channel::Outgoing::new("hi"), 1).unwrap();
     let conn = open_raw(&d.0.join("state.db"));
     assert_eq!(rows(&conn, "SELECT area_ref, thread_ref FROM channel_outbox"), [[text("-1001234567890"), text("")]]);
 }
@@ -234,7 +234,7 @@ fn an_old_farewell_row_still_blocks_a_second_farewell_after_the_upgrade() {
     migrate_to_24(&path);
     let before = count(&open_raw(&path), "SELECT count(*) FROM channel_outbox");
     let store = SqliteStore::open(&path).unwrap();
-    let queued = store.telegram_queue_farewell("t1", &lobstah_core::telegram::Outgoing::new("bye"), 99).unwrap();
+    let queued = store.telegram_queue_farewell("t1", &lobstah_core::channel::Outgoing::new("bye"), 99).unwrap();
     assert!(!queued, "the old farewell key still dedups");
     assert_eq!(count(&open_raw(&path), "SELECT count(*) FROM channel_outbox"), before);
 }

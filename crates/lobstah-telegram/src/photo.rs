@@ -1,6 +1,6 @@
 //! `sendPhoto` (SPEC 79.2 rules 6, 9 and 10): one multipart request, no retry, no outbox.
 
-use lobstah_core::telegram::Outgoing;
+use lobstah_core::channel::Outgoing;
 
 use crate::client::{BotClient, BotTransport, result_of};
 use crate::error::TelegramError;

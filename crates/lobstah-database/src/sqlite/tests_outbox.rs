@@ -2,8 +2,8 @@
 
 use super::migrations::MIGRATIONS;
 use super::*;
+use lobstah_core::channel::Outgoing;
 use lobstah_core::ids::{ClaudeSessionId, SessionName};
-use lobstah_core::telegram::Outgoing;
 use std::fs;
 use std::path::PathBuf;
 
@@ -361,9 +361,9 @@ fn the_icon_column_follows_the_state_and_a_new_topic_forgets_it() {
 
 #[test]
 fn the_sql_and_shows_activity_agree() {
+    use lobstah_core::channel::typing::shows_activity;
     use lobstah_core::state::{Runtime, Turn};
     use lobstah_core::task::Lifecycle;
-    use lobstah_core::telegram::typing::shows_activity;
     let s = scratch("agree");
     let (store, task) = open(&s);
     let topic =

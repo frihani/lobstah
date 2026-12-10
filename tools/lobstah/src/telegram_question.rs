@@ -4,10 +4,10 @@
 //! through the same order: validate against the stored row without a write, resolve with one conditional update,
 //! clear the buttons, then say one fixed line. The label of the option never goes back to the topic or to a log.
 
+use lobstah_core::channel::permission::ANSWERED_LINE;
+use lobstah_core::channel::question::{answered_line, card_text, note_text};
 use lobstah_core::ids::TaskId;
 use lobstah_core::telegram::callback::{self, Action, Callback};
-use lobstah_core::telegram::permission::ANSWERED_LINE;
-use lobstah_core::telegram::question::{answered_line, card_text, note_text};
 use lobstah_database::{InteractionRow, NewPermission};
 use lobstah_tasks::Opened;
 use lobstah_telegram::{Button, CallbackFacts, keyboard_json};

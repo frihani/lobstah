@@ -5,9 +5,9 @@ use crate::errors::AppError;
 use crate::notify::{Opened, Outcome};
 use crate::ports::TaskRecord;
 use crate::tasks::Tasks;
+use lobstah_core::channel::question::options_fit;
 use lobstah_core::ids::{ClaudeSessionId, RuntimeId, SessionName, TaskId};
 use lobstah_core::state::Turn;
-use lobstah_core::telegram::question::options_fit;
 
 /// The task of a request: found by task id or runtime id, and only when `session` is its own Claude session.
 fn own<'a>(

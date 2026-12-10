@@ -4,10 +4,10 @@
 //! through the same order: validate against the stored row without a write, resolve with one conditional update
 //! bound to the kind `plan`, clear the buttons, then say one fixed line. No plan text or path goes to a log.
 
+use lobstah_core::channel::permission::ANSWERED_LINE;
+use lobstah_core::channel::plan::{APPROVED_LINE, BUTTONS, CHANGE_LINE, approves, card_text, note_text};
 use lobstah_core::ids::TaskId;
 use lobstah_core::telegram::callback::{self, Action, Callback};
-use lobstah_core::telegram::permission::ANSWERED_LINE;
-use lobstah_core::telegram::plan::{APPROVED_LINE, BUTTONS, CHANGE_LINE, approves, card_text, note_text};
 use lobstah_database::{InteractionRow, NewPermission};
 use lobstah_tasks::Opened;
 use lobstah_telegram::{Button, CallbackFacts, keyboard_json};
@@ -111,7 +111,7 @@ impl Handler {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lobstah_core::telegram::plan::{APPROVE_INDEX, CHANGE_INDEX};
+    use lobstah_core::channel::plan::{APPROVE_INDEX, CHANGE_INDEX};
 
     fn row(kind: &str) -> InteractionRow {
         InteractionRow {

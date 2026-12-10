@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::mpsc::Sender;
 
-use lobstah_core::telegram::Outgoing;
+use lobstah_core::channel::Outgoing;
 use lobstah_database::SqliteStore;
 use lobstah_telegram::{BotClient, UreqTransport};
 

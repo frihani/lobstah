@@ -23,7 +23,7 @@ impl SqliteStore {
     }
 
     /// Chat id and thread id of the open topics whose task shows the typing indicator, at most `limit`, by task id.
-    /// The SQL repeats `lobstah_core::telegram::typing::shows_activity`. Test `the_sql_and_shows_activity_agree` keeps them equal.
+    /// The SQL repeats `lobstah_core::channel::typing::shows_activity`. Test `the_sql_and_shows_activity_agree` keeps them equal.
     ///
     /// # Errors
     ///
@@ -141,7 +141,7 @@ impl SqliteStore {
 }
 
 use super::refs::{self, Opt, Ref};
-use lobstah_core::telegram::Outgoing;
+use lobstah_core::channel::Outgoing;
 use rusqlite::params;
 
 impl SqliteStore {

@@ -51,7 +51,7 @@ pub const NEVER: [&str; 10] =
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::telegram::{Command, parse_command, passes_to_claude};
+    use crate::channel::{Command, parse_command, passes_to_claude};
 
     fn all() -> impl Iterator<Item = Item> {
         LOBSTAH.into_iter().chain(CLAUDE)
@@ -91,7 +91,7 @@ mod tests {
     #[test]
     fn the_menu_holds_every_dispatcher_command() {
         // No dispatcher command is left out of the menu, so there is no exclusion list.
-        for (n, _) in crate::telegram::command::NAMES {
+        for (n, _) in crate::channel::command::NAMES {
             assert!(LOBSTAH.iter().any(|i| i.name == n), "{n}");
         }
     }

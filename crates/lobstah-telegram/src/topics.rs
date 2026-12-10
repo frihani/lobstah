@@ -2,7 +2,8 @@
 
 use std::time::Duration;
 
-use lobstah_core::telegram::{Class, Failure, Outgoing, Title, classify_failure};
+use lobstah_core::channel::{Outgoing, Title};
+use lobstah_core::telegram::{Class, Failure, classify_failure};
 use serde_json::{Value, json};
 
 use crate::cards::Button;

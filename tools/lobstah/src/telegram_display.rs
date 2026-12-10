@@ -5,8 +5,8 @@
 
 use std::sync::{Mutex, PoisonError};
 
+use lobstah_core::channel::display::{Assembler, display_key};
 use lobstah_core::ids::{ClaudeSessionId, RuntimeId, TaskId};
-use lobstah_core::telegram::display::{Assembler, display_key};
 use lobstah_tasks::{AppError, Tasks};
 use serde_json::Value;
 

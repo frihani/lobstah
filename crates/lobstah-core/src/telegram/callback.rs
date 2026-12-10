@@ -6,7 +6,7 @@
 use alloc::format;
 use alloc::string::String;
 
-use super::Outgoing;
+use crate::channel::Outgoing;
 
 /// The most bytes the Bot API takes for one callback data.
 pub const DATA_MAX: usize = 64;

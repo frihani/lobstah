@@ -1,6 +1,6 @@
 //! The neutral value types that cross the contract.
 
-use lobstah_core::telegram::Outgoing;
+use lobstah_core::channel::Outgoing;
 
 use crate::ids::{ActionId, AreaId, ChannelName, MessageId, ThreadId, UserRef};
 

@@ -2,8 +2,8 @@
 
 use super::interactions::NewPermission;
 use super::*;
+use lobstah_core::channel::Outgoing;
 use lobstah_core::ids::{ClaudeSessionId, SessionName};
-use lobstah_core::telegram::Outgoing;
 use std::fs;
 use std::path::PathBuf;
 

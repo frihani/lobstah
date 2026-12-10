@@ -12,7 +12,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use lobstah_claude::hooks::{self, HookEnv};
-use lobstah_core::telegram::questions::{Facts, Shape, place_text, shape};
+use lobstah_core::channel::questions::{Facts, Shape, place_text, shape};
 use serde_json::{Map, Value, json};
 
 use super::{CALL, text_of, wait_outcome};

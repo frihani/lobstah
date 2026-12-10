@@ -3,7 +3,7 @@
 use super::super::input::{event, pasted};
 use super::super::*;
 use crate::{FirstPrompt, Notifier};
-use lobstah_core::telegram::Phase;
+use lobstah_core::channel::Phase;
 use std::sync::{Arc, Mutex};
 
 #[derive(Default)]

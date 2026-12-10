@@ -3,7 +3,7 @@
 //! It runs on the poll thread, after the boot check and the menu install, so it never delays the start.
 //! It reports only. Nothing is resumed. A row queued in the last hour stops a second summary, so a crash loop sends one.
 
-use lobstah_core::telegram::Outgoing;
+use lobstah_core::channel::Outgoing;
 use lobstah_tasks::{RecoverAction, Recovered};
 
 use crate::telegram_handler::Handler;

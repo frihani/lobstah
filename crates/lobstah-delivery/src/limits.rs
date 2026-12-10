@@ -1,6 +1,6 @@
 //! The limits and abilities of one channel.
 
-use lobstah_core::telegram::utf16_len;
+use lobstah_core::channel::utf16_len;
 
 use crate::ids::ActionId;
 

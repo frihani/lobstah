@@ -4,12 +4,12 @@
 use crate::ports::TaskRecord;
 use crate::tasks::Tasks;
 use crate::turns::{TURN_TEXT_MAX, TurnState};
+use lobstah_core::channel::display::{already_shown, text_mark};
+use lobstah_core::channel::{error_key, loose_reply_key, reply_key};
 use lobstah_core::derive;
 use lobstah_core::ids::{ClaudeSessionId, RuntimeId, TaskId};
 use lobstah_core::state::Turn;
 use lobstah_core::task::Lifecycle;
-use lobstah_core::telegram::display::{already_shown, text_mark};
-use lobstah_core::telegram::{error_key, loose_reply_key, reply_key};
 
 impl Tasks {
     /// Hands one displayed assistant message to the notifier, so the topic gets it as the turn runs.

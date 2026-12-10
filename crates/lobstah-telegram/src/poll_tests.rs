@@ -349,7 +349,7 @@ impl BotTransport for &Bodies {
 fn a_general_reply_has_no_thread_id_and_a_topic_reply_has_one() {
     let seen = Bodies(RefCell::new(Vec::new()));
     let client = BotClient::new(&seen);
-    let text = lobstah_core::telegram::Outgoing::new("fixed");
+    let text = lobstah_core::channel::Outgoing::new("fixed");
     client.send_message(22, 0, &text, true).unwrap();
     client.send_message(22, 7, &text, true).unwrap();
     let bodies = seen.0.borrow();

@@ -94,7 +94,7 @@ mod tests {
 #[cfg(test)]
 mod age_tests {
     use super::*;
-    use lobstah_core::telegram::Phase;
+    use lobstah_core::channel::Phase;
 
     #[test]
     fn only_plain_messages_expire_by_age() {

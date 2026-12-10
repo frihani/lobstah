@@ -4,7 +4,7 @@
 //! `/delete`, `/purge`, a free-text `/run` and permission changes have no arm here and never go to Claude.
 //! Other slash text in a task topic goes to Claude as typed (`telegram_unlinked`, decision 31).
 
-use lobstah_core::telegram::{Name, Outgoing};
+use lobstah_core::channel::{Name, Outgoing};
 use lobstah_tasks::{AppError, EscOutcome, Force, TaskRecord};
 
 use crate::telegram_handler::{GENERAL, Handler, NO_TASK, To};

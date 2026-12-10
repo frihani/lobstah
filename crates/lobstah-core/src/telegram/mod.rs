@@ -1,36 +1,18 @@
 //! The pure Telegram rules, with no network and no storage (`no_std`).
 //!
 //! 1. The sender allowlist for updates (SPEC 46): only ids and the update kind are read, never a text or a name.
-//! 2. Outgoing text: `Outgoing` redacts on construction, and `split` cuts it by UTF-16 units (SPEC 81.4).
-//! 3. Topic titles: `Title` redacts, adds the tick or wastebasket prefix and fits the name limit (SPEC 28).
-//! 4. Routing: `route_update` maps an accepted message to a new task, task input, the unsupported reply or nothing.
-//! 5. Failure classes: `classify_failure` maps a Bot API failure to retry, gone topic, done, drop or stop.
+//! 2. Routing: `route_update` maps an accepted message to a new task, task input, the unsupported reply or nothing.
+//! 3. Failure classes: `classify_failure` maps a Bot API failure to retry, gone topic, done, drop or stop.
 
 pub mod callback;
-mod command;
-pub mod display;
 mod errors;
-pub mod handover;
 pub mod icon;
-mod keys;
 pub mod menu;
-pub mod nudge;
-mod outgoing;
-pub mod permission;
 pub mod photo;
-pub mod plan;
-pub mod question;
-pub mod questions;
 mod route;
-mod title;
-pub mod typing;
 
-pub use command::{Command, Name, parse_command, passes_to_claude};
 pub use errors::{Class, Failure, TOPIC_GONE_TEXTS, classify_failure};
-pub use keys::{error_key, loose_reply_key, reply_key};
-pub use outgoing::{MESSAGE_UNITS, Outgoing, split, utf16_len};
 pub use route::{Content, MessageFacts, Routed, route_update};
-pub use title::{DELETED_PREFIX, DONE_PREFIX, Phase, TITLE_UNITS, Title};
 
 /// The kind of one update. Anything the bot does not use is `Other`, a channel post included.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

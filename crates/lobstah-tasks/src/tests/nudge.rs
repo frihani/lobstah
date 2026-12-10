@@ -3,7 +3,7 @@
 use super::super::*;
 use super::firing::remind;
 use crate::Notifier;
-use lobstah_core::telegram::{Phase, nudge};
+use lobstah_core::channel::{Phase, nudge};
 use std::sync::{Arc, Mutex};
 
 const NOW: &str = "2030-01-02T03:04:05Z";

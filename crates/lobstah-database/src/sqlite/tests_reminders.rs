@@ -229,7 +229,7 @@ fn a_finished_topic_with_a_pending_topic_row_is_not_listed_again() {
         .execute("UPDATE tasks SET lifecycle = 'DONE', completed_at = 'a' WHERE id = ?1", [&id])
         .unwrap();
     assert_eq!(store.finished_open_topics().unwrap().len(), 1);
-    let chunks = [lobstah_core::telegram::Outgoing::new("t")];
+    let chunks = [lobstah_core::channel::Outgoing::new("t")];
     store.telegram_enqueue(&id, "topic_archived", &chunks, None, false, 2).unwrap();
     assert!(store.finished_open_topics().unwrap().is_empty());
     let row = store.telegram_heads_due(10).unwrap().remove(0);

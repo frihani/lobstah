@@ -1,6 +1,6 @@
 //! The outbound side of a channel.
 
-use lobstah_core::telegram::{Outgoing, Title};
+use lobstah_core::channel::{Outgoing, Title};
 
 use crate::error::DeliveryError;
 use crate::ids::ChannelName;

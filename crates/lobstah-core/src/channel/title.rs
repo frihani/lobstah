@@ -2,7 +2,7 @@
 
 use alloc::string::String;
 
-use super::Outgoing;
+use super::outgoing::Outgoing;
 
 /// The prefix of a done or archived task. SPEC 28 uses the check mark and a space.
 pub const DONE_PREFIX: &str = "\u{2713} ";
@@ -143,7 +143,7 @@ mod tests {
         let wide = "\u{1F600}".repeat(200);
         let t = Title::new(&wide, Phase::Active);
         assert_eq!(t.as_str().chars().count(), TITLE_UNITS / 2);
-        assert_eq!(crate::telegram::utf16_len(t.as_str()), TITLE_UNITS);
+        assert_eq!(crate::channel::utf16_len(t.as_str()), TITLE_UNITS);
     }
 
     #[test]
@@ -152,7 +152,7 @@ mod tests {
         let t = Title::new(&odd, Phase::Active);
         assert_eq!(t.as_str(), "a".repeat(127));
         let exact = alloc::format!("{}{}", "a".repeat(126), "\u{1F600}");
-        assert_eq!(crate::telegram::utf16_len(Title::new(&exact, Phase::Active).as_str()), TITLE_UNITS);
+        assert_eq!(crate::channel::utf16_len(Title::new(&exact, Phase::Active).as_str()), TITLE_UNITS);
     }
 
     #[test]
@@ -160,6 +160,6 @@ mod tests {
         assert_eq!(Title::deleted("fix it").as_str(), "\u{1F5D1} fix it");
         let t = Title::deleted("fix Bearer abcdef0123456789abcdef");
         assert_eq!(t.as_str(), "\u{1F5D1} fix Bearer [redacted]");
-        assert!(crate::telegram::utf16_len(Title::deleted(&"\u{1F600}".repeat(200)).as_str()) <= TITLE_UNITS);
+        assert!(crate::channel::utf16_len(Title::deleted(&"\u{1F600}".repeat(200)).as_str()) <= TITLE_UNITS);
     }
 }

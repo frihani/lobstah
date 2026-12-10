@@ -3,7 +3,7 @@
 use alloc::format;
 use alloc::string::String;
 
-use super::Outgoing;
+use super::outgoing::Outgoing;
 use crate::reminder;
 use crate::task::Lifecycle;
 

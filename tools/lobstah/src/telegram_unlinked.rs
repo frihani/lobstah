@@ -3,7 +3,7 @@
 //! A text in a thread with no task makes a task that takes over the thread. A General command there runs and
 //! answers in that thread. In a task topic, slash text Lobstah does not own goes to Claude as typed.
 
-use lobstah_core::telegram::passes_to_claude;
+use lobstah_core::channel::passes_to_claude;
 
 use crate::telegram_command::UNKNOWN;
 use crate::telegram_handler::{GENERAL, Handler, To};

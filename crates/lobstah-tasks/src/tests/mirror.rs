@@ -1,6 +1,6 @@
 use super::*;
 use crate::Notifier;
-use lobstah_core::telegram::Phase;
+use lobstah_core::channel::Phase;
 
 #[derive(Default)]
 struct Calls {

@@ -2,7 +2,7 @@
 //! The hook polls `interaction.outcome` twice a second. The check runs there, at most once a second per card.
 
 use super::*;
-use lobstah_core::telegram::handover::hand_over;
+use lobstah_core::channel::handover::hand_over;
 use std::sync::Mutex;
 
 /// The most cards the limiter remembers. The oldest entry is dropped first.

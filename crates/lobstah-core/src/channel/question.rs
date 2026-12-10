@@ -4,7 +4,7 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use super::Outgoing;
+use super::outgoing::Outgoing;
 
 /// The first line of the card.
 pub const ASK_LINE: &str = "Claude asks:";

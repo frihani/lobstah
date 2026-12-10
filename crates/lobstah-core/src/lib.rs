@@ -12,6 +12,7 @@ extern crate alloc;
 extern crate std;
 
 pub mod bang;
+pub mod channel;
 pub mod config;
 pub mod derive;
 pub mod folder;

@@ -2,8 +2,8 @@
 
 use super::super::*;
 use crate::Notifier;
+use lobstah_core::channel::Phase;
 use lobstah_core::task::Lifecycle;
-use lobstah_core::telegram::Phase;
 use std::sync::{Arc, Mutex};
 
 #[derive(Default)]

@@ -16,12 +16,12 @@ use crate::ports::{Force, TaskRecord};
 use crate::reminders::{ReminderError, ReminderItem, ReminderRow};
 use crate::tasks::Tasks;
 use crate::turns::TURN_TEXT_MAX;
+use lobstah_core::channel::nudge;
 use lobstah_core::ids::ReminderId;
 use lobstah_core::input::{self, QUEUE_MAX, Route};
 use lobstah_core::recover::recovery_after_hook;
 use lobstah_core::state::{Recovery, Runtime, States, Turn};
 use lobstah_core::task::{Action, Lifecycle};
-use lobstah_core::telegram::nudge;
 use lobstah_core::{recur, reminder, search};
 
 /// Most reminders one `fire_due` call handles. A broken series cannot loop inside one call.

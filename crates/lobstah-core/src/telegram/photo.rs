@@ -2,7 +2,7 @@
 
 use alloc::string::String;
 
-use super::outgoing::{Outgoing, split};
+use crate::channel::{Outgoing, split};
 
 /// The most bytes of a photo file: 10 MiB (SPEC 79.2 rule 4).
 pub const MAX_PHOTO_BYTES: u64 = 10_485_760;
@@ -57,7 +57,7 @@ mod tests {
         let got = caption(&raw).unwrap();
         assert!(!got.as_str().contains("abcdef0123"));
         assert!(!got.as_str().contains("sk-ant"));
-        assert!(super::super::utf16_len(got.as_str()) <= CAPTION_UNITS);
+        assert!(crate::channel::utf16_len(got.as_str()) <= CAPTION_UNITS);
     }
 
     #[test]
@@ -69,7 +69,7 @@ mod tests {
     #[test]
     fn a_long_caption_is_cut() {
         let got = caption(&"x".repeat(3000)).unwrap();
-        assert_eq!(super::super::utf16_len(got.as_str()), CAPTION_UNITS);
+        assert_eq!(crate::channel::utf16_len(got.as_str()), CAPTION_UNITS);
     }
 
     #[test]

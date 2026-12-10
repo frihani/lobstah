@@ -4,7 +4,8 @@
 //! a reopen is confirmed, and then not before `RECREATE_GAP_MS` after it was created. A first topic is trusted at once.
 //! A topic-state trigger may replace an untrusted replacement once more after that gap. Text never does.
 
-use lobstah_core::telegram::{Class, DONE_PREFIX, Outgoing, Phase, Title};
+use lobstah_core::channel::{DONE_PREFIX, Outgoing, Phase, Title};
+use lobstah_core::telegram::Class;
 
 use super::{Fail, OutboxRow, RECREATE_GAP_MS, RECREATED_TEXT, SendLoop, Topic};
 use crate::cards::parse_keyboard;

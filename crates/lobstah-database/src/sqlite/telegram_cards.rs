@@ -5,7 +5,7 @@
 
 use super::SqliteStore;
 use super::refs::{self, Opt, Ref};
-use lobstah_core::telegram::Outgoing;
+use lobstah_core::channel::Outgoing;
 use lobstah_tasks::AppError;
 use rusqlite::{OptionalExtension, params};
 

@@ -47,7 +47,7 @@ Dependencies point one way: `lobstah-core` <- `lobstah-tasks` <- `lobstah-databa
 
 | Package | Role | Modules |
 |---|---|---|
-| `lobstah-core` | Task identity and state rules. No dependencies. `no_std`, so no IO. | `config` (subset YAML parser), `folder` (name template), `task` lifecycle, `state` (runtime and turn states, hook rules), `naming` (short id, slug, session name, selector match), `ids` |
+| `lobstah-core` | Task identity and state rules. No dependencies. `no_std`, so no IO. | `config` (subset YAML parser), `folder` (name template), `task` lifecycle, `state` (runtime and turn states, hook rules), `naming` (short id, slug, session name, selector match), `ids`, `channel` (the neutral chat rules: `Outgoing`, `Title`, commands, cards, display, nudge, typing), `telegram` (the Telegram-only rules, moving out in a later slice) |
 | `lobstah-tasks` | Use cases and the port traits. Depends on `lobstah-core` only. | `ports` (records, traits), `errors` (`AppError`), `tasks` (`Tasks` service), `create`, `launch` (Claude flags Lobstah owns; `owned_flag`, `owned_reason`, `flag_name`), `lifecycle`, `attach`, `recover`, `hooks`; `inputs` (the `InputStore` port, queue rows, markers), `deliver` (`send_input`, delivery on `Stop`) |
 | `lobstah-database` | SQLite store and the in-memory store for tests. | `sqlite`, `store` |
 | `lobstah-tmux` | The tmux adapter. | `client` (`with_config`, `apply_config`) |

@@ -4,7 +4,7 @@
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use lobstah_core::telegram::typing::{ACTION, PASS_MAX, batch_len, next_pass, pass_due, quiet_until};
+use lobstah_core::channel::typing::{ACTION, PASS_MAX, batch_len, next_pass, pass_due, quiet_until};
 use lobstah_database::SqliteStore;
 use lobstah_telegram::{BotClient, TelegramError, UreqTransport};
 

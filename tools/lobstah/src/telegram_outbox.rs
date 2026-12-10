@@ -5,10 +5,10 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use lobstah_core::channel::nudge::{SWEEP_MAX, sweep_due};
+use lobstah_core::channel::{MESSAGE_UNITS, Outgoing, Phase, split};
 use lobstah_core::ids::TaskId;
 use lobstah_core::task::Lifecycle;
-use lobstah_core::telegram::nudge::{SWEEP_MAX, sweep_due};
-use lobstah_core::telegram::{MESSAGE_UNITS, Outgoing, Phase, split};
 use lobstah_database::{OutboxRow, SqliteStore, TopicRow};
 use lobstah_tasks::{Log, Notifier};
 use lobstah_telegram::{OutboxStore, Rest, RowKind, StoreFault, Topic, TopicStore};

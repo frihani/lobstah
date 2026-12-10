@@ -5,9 +5,9 @@ use std::sync::Arc;
 
 use crate::errors::AppError;
 use crate::tasks::Tasks;
+use lobstah_core::channel::Phase;
 use lobstah_core::ids::TaskId;
 use lobstah_core::task::Lifecycle;
-use lobstah_core::telegram::Phase;
 
 /// A permission interaction the notifier opened. The hook waits at most `wait_ms` for its outcome.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

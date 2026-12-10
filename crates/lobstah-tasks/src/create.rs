@@ -4,11 +4,11 @@ use crate::errors::AppError;
 use crate::notify::phase_of;
 use crate::ports::{Created, NewTask, SessionSpec, TaskRecord};
 use crate::tasks::{Tasks, check_cwd, check_launch};
+use lobstah_core::channel::Phase;
 use lobstah_core::ids::{ClaudeSessionId, RuntimeId, TaskId};
 use lobstah_core::naming::{self, Candidate, Selection};
 use lobstah_core::state::{Recovery, Runtime, Turn};
 use lobstah_core::task::Lifecycle;
-use lobstah_core::telegram::Phase;
 
 /// Whether the first prompt of a new task is stored.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

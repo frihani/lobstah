@@ -6,7 +6,7 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use lobstah_core::telegram::Phase;
+use lobstah_core::channel::Phase;
 use serde_json::{Value, json};
 
 use crate::client::{BotClient, BotTransport};

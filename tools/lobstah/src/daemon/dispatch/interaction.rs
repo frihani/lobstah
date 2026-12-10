@@ -66,7 +66,7 @@ pub(super) fn open_response(tasks: &Tasks, p: &OpenParams) -> Result<Value, AppE
     let Ok(session) = ClaudeSessionId::parse(&p.session_id) else { return Ok(json!({"id": null})) };
     let at_terminal = at_terminal(tasks, task_id.as_ref(), runtime_id.as_ref(), &session);
     let opened = if p.kind == "plan" {
-        use lobstah_core::telegram::plan::{PATH_IN_MAX, PLAN_IN_MAX};
+        use lobstah_core::channel::plan::{PATH_IN_MAX, PLAN_IN_MAX};
         let plan: String = p.plan.chars().take(PLAN_IN_MAX).collect();
         let path: String = p.plan_path.chars().take(PATH_IN_MAX).collect();
         tasks.plan_open(task_id.as_ref(), runtime_id.as_ref(), &session, &path, &plan, at_terminal)?

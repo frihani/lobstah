@@ -7,7 +7,8 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use lobstah_core::telegram::{Class, Phase};
+use lobstah_core::channel::Phase;
+use lobstah_core::telegram::Class;
 
 mod farewell;
 mod limit;
