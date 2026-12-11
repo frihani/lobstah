@@ -20,7 +20,6 @@ pub mod menu;
 mod multipart;
 mod photo;
 pub mod photo_rules;
-mod poll;
 mod token;
 pub mod topic_icon;
 mod topics;
@@ -34,13 +33,9 @@ pub use client::{
 };
 pub use deliver::TelegramChannel;
 pub use deliver_error::map_error;
-pub use deliver_in::TelegramInbound;
+pub use deliver_in::{Stash, TelegramInbound};
 pub use envelope::{Envelope, MAX_BODY_BYTES, MAX_DESCRIPTION_CHARS};
 pub use error::TelegramError;
-pub use poll::{
-    Allowed, BACKOFF_CAP, OffsetError, OffsetStore, Pacer, Poller, RETRY_AFTER_CAP, STOP_STEP, SystemPacer,
-    UpdateHandler,
-};
 pub use token::{Token, TokenError, load_token};
 pub use topics::{MessageSent, SEND_TIMEOUT, TopicCreated};
 pub use transport::{CONNECT_TIMEOUT, GET_ME_TIMEOUT, GET_UPDATES_TIMEOUT, UreqTransport};
@@ -50,8 +45,6 @@ pub use update::{CallbackFacts, Incoming, incoming};
 mod deliver_in_tests;
 #[cfg(test)]
 mod deliver_tests;
-#[cfg(test)]
-mod poll_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

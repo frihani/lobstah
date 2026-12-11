@@ -88,6 +88,8 @@ pub enum InKind {
     Edited,
     /// Content the flows cannot use. They send the fixed reply for it.
     Unsupported,
+    /// An item with nothing to act on, such as a service message. The allowlist still sees it.
+    Ignored,
     /// A file.
     Attachment {
         /// The file to fetch.
@@ -110,6 +112,41 @@ pub struct InEvent {
     pub surface: Option<SurfaceRef>,
     /// What the event carries.
     pub kind: InKind,
+    /// The cursor to save before this event is handled. `None` means the batch cursor covers it.
+    /// A crash then never replays an event that was handled, and never skips one that was not.
+    pub after: Option<String>,
+}
+
+/// Why an item is in the batch but is not an event.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SkipWhy {
+    /// An item that has no usable id. The caller waits one backoff step.
+    Malformed,
+    /// One item is over the size cap, and a poll for one item alone failed too.
+    /// A `next_cursor` in the batch means the cursor moves past it. No `next_cursor` means it cannot move.
+    TooLarge,
+}
+
+impl SkipWhy {
+    /// A fixed short reason for a log line.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Malformed => "no usable id",
+            Self::TooLarge => "over the size cap",
+        }
+    }
+}
+
+/// One item that never becomes an event. It never reaches a flow. The caller logs the ids and the reason only.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Skipped {
+    /// The dedup key, or empty when the item has none.
+    pub key: String,
+    /// The sender, when the item names one.
+    pub from: Option<UserRef>,
+    /// Why it is not an event.
+    pub why: SkipWhy,
 }
 
 /// The result of one poll.
@@ -117,6 +154,8 @@ pub struct InEvent {
 pub struct Batch {
     /// The events, oldest first.
     pub events: Vec<InEvent>,
+    /// The items left out, with the reason.
+    pub skipped: Vec<Skipped>,
     /// The cursor to save and pass to the next poll.
     pub next_cursor: Option<String>,
 }

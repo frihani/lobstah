@@ -18,7 +18,7 @@ pub use lobstah_core::channel::ids::{
     ActionId, AreaId, ChannelName, IdError, MAX_ACTION_ID_BYTES, MAX_ID_BYTES, MessageId, ThreadId, UserRef,
 };
 pub use lobstah_core::channel::surface::{MessageRef, SurfaceRef};
-pub use types::{Batch, Button, Card, CommandSpec, FileRef, InEvent, InKind, Outbound, Urgency};
+pub use types::{Batch, Button, Card, CommandSpec, FileRef, InEvent, InKind, Outbound, SkipWhy, Skipped, Urgency};
 
 #[cfg(test)]
 mod tests;

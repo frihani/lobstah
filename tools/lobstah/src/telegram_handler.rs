@@ -13,8 +13,8 @@ use lobstah_core::input::{Route, text_ok};
 use lobstah_database::SqliteStore;
 use lobstah_tasks::ChannelSurfaces;
 use lobstah_tasks::{AppError, FirstPrompt, Log, NewTask, Sent};
+use lobstah_telegram::Incoming;
 use lobstah_telegram::ids;
-use lobstah_telegram::{Incoming, UpdateHandler};
 
 use crate::daemon::State;
 use crate::telegram_outbox::Notify;
@@ -194,12 +194,12 @@ fn cached_or_ask(cache: &Mutex<Option<String>>, ask: &dyn Fn() -> Option<String>
     Some(name)
 }
 
-impl UpdateHandler for Handler {
-    fn accepted(&self, update_id: i64) {
+impl Handler {
+    pub(crate) fn accepted(&self, update_id: i64) {
         (self.log)(&format!("telegram: update {update_id} accepted"));
     }
 
-    fn incoming(&self, update: &Incoming) {
+    pub(crate) fn incoming(&self, update: &Incoming) {
         if let Some(tap) = update.callback() {
             return self.callback(tap);
         }

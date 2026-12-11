@@ -9,14 +9,15 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use lobstah_chat::inbound::{PollLoop, SystemPacer};
 use lobstah_chat::sender::{LoopState, SendLoop};
 use lobstah_database::SqliteStore;
+use lobstah_tasks::ChannelInteractionEnds;
 use lobstah_tasks::Notifier;
-use lobstah_tasks::{ChannelInteractionEnds, ChannelState};
 use lobstah_telegram::ids;
 use lobstah_telegram::{
-    API_BASE_ENV, Allowed, BaseUrl, BotClient, GET_UPDATES_TIMEOUT, OffsetError, OffsetStore, Poller, SystemPacer,
-    TelegramChannel, Token, UreqTransport, load_token,
+    API_BASE_ENV, BaseUrl, BotClient, GET_UPDATES_TIMEOUT, Stash, TelegramChannel, TelegramInbound, Token,
+    UreqTransport, load_token,
 };
 
 use crate::telegram_outbox::{ChannelRest, Db, Notify};
@@ -26,6 +27,7 @@ use crate::doctor_telegram::{TOKEN_FILE_ENV, token_path};
 use crate::folders;
 use crate::paths::Dirs;
 use crate::telegram_handler::Handler;
+use crate::telegram_inbound::{Allowed, DbCursor, Intake};
 
 /// The first backoff step in milliseconds. Only a loopback base honors it, and the e2e sandbox always uses one.
 /// A value that does not parse means one second.
@@ -35,20 +37,6 @@ const REPLACED_NOTICE: &str = "The old topic was gone. This topic replaces it.";
 const JOIN_LIMIT: Duration = Duration::from_secs(2);
 /// The receipt text when `telegram.ack_text` is not set (SPEC 23.1).
 const ACK_DEFAULT: &str = "\u{1f99e} Ok";
-
-struct DbOffset(SqliteStore);
-
-impl OffsetStore for DbOffset {
-    fn load(&self) -> Result<i64, OffsetError> {
-        let saved = self.0.cursor(&ids::CHANNEL).map_err(|_| OffsetError)?;
-        // No cursor saved is 0. Text that is not a number is an error, never 0.
-        saved.map_or(Ok(0), |text| ids::offset(&text).ok_or(OffsetError))
-    }
-
-    fn store(&self, next: i64) -> Result<(), OffsetError> {
-        self.0.set_cursor(&ids::CHANNEL, &ids::cursor(next)).map_err(|_| OffsetError)
-    }
-}
 
 /// The backoff base from the environment value. Zero, text that is not a number, or the production base means one second.
 pub fn backoff_base(value: Option<&str>, base: &BaseUrl) -> Duration {
@@ -72,7 +60,7 @@ pub struct Telegram {
     allowed: Allowed,
     backoff_base: Duration,
     store: Arc<SqliteStore>,
-    offsets: DbOffset,
+    offsets: DbCursor,
     notify: Arc<Notify>,
     cwd: Option<String>,
     woken: Receiver<()>,
@@ -98,7 +86,7 @@ impl Telegram {
         let (allowed, backoff_base, offsets) = (self.allowed, self.backoff_base, self.offsets);
         let (handler_notify, handler_store, cwd) = (Arc::clone(&self.notify), Arc::clone(&self.store), self.cwd);
         let poll = std::thread::Builder::new().name("telegram-poll".to_owned()).spawn(move || {
-            let client = BotClient::new(poll_transport);
+            let client = BotClient::new(Arc::clone(&poll_transport));
             let log = log_sink();
             let handler = Handler {
                 state,
@@ -115,17 +103,21 @@ impl Telegram {
             };
             crate::telegram_menu::install(&client, &*log);
             handler.send_recovery_summary(crate::telegram_outbox::now_ms());
-            let poller = Poller {
-                client: &client,
-                store: &offsets,
-                handler: &handler,
+            let stash = Arc::new(Stash::default());
+            // no-mut: the loop polls it
+            let mut inbound = TelegramInbound::with_stash(BotClient::new(poll_transport), Arc::clone(&stash));
+            let intake = Intake { handler, stash, allowed };
+            PollLoop {
+                name: ids::CHANNEL.as_str(),
+                inbound: &mut inbound,
+                cursors: &offsets,
+                handler: &intake,
                 pacer: &SystemPacer::default(),
                 log: &*log,
                 stop: &poll_stop,
-                allowed,
                 backoff_base,
-            };
-            poller.run();
+            }
+            .run();
         });
         let end_wake = self.notify.wake.clone();
         let (send_stop, db, woken) = (Arc::clone(stop), Db { store: self.store, chat_id: allowed.chat_id }, self.woken);
@@ -224,7 +216,7 @@ pub fn prepare(dirs: &Dirs) -> Option<Telegram> {
     if store.interaction_cancel_all(&ids::CHANNEL, crate::telegram_outbox::now_ms()).is_err() {
         log("lobstah: telegram interactions could not be cancelled at start");
     }
-    Some(Telegram { token, base, allowed, backoff_base, store, offsets: DbOffset(offs), notify, cwd, woken })
+    Some(Telegram { token, base, allowed, backoff_base, store, offsets: DbCursor(offs), notify, cwd, woken })
 }
 
 /// Waits up to two seconds in all for the threads. A thread inside a long poll is left to the process exit.
