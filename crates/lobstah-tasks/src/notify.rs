@@ -31,12 +31,12 @@ pub enum Outcome {
 /// Receives topic changes. Every method returns at once and never fails the use case.
 pub trait Notifier: Send + Sync {
     /// The topic of task `id` should show `title` in `phase`. A task with no topic gets one. Calls are idempotent.
-    fn topic_changed(&self, id: &TaskId, title: &str, phase: Phase);
+    fn surface_changed(&self, id: &TaskId, title: &str, phase: Phase);
 
     /// A new task takes over the existing topic `thread`. The adapter binds it, then queues one title sync.
     /// The default ignores the thread and gives the task a topic of its own.
-    fn topic_adopted(&self, id: &TaskId, _thread: i64, title: &str, phase: Phase) {
-        self.topic_changed(id, title, phase);
+    fn surface_adopted(&self, id: &TaskId, _thread: i64, title: &str, phase: Phase) {
+        self.surface_changed(id, title, phase);
     }
 
     /// The task is about to be deleted. Its topic, if it has one, gets a farewell that outlives the task (SPEC 31.1).
@@ -140,7 +140,7 @@ pub trait Notifier: Send + Sync {
 pub struct NoNotifier;
 
 impl Notifier for NoNotifier {
-    fn topic_changed(&self, _id: &TaskId, _title: &str, _phase: Phase) {}
+    fn surface_changed(&self, _id: &TaskId, _title: &str, _phase: Phase) {}
 }
 
 /// The phase a topic shows for a lifecycle state.

@@ -16,7 +16,7 @@ struct Rec {
 }
 
 impl Notifier for Rec {
-    fn topic_changed(&self, _: &TaskId, _: &str, _: Phase) {}
+    fn surface_changed(&self, _: &TaskId, _: &str, _: Phase) {}
     fn reminder_stuck(&self, _: &TaskId, reminder: &str, text: &str) -> bool {
         self.stuck.lock().unwrap().push((reminder.to_owned(), text.to_owned()));
         true

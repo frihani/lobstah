@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 struct Receipts(Mutex<Vec<TaskId>>, Mutex<Vec<bool>>);
 
 impl Notifier for Receipts {
-    fn topic_changed(&self, _: &TaskId, _: &str, _: Phase) {}
+    fn surface_changed(&self, _: &TaskId, _: &str, _: Phase) {}
     fn input_delivered(&self, id: &TaskId) {
         self.0.lock().unwrap().push(id.clone());
     }

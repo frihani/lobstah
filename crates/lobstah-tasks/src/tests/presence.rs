@@ -17,7 +17,7 @@ struct Rec {
 }
 
 impl Notifier for Rec {
-    fn topic_changed(&self, _: &TaskId, _: &str, _: Phase) {}
+    fn surface_changed(&self, _: &TaskId, _: &str, _: Phase) {}
     fn presence_window_s(&self) -> i64 {
         self.window
     }

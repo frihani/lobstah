@@ -5,14 +5,16 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use lobstah_chat::fanout::{Cards, FanChannel, FanStore, Fanout, Finished, Reminders};
 use lobstah_chat::sender::{Rest, RowKind};
-use lobstah_core::channel::nudge::{SWEEP_MAX, sweep_due};
-use lobstah_core::channel::{MESSAGE_UNITS, Outgoing, Phase, split};
+use lobstah_core::channel::{MESSAGE_UNITS, Outgoing, TITLE_UNITS, split};
 use lobstah_core::ids::TaskId;
-use lobstah_core::task::Lifecycle;
 use lobstah_database::SqliteStore;
-use lobstah_tasks::{ChannelInteractionEnds, ChannelOutbox, ChannelSurfaces, Log, NewRows, Notifier};
+use lobstah_delivery::Limits;
+use lobstah_tasks::{ChannelOutbox, Log, NewRows, Opened, Outcome};
+use lobstah_telegram::callback::DATA_MAX;
 use lobstah_telegram::ids;
+use lobstah_telegram::photo_rules::{CAPTION_UNITS, MAX_PHOTO_BYTES};
 
 mod db;
 
@@ -91,7 +93,21 @@ pub struct Notify {
 impl Notify {
     /// Queues a fixed line for the topic of the task. Returns false when the write failed.
     pub fn say(&self, id: &TaskId, text: &str) -> bool {
-        self.queue(id, RowKind::Message, &split(&Outgoing::new(text), MESSAGE_UNITS), false)
+        let chunks = split(&Outgoing::new(text), MESSAGE_UNITS);
+        let rows = NewRows { kind: RowKind::Message.as_str(), chunks: &chunks, key: None, alert: false };
+        match self.store.outbox_enqueue(&ids::CHANNEL, id.as_str(), &rows, now_ms()) {
+            Ok(done) => {
+                if !done.dropped.is_empty() {
+                    (self.log)(&format!("telegram: outbox full for task {id}, dropped rows {:?}", done.dropped));
+                }
+                let _ = self.wake.send(());
+                true
+            }
+            Err(_) => {
+                (self.log)(&format!("telegram: outbox write failed for task {id}"));
+                false
+            }
+        }
     }
 
     /// Queues a fixed line for a thread of the chat. The row has no task. Returns false when the write failed.
@@ -124,83 +140,11 @@ impl Notify {
             Err(_) => false,
         }
     }
-
-    fn queue(&self, task: &TaskId, kind: RowKind, chunks: &[Outgoing], alert: bool) -> bool {
-        self.queue_keyed(task, kind, chunks, None, alert)
-    }
-
-    pub(crate) fn queue_keyed(
-        &self,
-        task: &TaskId,
-        kind: RowKind,
-        chunks: &[Outgoing],
-        key: Option<&str>,
-        alert: bool,
-    ) -> bool {
-        let rows = NewRows { kind: kind.as_str(), chunks, key, alert };
-        match self.store.outbox_enqueue(&ids::CHANNEL, task.as_str(), &rows, now_ms()) {
-            Ok(done) => {
-                if !done.dropped.is_empty() {
-                    (self.log)(&format!("telegram: outbox full for task {task}, dropped rows {:?}", done.dropped));
-                }
-                let _ = self.wake.send(());
-                true
-            }
-            Err(_) => {
-                (self.log)(&format!("telegram: outbox write failed for task {task}"));
-                false
-            }
-        }
-    }
 }
 
-impl Notifier for Notify {
-    fn topic_changed(&self, id: &TaskId, title: &str, phase: Phase) {
-        self.queue(id, RowKind::Surface(phase), &[Outgoing::new(title)], false);
-    }
-
-    fn topic_adopted(&self, id: &TaskId, thread: i64, title: &str, phase: Phase) {
-        match self.store.adopt_surface(id.as_str(), &ids::surface(self.chat_id, thread), now_ms()) {
-            Ok(true) => {}
-            Ok(false) => (self.log)(&format!("telegram: thread {thread} was not bound, task {id} gets its own topic")),
-            Err(_) => (self.log)(&format!("telegram: bind failed, task {id} gets its own topic")),
-        }
-        self.topic_changed(id, title, phase);
-    }
-
-    fn task_deleted(&self, id: &TaskId, title: &str) {
-        match self.store.outbox_queue_farewell(&ids::CHANNEL, id.as_str(), &Outgoing::new(title), now_ms()) {
-            Ok(true) => {
-                let _ = self.wake.send(());
-            }
-            Ok(false) => {}
-            Err(_) => (self.log)(&format!("telegram: farewell write failed for task {id}")),
-        }
-    }
-
-    fn input_delivered(&self, id: &TaskId) {
-        self.queue(id, RowKind::Message, &split(&Outgoing::new(&self.ack_text), MESSAGE_UNITS), false);
-    }
-
-    fn input_failed(&self, id: &TaskId, lost: bool) {
-        self.say(id, if lost { crate::telegram_handler::PASTE_LOST } else { crate::telegram_handler::PASTE_FAILED });
-    }
-
-    fn reply_completed(&self, id: &TaskId, text: &str, key: &str) {
-        self.mirror_reply(id, text, key);
-    }
-
-    fn turn_failed(&self, id: &TaskId, key: &str) {
-        self.mirror_error(id, key);
-    }
-
-    fn permission_requested(
-        &self,
-        id: &TaskId,
-        session: &str,
-        tool: &str,
-        detail: &str,
-    ) -> Option<lobstah_tasks::Opened> {
+/// The card flows of the Telegram channel. They stay in the tool until the card slices move.
+impl Cards for Notify {
+    fn permission_requested(&self, id: &TaskId, session: &str, tool: &str, detail: &str) -> Option<Opened> {
         self.open_permission(id, session, tool, detail)
     }
 
@@ -210,11 +154,11 @@ impl Notifier for Notify {
         session: &str,
         question: &str,
         options: &[(String, String)],
-    ) -> Option<lobstah_tasks::Opened> {
+    ) -> Option<Opened> {
         self.open_question(id, session, question, options)
     }
 
-    fn plan_requested(&self, id: &TaskId, session: &str, path: &str, plan: &str) -> Option<lobstah_tasks::Opened> {
+    fn plan_requested(&self, id: &TaskId, session: &str, path: &str, plan: &str) -> Option<Opened> {
         self.open_plan(id, session, path, plan)
     }
 
@@ -226,12 +170,12 @@ impl Notifier for Notify {
         self.note_question(id, session, question);
     }
 
-    fn presence_window_s(&self) -> i64 {
-        self.presence_window()
-    }
-
     fn permission_at_terminal(&self, id: &TaskId, session: &str, tool: &str, detail: &str) {
         self.note_permission(id, session, tool, detail);
+    }
+
+    fn presence_window_s(&self) -> i64 {
+        self.presence_window()
     }
 
     fn pending_card(&self, id: i64) -> Option<(TaskId, String, i64)> {
@@ -242,53 +186,75 @@ impl Notifier for Notify {
         self.hand_over_row(id, now_ms)
     }
 
-    fn interaction_outcome(&self, id: i64) -> lobstah_tasks::Outcome {
+    fn interaction_outcome(&self, id: i64) -> Outcome {
         self.outcome_of(id)
     }
+}
 
-    fn turn_ended(&self, id: &TaskId) {
-        if self.store.interaction_cancel_task(&ids::CHANNEL, id.as_str(), now_ms()).is_err() {
-            (self.log)("telegram: interactions not cancelled");
-        }
+/// The reminder mark and the finished-topic read, over the daemon store.
+struct StoreMarks(Arc<SqliteStore>);
+
+impl Reminders for StoreMarks {
+    fn mark_stuck(&self, reminder: &str) -> bool {
+        matches!(self.0.reminder_mark_stuck(reminder, &crate::timefmt::now_rfc3339()), Ok(true))
     }
 
-    fn reminder_stuck(&self, id: &TaskId, reminder: &str, text: &str) -> bool {
-        if !matches!(self.store.surface(&ids::CHANNEL, id.as_str()), Ok(Some(_))) {
-            return false;
-        }
-        if !self.queue(id, RowKind::Message, &split(&Outgoing::new(text), MESSAGE_UNITS), true) {
-            return false;
-        }
-        if !matches!(self.store.reminder_mark_stuck(reminder, &crate::timefmt::now_rfc3339()), Ok(true)) {
-            (self.log)(&format!("telegram: the nudge of task {id} was queued but not marked"));
-        }
-        true
+    fn finished_open(&self) -> Option<Vec<Finished>> {
+        let found = self.0.finished_open_topics().ok()?;
+        Some(
+            found
+                .into_iter()
+                .map(|f| Finished {
+                    task_id: f.task_id,
+                    title: f.title,
+                    lifecycle: f.lifecycle,
+                    finished_at: f.finished_at,
+                })
+                .collect(),
+        )
     }
+}
 
-    fn sweep_finished_topics(&self, now_s: i64) -> usize {
-        if self.close_after_s <= 0 {
-            return 0;
-        }
-        let Ok(found) = self.store.finished_open_topics() else {
-            (self.log)("telegram: the topic sweep could not read the topics");
-            return 0;
+/// Copy of the private `LIMITS` in `crates/lobstah-telegram/src/deliver.rs`; only `max_text` is read by `Fanout`.
+const LIMITS: Limits = Limits {
+    max_text: MESSAGE_UNITS,
+    max_title: TITLE_UNITS,
+    max_caption: CAPTION_UNITS,
+    max_file_bytes: MAX_PHOTO_BYTES,
+    max_action_id: DATA_MAX,
+    min_send_gap_ms: 0,
+    typing: true,
+    state_icon: true,
+    command_menu: true,
+    edit: false,
+    files_in: false,
+    files_out: true,
+};
+
+impl Notify {
+    /// The `Notifier` of the daemon: one `Fanout` with the Telegram channel.
+    pub fn fanout(self: &Arc<Self>) -> Arc<Fanout> {
+        let wake = self.wake.clone();
+        let chat_id = self.chat_id;
+        let channel = FanChannel {
+            name: ids::CHANNEL,
+            label: "telegram".to_owned(),
+            place_word: "topic".to_owned(),
+            limits: LIMITS,
+            store: Arc::clone(&self.store) as Arc<dyn FanStore>,
+            wake: Box::new(move || {
+                let _ = wake.send(());
+            }),
+            log: crate::daemon::log_sink(),
+            ack_text: self.ack_text.clone(),
+            paste_failed: crate::telegram_handler::PASTE_FAILED.to_owned(),
+            paste_lost: crate::telegram_handler::PASTE_LOST.to_owned(),
+            allow_text: self.allow_text,
+            close_after_s: self.close_after_s,
+            place: Some(Box::new(move |thread| ids::surface(chat_id, thread))),
         };
-        let due = found.into_iter().filter(|f| {
-            let lifecycle = if f.lifecycle == "ARCHIVED" { Lifecycle::Archived } else { Lifecycle::Done };
-            lobstah_core::search::epoch_secs(&f.finished_at)
-                .is_some_and(|at| sweep_due(lifecycle, at, now_s, self.close_after_s))
-        });
-        let mut queued = 0; // no-mut: counts the closes that were queued
-        for f in due.take(SWEEP_MAX) {
-            let Ok(id) = TaskId::parse(&f.task_id) else { continue };
-            if self.queue(&id, RowKind::Surface(Phase::Archived), &[Outgoing::new(&f.title)], false) {
-                queued += 1;
-            }
-        }
-        queued
-    }
-
-    fn queue_text(&self, id: &TaskId, text: &str, alert: bool) -> bool {
-        self.allow_text && self.queue(id, RowKind::Message, &split(&Outgoing::new(text), MESSAGE_UNITS), alert)
+        let cards = Arc::clone(self) as Arc<dyn Cards>;
+        let marks = Arc::new(StoreMarks(Arc::clone(&self.store)));
+        Arc::new(Fanout::new(vec![channel], Some(cards), marks, now_ms))
     }
 }

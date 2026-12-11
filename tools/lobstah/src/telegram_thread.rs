@@ -69,7 +69,7 @@ pub struct Telegram {
 impl Telegram {
     /// The notifier for the use cases. Its rows reach the send thread through the wake channel.
     pub fn notifier(&self) -> Arc<dyn Notifier> {
-        Arc::clone(&self.notify) as Arc<dyn Notifier>
+        self.notify.fanout()
     }
 
     /// Starts the poll thread and the send thread. They share one transport, so the token has one owner.

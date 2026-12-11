@@ -356,7 +356,7 @@ fn recording_a_marker_removes_the_expired_markers_of_the_task() {
 struct Receipts(Mutex<usize>);
 
 impl crate::Notifier for Receipts {
-    fn topic_changed(&self, _id: &lobstah_core::ids::TaskId, _title: &str, _phase: lobstah_core::channel::Phase) {}
+    fn surface_changed(&self, _id: &lobstah_core::ids::TaskId, _title: &str, _phase: lobstah_core::channel::Phase) {}
 
     fn input_delivered(&self, _id: &lobstah_core::ids::TaskId) {
         *self.0.lock().unwrap() += 1;

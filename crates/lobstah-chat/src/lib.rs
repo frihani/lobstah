@@ -3,5 +3,9 @@
 //! The sender loop of one channel is in `sender`, the poll loop in `inbound`. Cards, commands, the mirror and the sweeps will follow.
 //! This crate may use core, tasks and delivery. It never uses an adapter, the database or tmux.
 
+pub mod fanout;
 pub mod inbound;
 pub mod sender;
+
+#[cfg(test)]
+mod fanout_tests;

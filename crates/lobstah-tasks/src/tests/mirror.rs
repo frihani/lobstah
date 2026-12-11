@@ -11,7 +11,7 @@ struct Calls {
 struct Rec(Arc<Calls>);
 
 impl Notifier for Rec {
-    fn topic_changed(&self, _id: &TaskId, _title: &str, _phase: Phase) {}
+    fn surface_changed(&self, _id: &TaskId, _title: &str, _phase: Phase) {}
     fn reply_completed(&self, _id: &TaskId, text: &str, key: &str) {
         self.0.replies.lock().unwrap().push((text.to_owned(), key.to_owned()));
     }

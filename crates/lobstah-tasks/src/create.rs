@@ -152,8 +152,8 @@ impl Tasks {
             return Err(e);
         }
         match adopt {
-            Some(thread) => self.notifier.topic_adopted(&id, thread, &record.title, Phase::Active),
-            None => self.notifier.topic_changed(&id, &record.title, Phase::Active),
+            Some(thread) => self.notifier.surface_adopted(&id, thread, &record.title, Phase::Active),
+            None => self.notifier.surface_changed(&id, &record.title, Phase::Active),
         }
         Ok(Created { task_id: id, runtime_id, tmux_session })
     }
@@ -205,7 +205,7 @@ impl Tasks {
         let now = self.clock.now();
         self.store.set_title(&task.id, &title, &now)?;
         self.rename_folder_of(&task, &title);
-        self.notifier.topic_changed(&task.id, &title, phase_of(task.lifecycle));
+        self.notifier.surface_changed(&task.id, &title, phase_of(task.lifecycle));
         Ok(TaskRecord { title, updated_at: now, ..task })
     }
 }
