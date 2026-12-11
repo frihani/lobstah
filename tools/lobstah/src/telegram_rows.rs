@@ -1,9 +1,12 @@
 //! Telegram places and outbox rows: the neutral store rows to and from the numbers the Bot API uses.
 
+use lobstah_chat::sender::{OutRow, RowKind};
+use lobstah_core::channel::Outgoing;
 use lobstah_core::channel::ids::{AreaId, ThreadId};
 use lobstah_core::channel::surface::{MessageRef, SurfaceRef};
+use lobstah_delivery::{ActionId, Button, Card};
 use lobstah_tasks::{CardRow, InteractionRow, OutboxRow, Target};
-use lobstah_telegram::{RowKind, ids};
+use lobstah_telegram::{ids, parse_keyboard};
 
 use crate::telegram_card::Tap;
 
@@ -56,14 +59,14 @@ pub(crate) fn target(chat_id: i64, thread_id: i64) -> Target {
 }
 
 /// A row of an unknown kind gives `Ok(None)`. A row whose ids are not numbers gives `Err` with its id.
-pub(crate) fn row_of(r: OutboxRow) -> Result<Option<lobstah_telegram::OutboxRow>, i64> {
+/// The place is `None` when the row has no chat. A missing thread is the top level, thread 0.
+pub(crate) fn row_of(r: OutboxRow) -> Result<Option<OutRow>, i64> {
     let Some(chat_id) = ids::chat_id_or_zero(r.area.as_ref()) else { return Err(r.id) };
     let Some(thread_id) = ids::thread_id_or_zero(r.thread.as_ref()) else { return Err(r.id) };
-    Ok(RowKind::parse(&r.kind).map(|kind| lobstah_telegram::OutboxRow {
+    Ok(RowKind::parse(&r.kind).map(|kind| OutRow {
         id: r.id,
         task_id: r.task_id,
-        chat_id,
-        thread_id,
+        place: (chat_id != 0).then(|| ids::surface(chat_id, thread_id)),
         step: r.step,
         group_id: r.group_id,
         kind,
@@ -74,15 +77,37 @@ pub(crate) fn row_of(r: OutboxRow) -> Result<Option<lobstah_telegram::OutboxRow>
     }))
 }
 
+/// The card of a stored keyboard and the number of buttons that do not parse. A card never offers part of its choice:
+/// when any button does not parse, there is no card. A keyboard with no buttons is a card with no rows.
+/// The count is 0 when the text itself does not parse.
+pub(crate) fn card_of(keyboard: &str) -> (Option<Card>, usize) {
+    let Some(rows) = parse_keyboard(keyboard) else { return (None, 0) };
+    let mut bad = 0; // no-mut: counts the buttons that do not parse
+    let mut kept = Vec::new(); // no-mut: filled row by row
+    for row in rows {
+        let mut buttons = Vec::new(); // no-mut: filled button by button
+        for b in row {
+            match ActionId::parse(&b.callback_data) {
+                Ok(action) => buttons.push(Button { label: Outgoing::new(&b.text), action }),
+                Err(_) => bad += 1,
+            }
+        }
+        if !buttons.is_empty() {
+            kept.push(buttons);
+        }
+    }
+    ((bad == 0).then_some(Card { rows: kept }), bad)
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
 
+    use lobstah_chat::sender::OutboxStore;
     use lobstah_core::channel::Outgoing;
     use lobstah_core::channel::ids::AreaId;
     use lobstah_database::SqliteStore;
     use lobstah_tasks::{ChannelOutbox, Target};
-    use lobstah_telegram::OutboxStore;
 
     use super::*;
     use crate::telegram_outbox::Db;
@@ -108,12 +133,74 @@ mod tests {
     }
 
     #[test]
+    fn a_head_row_with_no_chat_has_no_place() {
+        let dir = TestDir::new();
+        let db = db(&dir);
+        queue(&db, None);
+        let rows = db.heads_due(10).unwrap();
+        assert_eq!((rows.len(), rows[0].place.clone()), (1, None));
+    }
+
+    #[test]
+    fn a_keyboard_with_a_button_that_does_not_parse_has_no_buttons_at_all() {
+        let bad = r#"[[{"text":"A","callback_data":"r:1:0"}],[{"text":"B","callback_data":""}]]"#;
+        assert_eq!(card_of(bad), (None, 1));
+        let only_bad = r#"[[{"text":"B","callback_data":""}]]"#;
+        assert_eq!(card_of(only_bad), (None, 1));
+        assert_eq!(card_of("not json"), (None, 0));
+    }
+
+    #[test]
+    fn a_keyboard_with_no_buttons_is_a_card_with_no_rows() {
+        assert_eq!(card_of("[]"), (Some(Card { rows: Vec::new() }), 0));
+    }
+
+    #[test]
+    fn a_stored_thread_id_that_is_not_a_number_is_a_store_fault_for_the_surface() {
+        use lobstah_chat::sender::SurfaceStore;
+        use lobstah_core::channel::ids::ThreadId;
+        use lobstah_core::channel::surface::SurfaceRef;
+        use lobstah_core::ids::{ClaudeSessionId, SessionName, TaskId};
+        use lobstah_core::state::{Recovery, Runtime, Turn};
+        use lobstah_core::task::Lifecycle;
+        use lobstah_tasks::{ChannelSurfaces, SurfaceRow, TaskRecord, TaskStore};
+        let dir = TestDir::new();
+        let db = db(&dir);
+        let surface = SurfaceRef { channel: ids::CHANNEL, area: ids::area(5), thread: ThreadId::parse("abc").unwrap() };
+        let row = SurfaceRow { surface, title: "t".to_owned(), closed: false, created_at: 1, recreate_ok_at: 0 };
+        let id = TaskId::from_bytes([1; 16]);
+        let task = TaskRecord {
+            short_id: id.short_id(),
+            tmux_session: SessionName::parse(&format!("lb-{}", id.short_id())).unwrap(),
+            id: id.clone(),
+            title: "t".to_owned(),
+            slug: "s".to_owned(),
+            origin: "desktop".to_owned(),
+            cwd: "/w".to_owned(),
+            lifecycle: Lifecycle::Open,
+            runtime: Runtime::Starting,
+            turn: Turn::New,
+            runtime_id: None,
+            claude_session_id: ClaudeSessionId::parse("00000000-0000-4000-8000-000000000011").unwrap(),
+            created_at: "a".to_owned(),
+            updated_at: "a".to_owned(),
+            completed_at: None,
+            recovery: Recovery::None,
+            claude_started: false,
+            launch_args: Vec::new(),
+        };
+        db.store.insert(&task).unwrap();
+        db.store.save_surface(id.as_str(), &row, 1).unwrap();
+        assert!(db.surface(id.as_str()).is_err());
+    }
+
+    #[test]
     fn a_head_row_with_an_absent_thread_has_thread_zero() {
         let dir = TestDir::new();
         let db = db(&dir);
         queue(&db, Some("-100"));
         let rows = db.heads_due(10).unwrap();
-        assert_eq!((rows.len(), rows[0].chat_id, rows[0].thread_id), (1, -100, 0));
+        assert_eq!((rows.len(), rows[0].place.clone()), (1, Some(ids::surface(-100, 0))));
     }
 }
 

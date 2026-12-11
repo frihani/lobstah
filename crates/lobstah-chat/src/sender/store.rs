@@ -82,7 +82,7 @@ pub struct OutRow {
 pub struct CardSend {
     /// The local card id. A negative id names an interaction card, as the store defines it.
     pub card_id: i64,
-    /// The buttons. `None` when the stored buttons do not parse: the row goes out without them.
+    /// The buttons. `None` when the stored buttons do not parse: the row goes out as text and its message id is not recorded. A card with no rows is plain text, and its message id is recorded.
     pub card: Option<Card>,
 }
 

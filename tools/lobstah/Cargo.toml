@@ -16,6 +16,8 @@ lobstah-rpc.workspace = true
 lobstah-claude.workspace = true
 lobstah-import.workspace = true
 lobstah-telegram.workspace = true
+lobstah-delivery.workspace = true
+lobstah-chat = { path = "../../crates/lobstah-chat", version = "0.1.0" }
 rustix.workspace = true
 signal-hook.workspace = true
 serde.workspace = true

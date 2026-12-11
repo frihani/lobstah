@@ -252,9 +252,11 @@ name = "lobstah"
 version = "0.1.0"
 dependencies = [
  "clap",
+ "lobstah-chat",
  "lobstah-claude",
  "lobstah-core",
  "lobstah-database",
+ "lobstah-delivery",
  "lobstah-import",
  "lobstah-rpc",
  "lobstah-tasks",

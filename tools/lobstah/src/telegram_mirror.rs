@@ -1,8 +1,8 @@
 //! What a mirrored reply and an error alert put in the outbox. Text goes through `Outgoing::new`, so it is redacted.
 
+use lobstah_chat::sender::RowKind;
 use lobstah_core::channel::{MESSAGE_UNITS, Outgoing, split};
 use lobstah_core::ids::TaskId;
-use lobstah_telegram::RowKind;
 
 use crate::telegram_outbox::Notify;
 

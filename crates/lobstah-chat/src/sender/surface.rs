@@ -56,12 +56,10 @@ impl SendLoop<'_> {
             self.put(to, &text, row.alert, None)?;
             return Ok(());
         };
-        if found.card.is_none() {
-            self.note(&format!("row {} has buttons that do not parse, sent without them", row.id));
-            self.put(to, &text, row.alert, None)?;
-            return Ok(());
-        }
-        if let Some(message) = self.put(to, &text, row.alert, found.card.as_ref())?
+        // A card with no rows goes out as plain text; only a parsed card records its message id.
+        let buttons = found.card.as_ref().filter(|c| !c.rows.is_empty());
+        let sent = self.put(to, &text, row.alert, buttons)?;
+        if let (Some(message), Some(_)) = (sent, found.card.as_ref())
             && self.outbox.card_sent(found.card_id, &message).is_err()
         {
             self.note(&format!("card {} message id not saved", found.card_id));

@@ -103,10 +103,13 @@ fn a_direct_reply_goes_to_its_place_with_no_surface_and_one_card_is_recorded() {
 }
 
 #[test]
-fn a_card_that_does_not_parse_is_sent_without_buttons_and_records_no_message() {
-    let r = direct(Some(CardSend { card_id: 3, card: None }));
-    assert_eq!((r.calls[0].card, r.store.card_msgs_len()), (false, 0));
-    assert!(r.logs[0].contains("buttons that do not parse"));
+fn a_card_that_does_not_parse_is_not_recorded_but_an_empty_card_is() {
+    let none = direct(Some(CardSend { card_id: 3, card: None }));
+    assert_eq!((none.calls[0].card, none.store.card_msgs_len()), (false, 0));
+    assert!(none.logs.is_empty());
+    let empty = direct(Some(CardSend { card_id: 3, card: Some(Card { rows: Vec::new() }) }));
+    assert_eq!((empty.calls[0].card, empty.store.card_msgs_len()), (false, 1));
+    assert!(empty.logs.is_empty());
     let plain = direct(None);
     assert_eq!((plain.methods(), plain.store.card_msgs_len()), (vec!["send"], 0));
 }

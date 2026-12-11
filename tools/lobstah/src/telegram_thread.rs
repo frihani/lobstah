@@ -9,13 +9,14 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use lobstah_chat::sender::{LoopState, SendLoop};
 use lobstah_database::SqliteStore;
 use lobstah_tasks::Notifier;
 use lobstah_tasks::{ChannelInteractionEnds, ChannelState};
 use lobstah_telegram::ids;
 use lobstah_telegram::{
-    API_BASE_ENV, Allowed, BaseUrl, BotClient, GET_UPDATES_TIMEOUT, LoopState, OffsetError, OffsetStore, Poller,
-    SendLoop, SystemPacer, Token, UreqTransport, load_token,
+    API_BASE_ENV, Allowed, BaseUrl, BotClient, GET_UPDATES_TIMEOUT, OffsetError, OffsetStore, Poller, SystemPacer,
+    TelegramChannel, Token, UreqTransport, load_token,
 };
 
 use crate::telegram_outbox::{ChannelRest, Db, Notify};
@@ -29,6 +30,8 @@ use crate::telegram_handler::Handler;
 /// The first backoff step in milliseconds. Only a loopback base honors it, and the e2e sandbox always uses one.
 /// A value that does not parse means one second.
 pub const BACKOFF_ENV: &str = "LOBSTAH_TELEGRAM_BACKOFF_MS";
+/// The one message a topic gets when it replaces a gone one at a reopen (SPEC 28).
+const REPLACED_NOTICE: &str = "The old topic was gone. This topic replaces it.";
 const JOIN_LIMIT: Duration = Duration::from_secs(2);
 /// The receipt text when `telegram.ack_text` is not set (SPEC 23.1).
 const ACK_DEFAULT: &str = "\u{1f99e} Ok";
@@ -130,20 +133,20 @@ impl Telegram {
             let typing_client = BotClient::new(Arc::clone(&transport));
             let icon_client = BotClient::new(Arc::clone(&transport));
             let end_client = BotClient::new(Arc::clone(&transport));
-            let client = BotClient::new(transport);
+            let channel = TelegramChannel::new(BotClient::new(transport), allowed.chat_id);
             let log = log_sink();
             let typing = crate::telegram_typing::Typing::new(Arc::clone(&db.store), typing_client);
             let icons = crate::telegram_icon::Icons::new(Arc::clone(&db.store), icon_client);
             let ends = crate::telegram_card_end::CardEnd::new(Arc::clone(&db.store), end_client, end_wake);
             let rest = ChannelRest(woken, Some(typing), Some(icons), Some(ends));
             let sender = SendLoop {
-                client: &client,
+                channel: &channel,
                 outbox: &db,
-                topics: &db,
+                surfaces: &db,
                 rest: &rest,
                 log: &*log,
                 stop: &send_stop,
-                chat_id: allowed.chat_id,
+                replaced_notice: REPLACED_NOTICE,
                 backoff_base,
                 state: LoopState::default(),
             };
