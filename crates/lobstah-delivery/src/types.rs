@@ -4,21 +4,13 @@ use lobstah_core::channel::Outgoing;
 use lobstah_core::channel::ids::{ActionId, UserRef};
 use lobstah_core::channel::surface::{MessageRef, SurfaceRef};
 
-/// The state a surface shows next to its title.
+/// How fast a call must finish. A quick call uses a short deadline, so a slow reply cannot hold the caller.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum StateIcon {
-    /// Nothing runs.
-    Idle,
-    /// Claude works.
-    Working,
-    /// Claude waits for the user.
-    Waiting,
-    /// The task is done.
-    Done,
-    /// The task is archived.
-    Archived,
-    /// The task failed.
-    Failed,
+pub enum Urgency {
+    /// The usual deadline.
+    Normal,
+    /// A short deadline.
+    Quick,
 }
 
 /// A file the user sent, before it is fetched.
@@ -36,9 +28,9 @@ pub struct FileRef {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CommandSpec {
     /// The command name, without a prefix.
-    pub name: String,
+    pub name: &'static str,
     /// A short help line.
-    pub help: String,
+    pub help: &'static str,
 }
 
 /// One button.
@@ -96,6 +88,8 @@ pub enum InKind {
         /// The platform token for `Channel::answer_tap`.
         token: String,
     },
+    /// An edit of an earlier message. The flows ignore it.
+    Edited,
     /// Content the flows cannot use. They send the fixed reply for it.
     Unsupported,
     /// A file.
@@ -112,8 +106,10 @@ pub enum InKind {
 pub struct InEvent {
     /// The dedup key, built by the adapter.
     pub key: String,
-    /// The sender.
-    pub from: UserRef,
+    /// The sender. `None` when the event names none.
+    pub from: Option<UserRef>,
+    /// The sender is a bot.
+    pub bot: bool,
     /// The surface of the event. `None` means top level.
     pub surface: Option<SurfaceRef>,
     /// What the event carries.

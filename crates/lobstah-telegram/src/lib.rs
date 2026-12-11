@@ -9,6 +9,9 @@ pub mod callback;
 mod cards;
 mod chat;
 mod client;
+mod deliver;
+mod deliver_error;
+mod deliver_in;
 mod envelope;
 mod error;
 pub mod failure;
@@ -30,6 +33,9 @@ pub use cards::{Button, CardSend, keyboard_json, parse_keyboard};
 pub use client::{
     ALLOWED_UPDATES, Batch, BotClient, BotTransport, LONG_POLL_SECS, Me, UPDATES_LIMIT, UPDATES_LIMIT_ONE,
 };
+pub use deliver::TelegramChannel;
+pub use deliver_error::map_error;
+pub use deliver_in::TelegramInbound;
 pub use envelope::{Envelope, MAX_BODY_BYTES, MAX_DESCRIPTION_CHARS};
 pub use error::TelegramError;
 pub use outbox::{
@@ -44,6 +50,10 @@ pub use topics::{MessageSent, SEND_TIMEOUT, TopicCreated};
 pub use transport::{CONNECT_TIMEOUT, GET_ME_TIMEOUT, GET_UPDATES_TIMEOUT, UreqTransport};
 pub use update::{CallbackFacts, Incoming, incoming};
 
+#[cfg(test)]
+mod deliver_in_tests;
+#[cfg(test)]
+mod deliver_tests;
 #[cfg(test)]
 mod outbox_tests;
 #[cfg(test)]

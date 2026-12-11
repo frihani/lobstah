@@ -4,7 +4,8 @@ use lobstah_core::channel::{Outgoing, Title};
 
 use crate::error::DeliveryError;
 use crate::limits::Limits;
-use crate::types::{CommandSpec, FileRef, Outbound, StateIcon};
+use crate::types::{CommandSpec, FileRef, Outbound, Urgency};
+use lobstah_core::channel::icon::Icon;
 use lobstah_core::channel::ids::ChannelName;
 use lobstah_core::channel::surface::{MessageRef, SurfaceRef};
 
@@ -20,7 +21,7 @@ pub trait Channel: Send + Sync {
     ///
     /// # Errors
     /// Returns `DeliveryError` when the platform call fails.
-    fn open_surface(&self, title: &Title, icon: StateIcon) -> Result<SurfaceRef, DeliveryError>;
+    fn open_surface(&self, title: &Title, icon: Icon) -> Result<SurfaceRef, DeliveryError>;
 
     /// Posts one message. The text is already within `limits().max_text`.
     ///
@@ -35,16 +36,17 @@ pub trait Channel: Send + Sync {
     fn edit(&self, at: &MessageRef, msg: &Outbound) -> Result<(), DeliveryError>;
 
     /// Removes the buttons from one of our own messages and keeps its text.
+    /// `Urgency::Quick` uses a short deadline.
     ///
     /// # Errors
     /// Returns `DeliveryError` when the platform call fails.
-    fn clear_buttons(&self, at: &MessageRef) -> Result<(), DeliveryError>;
+    fn clear_buttons(&self, at: &MessageRef, urgency: Urgency) -> Result<(), DeliveryError>;
 
     /// Retitles the surface and shows the state.
     ///
     /// # Errors
     /// Returns `DeliveryError` when the platform call fails.
-    fn set_state(&self, surface: &SurfaceRef, title: &Title, icon: StateIcon) -> Result<(), DeliveryError>;
+    fn set_state(&self, surface: &SurfaceRef, title: &Title, icon: Icon) -> Result<(), DeliveryError>;
 
     /// Marks the surface finished. It never deletes it.
     ///
@@ -82,14 +84,20 @@ pub trait Channel: Send + Sync {
     /// Returns `DeliveryError` when the platform call fails or the file is too large.
     fn fetch_file(&self, file: &FileRef, max_bytes: u64) -> Result<Vec<u8>, DeliveryError>;
 
-    /// Sends a file with a caption.
+    /// Who the channel account is, for setup and checks: a handle or a display name.
+    ///
+    /// # Errors
+    /// Returns `DeliveryError` when the platform call fails.
+    fn identity(&self) -> Result<String, DeliveryError>;
+
+    /// Sends a file with a caption. The name is redacted text.
     ///
     /// # Errors
     /// Returns `DeliveryError` when the platform call fails.
     fn send_file(
         &self,
         to: &SurfaceRef,
-        name: &str,
+        name: &Outgoing,
         bytes: &[u8],
         caption: &Outgoing,
     ) -> Result<MessageRef, DeliveryError>;

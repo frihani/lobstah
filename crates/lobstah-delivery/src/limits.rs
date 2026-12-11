@@ -9,6 +9,12 @@ use lobstah_core::channel::ids::ActionId;
 pub struct Limits {
     /// The most UTF-16 code units in one message.
     pub max_text: usize,
+    /// The most UTF-16 code units in one surface title.
+    pub max_title: usize,
+    /// The most UTF-16 code units in one file caption.
+    pub max_caption: usize,
+    /// The most bytes in one file we send.
+    pub max_file_bytes: u64,
     /// The most bytes in one action id.
     pub max_action_id: usize,
     /// The least time between two sends to one area, in milliseconds. Zero means no gap.

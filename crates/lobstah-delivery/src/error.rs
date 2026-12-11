@@ -13,6 +13,10 @@ pub enum DeliveryError {
     },
     /// The surface or message no longer exists.
     Gone,
+    /// The state asked for is already in place. The caller counts the call as done.
+    Unchanged,
+    /// The platform refused our credentials. The caller stops the channel.
+    Auth,
     /// The platform refused the call. A retry will not help.
     Rejected(String),
     /// The platform could not be reached. A retry may help.
@@ -24,6 +28,8 @@ impl fmt::Display for DeliveryError {
         match self {
             Self::Retry { after_ms } => write!(f, "retry after {after_ms} ms"),
             Self::Gone => f.write_str("the surface or message is gone"),
+            Self::Unchanged => f.write_str("the state is already in place"),
+            Self::Auth => f.write_str("the channel credentials are refused"),
             Self::Rejected(why) => write!(f, "rejected: {why}"),
             Self::Down(why) => write!(f, "channel down: {why}"),
         }

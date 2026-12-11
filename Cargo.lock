@@ -344,6 +344,7 @@ name = "lobstah-telegram"
 version = "0.1.0"
 dependencies = [
  "lobstah-core",
+ "lobstah-delivery",
  "rustls",
  "serde",
  "serde_json",
