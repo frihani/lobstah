@@ -137,6 +137,7 @@ fn rig_with(names: &[&'static str], cards: Option<Arc<dyn Cards>>) -> Rig {
             Arc::new(Fake { adopt_ok: AtomicBool::new(true), farewell_ok: AtomicBool::new(true), ..Fake::default() })
         })
         .collect();
+    let mut cards = cards; // no-mut: the first channel takes the cards
     let channels = names
         .iter()
         .zip(&stores)
@@ -169,10 +170,11 @@ fn rig_with(names: &[&'static str], cards: Option<Arc<dyn Cards>>) -> Rig {
                     area: AreaId::from_number(-5),
                     thread: ThreadId::from_number(t),
                 })),
+                cards: cards.take(),
             }
         })
         .collect();
-    let fan = Fanout::new(channels, cards, Arc::clone(&marks) as Arc<dyn Reminders>, || 42);
+    let fan = Fanout::new(channels, Arc::clone(&marks) as Arc<dyn Reminders>, || 42);
     Rig { fan, stores, marks, log, wakes }
 }
 

@@ -11,7 +11,7 @@ use lobstah_core::channel::{MESSAGE_UNITS, Outgoing, TITLE_UNITS, split};
 use lobstah_core::ids::TaskId;
 use lobstah_database::SqliteStore;
 use lobstah_delivery::Limits;
-use lobstah_tasks::{ChannelOutbox, Log, NewRows, Opened, Outcome};
+use lobstah_tasks::{ChannelOutbox, Log, NewRows, Opened};
 use lobstah_telegram::callback::DATA_MAX;
 use lobstah_telegram::ids;
 use lobstah_telegram::photo_rules::{CAPTION_UNITS, MAX_PHOTO_BYTES};
@@ -142,12 +142,8 @@ impl Notify {
     }
 }
 
-/// The card flows of the Telegram channel. They stay in the tool until the card slices move.
+/// The question and plan flows of the Telegram channel. They stay in the tool until their slices move.
 impl Cards for Notify {
-    fn permission_requested(&self, id: &TaskId, session: &str, tool: &str, detail: &str) -> Option<Opened> {
-        self.open_permission(id, session, tool, detail)
-    }
-
     fn question_requested(
         &self,
         id: &TaskId,
@@ -168,26 +164,6 @@ impl Cards for Notify {
 
     fn question_at_terminal(&self, id: &TaskId, session: &str, question: &str) {
         self.note_question(id, session, question);
-    }
-
-    fn permission_at_terminal(&self, id: &TaskId, session: &str, tool: &str, detail: &str) {
-        self.note_permission(id, session, tool, detail);
-    }
-
-    fn presence_window_s(&self) -> i64 {
-        self.presence_window()
-    }
-
-    fn pending_card(&self, id: i64) -> Option<(TaskId, String, i64)> {
-        self.pending_card_of(id)
-    }
-
-    fn hand_over(&self, id: i64, now_ms: i64) -> bool {
-        self.hand_over_row(id, now_ms)
-    }
-
-    fn interaction_outcome(&self, id: i64) -> Outcome {
-        self.outcome_of(id)
     }
 }
 
@@ -252,9 +228,9 @@ impl Notify {
             allow_text: self.allow_text,
             close_after_s: self.close_after_s,
             place: Some(Box::new(move |thread| ids::surface(chat_id, thread))),
+            cards: Some(Arc::new(self.permission())),
         };
-        let cards = Arc::clone(self) as Arc<dyn Cards>;
         let marks = Arc::new(StoreMarks(Arc::clone(&self.store)));
-        Arc::new(Fanout::new(vec![channel], Some(cards), marks, now_ms))
+        Arc::new(Fanout::new(vec![channel], marks, now_ms))
     }
 }

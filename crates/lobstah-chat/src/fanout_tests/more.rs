@@ -54,7 +54,7 @@ fn the_sweep_reports_a_failed_read_and_stays_off_at_zero() {
     assert_eq!(r.fan.sweep_finished_topics(2_000_000_000), 0);
     assert_eq!(r.log(), ["alpha: the spot sweep could not read the spots"]);
     let off = rig(&["alpha"]);
-    let fan = Fanout::new(Vec::new(), None, Arc::clone(&off.marks) as Arc<dyn Reminders>, || 0);
+    let fan = Fanout::new(Vec::new(), Arc::clone(&off.marks) as Arc<dyn Reminders>, || 0);
     assert_eq!(fan.sweep_finished_topics(1), 0);
 }
 

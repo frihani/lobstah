@@ -1,8 +1,8 @@
 //! The `Notifier` for every enabled channel. One event writes the same outbox rows once per channel.
 //!
-//! Per-channel values (`FanChannel`) carry the text limit, the store, the wake and the fixed texts.
-//! Two seams stay in the tool: `Cards` (interactions, presence, card hand-over) and `Reminders` (reminder marks and
-//! the finished-surface read). A store fault on one channel is logged and never stops the next channel.
+//! Per-channel values (`FanChannel`) carry the text limit, the store, the wake, the fixed texts and the `Cards` of the channel.
+//! `Cards` is per channel: the permission flow is in `cards`, the other card flows stay in the tool. `Reminders` (reminder
+//! marks, the finished-surface read) stays in the tool. A store fault on one channel never stops the next channel.
 
 use std::sync::Arc;
 
@@ -81,7 +81,7 @@ impl<T: ChannelSurfaces + ChannelOutbox + ChannelInteractionEnds + Send + Sync> 
     }
 }
 
-/// The interaction and card flows of one channel. They stay in the tool until the card slices move.
+/// The interaction and card flows of one channel. The permission flow is in `cards`; the others move in later slices.
 /// Every default matches the `Notifier` default.
 pub trait Cards: Send + Sync {
     fn permission_requested(&self, _id: &TaskId, _session: &str, _tool: &str, _detail: &str) -> Option<Opened> {
@@ -157,6 +157,8 @@ pub struct FanChannel {
     pub close_after_s: i64,
     /// Where a thread number of `surface_adopted` binds. `None`: the channel has no such thread and gives its own.
     pub place: Option<Box<dyn Fn(i64) -> SurfaceRef + Send + Sync>>,
+    /// The card flows of this channel. `None`: it shows no card.
+    pub cards: Option<Arc<dyn Cards>>,
 }
 
 /// The `Notifier` over every enabled channel.
@@ -169,12 +171,8 @@ pub struct Fanout {
 
 impl Fanout {
     #[must_use]
-    pub fn new(
-        channels: Vec<FanChannel>,
-        cards: Option<Arc<dyn Cards>>,
-        reminders: Arc<dyn Reminders>,
-        now_ms: fn() -> i64,
-    ) -> Self {
+    pub fn new(channels: Vec<FanChannel>, reminders: Arc<dyn Reminders>, now_ms: fn() -> i64) -> Self {
+        let cards = crate::cards::Multi::join(channels.iter().filter_map(|c| c.cards.clone()).collect());
         Self { channels, cards, reminders, now_ms }
     }
 
