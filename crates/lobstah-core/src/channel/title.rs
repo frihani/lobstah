@@ -48,16 +48,28 @@ impl Title {
     /// phase and cuts to 128 UTF-16 units on a character boundary. An empty title becomes `Untitled`.
     #[must_use]
     pub fn new(raw: &str, phase: Phase) -> Self {
-        Self::build(raw, if phase.has_tick() { DONE_PREFIX } else { "" })
+        Self::within(raw, phase, TITLE_UNITS)
+    }
+
+    /// Like `new`, with the title limit of one channel in UTF-16 units.
+    #[must_use]
+    pub fn within(raw: &str, phase: Phase, max_units: usize) -> Self {
+        Self::build(raw, if phase.has_tick() { DONE_PREFIX } else { "" }, max_units)
     }
 
     /// The title of a deleted task: the same cleaning with the wastebasket prefix.
     #[must_use]
     pub fn deleted(raw: &str) -> Self {
-        Self::build(raw, DELETED_PREFIX)
+        Self::deleted_within(raw, TITLE_UNITS)
     }
 
-    fn build(raw: &str, prefix: &str) -> Self {
+    /// Like `deleted`, with the title limit of one channel in UTF-16 units.
+    #[must_use]
+    pub fn deleted_within(raw: &str, max_units: usize) -> Self {
+        Self::build(raw, DELETED_PREFIX, max_units)
+    }
+
+    fn build(raw: &str, prefix: &str, max_units: usize) -> Self {
         let safe = Outgoing::new(raw);
         let mut spaced = String::new(); // no-mut: built piece by piece
         let mut gap = false; // no-mut: tracks a run of control characters
@@ -78,7 +90,7 @@ impl Title {
         let mut units = 0_usize; // no-mut: counts up
         for c in prefix.chars().chain(base.chars()) {
             units = units.saturating_add(c.len_utf16());
-            if units > TITLE_UNITS {
+            if units > max_units {
                 break;
             }
             cut.push(c);

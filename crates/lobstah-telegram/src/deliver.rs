@@ -1,6 +1,7 @@
 //! `TelegramChannel`: the outbound side of the delivery contract over the Bot API client.
 
 use std::sync::{Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use lobstah_core::channel::icon::Icon;
 use lobstah_core::channel::menu::Item;
@@ -18,7 +19,7 @@ use crate::deliver_error::{map_error, mapped, refuse};
 use crate::ids;
 use crate::menu::SCOPES;
 use crate::photo_rules::{CAPTION_UNITS, MAX_PHOTO_BYTES, over_limit};
-use crate::topic_icon::find_id;
+use crate::topic_icon::{FETCH_RETRY_MS, find_id};
 
 /// What Telegram takes and does today. The edit and file download calls are not built, so those are false.
 const LIMITS: Limits = Limits {
@@ -36,6 +37,9 @@ const LIMITS: Limits = Limits {
     files_out: true,
 };
 
+/// The wait after a failed icon list fetch (`topic_icon::FETCH_RETRY_MS`).
+const ICON_RETRY: Duration = Duration::from_millis(FETCH_RETRY_MS.unsigned_abs());
+
 /// The icon list of one topic sticker fetch: (emoji, custom emoji id).
 type Stickers = Vec<(String, String)>;
 
@@ -44,11 +48,13 @@ pub struct TelegramChannel<T> {
     client: BotClient<T>,
     chat_id: i64,
     stickers: Mutex<Option<Stickers>>,
+    /// When the last icon list fetch failed.
+    list_failed_at: Mutex<Option<Instant>>,
 }
 
 impl<T: BotTransport> TelegramChannel<T> {
     pub const fn new(client: BotClient<T>, chat_id: i64) -> Self {
-        Self { client, chat_id, stickers: Mutex::new(None) }
+        Self { client, chat_id, stickers: Mutex::new(None), list_failed_at: Mutex::new(None) }
     }
 
     fn place(&self, s: &SurfaceRef) -> Result<(i64, i64), DeliveryError> {
@@ -67,9 +73,20 @@ impl<T: BotTransport> TelegramChannel<T> {
         if let Some(list) = self.stickers.lock().unwrap_or_else(PoisonError::into_inner).clone() {
             return Ok(list);
         }
-        let list = mapped(self.client.forum_topic_icon_stickers())?;
-        *self.stickers.lock().unwrap_or_else(PoisonError::into_inner) = Some(list.clone());
-        Ok(list)
+        let failed = *self.list_failed_at.lock().unwrap_or_else(PoisonError::into_inner);
+        if failed.is_some_and(|at| at.elapsed() < ICON_RETRY) {
+            return Err(DeliveryError::Down("the icon list failed a moment ago".to_owned()));
+        }
+        match mapped(self.client.forum_topic_icon_stickers()) {
+            Ok(list) => {
+                *self.stickers.lock().unwrap_or_else(PoisonError::into_inner) = Some(list.clone());
+                Ok(list)
+            }
+            Err(e) => {
+                *self.list_failed_at.lock().unwrap_or_else(PoisonError::into_inner) = Some(Instant::now());
+                Err(e)
+            }
+        }
     }
 
     /// Sets the topic icon. The default icon is an empty id, which removes it. A missing sticker leaves it as is.
@@ -88,7 +105,7 @@ impl<T: BotTransport> TelegramChannel<T> {
     }
 
     /// The title edit that comes before another step. A title that did not change is no failure.
-    fn retitle(&self, chat: i64, thread_id: i64, title: &Title) -> Result<(), DeliveryError> {
+    fn retitle_at(&self, chat: i64, thread_id: i64, title: &Title) -> Result<(), DeliveryError> {
         match mapped(self.client.edit_forum_topic(chat, thread_id, title)) {
             Err(DeliveryError::Unchanged) => Ok(()),
             other => other,
@@ -118,7 +135,9 @@ impl<T: BotTransport + Send + Sync> Channel for TelegramChannel<T> {
     fn open_surface(&self, title: &Title, icon: Icon) -> Result<SurfaceRef, DeliveryError> {
         let made = mapped(self.client.create_forum_topic(self.chat_id, title))?;
         // The icon is cosmetic. A failure must not make the caller create the topic twice.
-        let _ = self.apply_icon(self.chat_id, made.thread_id, icon);
+        if icon != Icon::Default {
+            let _ = self.apply_icon(self.chat_id, made.thread_id, icon);
+        }
         Ok(ids::surface(self.chat_id, made.thread_id))
     }
 
@@ -143,19 +162,22 @@ impl<T: BotTransport + Send + Sync> Channel for TelegramChannel<T> {
 
     fn set_state(&self, surface: &SurfaceRef, title: &Title, icon: Icon) -> Result<(), DeliveryError> {
         let (chat, thread) = self.place(surface)?;
-        self.retitle(chat, thread, title)?;
+        self.retitle_at(chat, thread, title)?;
         self.apply_icon(chat, thread, icon)
     }
 
-    fn close(&self, surface: &SurfaceRef, title: &Title) -> Result<(), DeliveryError> {
+    fn retitle(&self, surface: &SurfaceRef, title: &Title) -> Result<(), DeliveryError> {
         let (chat, thread) = self.place(surface)?;
-        self.retitle(chat, thread, title)?;
+        mapped(self.client.edit_forum_topic(chat, thread, title))
+    }
+
+    fn close(&self, surface: &SurfaceRef) -> Result<(), DeliveryError> {
+        let (chat, thread) = self.place(surface)?;
         mapped(self.client.close_forum_topic(chat, thread))
     }
 
-    fn reopen(&self, surface: &SurfaceRef, title: &Title) -> Result<(), DeliveryError> {
+    fn reopen(&self, surface: &SurfaceRef) -> Result<(), DeliveryError> {
         let (chat, thread) = self.place(surface)?;
-        self.retitle(chat, thread, title)?;
         mapped(self.client.reopen_forum_topic(chat, thread))
     }
 
@@ -186,6 +208,7 @@ impl<T: BotTransport + Send + Sync> Channel for TelegramChannel<T> {
         &self,
         to: &SurfaceRef,
         name: &Outgoing,
+        ext: &str,
         bytes: &[u8],
         caption: &Outgoing,
     ) -> Result<MessageRef, DeliveryError> {
@@ -197,7 +220,8 @@ impl<T: BotTransport + Send + Sync> Channel for TelegramChannel<T> {
             return refuse("the caption is over the size limit");
         }
         let cap = (!caption.as_str().is_empty()).then_some(caption);
-        let sent = mapped(self.client.send_photo(chat, thread, cap, name.as_str(), name.as_str(), bytes))?;
+        let original = if ext.is_empty() { "file".to_owned() } else { format!("file.{ext}") };
+        let sent = mapped(self.client.send_photo(chat, thread, cap, name.as_str(), &original, bytes))?;
         Ok(MessageRef { surface: to.clone(), id: ids::message(sent.message_id) })
     }
 }

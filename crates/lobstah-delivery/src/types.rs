@@ -42,13 +42,9 @@ pub struct Button {
     pub action: ActionId,
 }
 
-/// A message with buttons.
+/// The buttons of a message. A card holds no text: the text is `Outbound::text`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Card {
-    /// The first line of the card.
-    pub title: Outgoing,
-    /// The text under the title.
-    pub body: Outgoing,
     /// The buttons, one inner list per row.
     pub rows: Vec<Vec<Button>>,
 }
@@ -56,7 +52,7 @@ pub struct Card {
 /// One message to send. Only redacted text can be in it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Outbound {
-    /// The message text.
+    /// The message text. It is the only text that goes out. A card adds buttons and no text.
     pub text: Outgoing,
     /// The buttons, if any.
     pub card: Option<Card>,

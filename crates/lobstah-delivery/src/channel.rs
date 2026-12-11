@@ -42,23 +42,31 @@ pub trait Channel: Send + Sync {
     /// Returns `DeliveryError` when the platform call fails.
     fn clear_buttons(&self, at: &MessageRef, urgency: Urgency) -> Result<(), DeliveryError>;
 
-    /// Retitles the surface and shows the state.
+    /// Retitles the surface and shows the state. Use `retitle` to change the title alone.
     ///
     /// # Errors
     /// Returns `DeliveryError` when the platform call fails.
     fn set_state(&self, surface: &SurfaceRef, title: &Title, icon: Icon) -> Result<(), DeliveryError>;
 
-    /// Marks the surface finished. It never deletes it.
+    /// Changes the title of the surface and nothing else. `DeliveryError::Unchanged` means the title was in place.
     ///
     /// # Errors
     /// Returns `DeliveryError` when the platform call fails.
-    fn close(&self, surface: &SurfaceRef, title: &Title) -> Result<(), DeliveryError>;
+    fn retitle(&self, surface: &SurfaceRef, title: &Title) -> Result<(), DeliveryError>;
 
-    /// Marks a finished surface live again.
+    /// Marks the surface finished. It never deletes it and does not change the title.
+    /// `DeliveryError::Unchanged` means the surface was closed.
     ///
     /// # Errors
     /// Returns `DeliveryError` when the platform call fails.
-    fn reopen(&self, surface: &SurfaceRef, title: &Title) -> Result<(), DeliveryError>;
+    fn close(&self, surface: &SurfaceRef) -> Result<(), DeliveryError>;
+
+    /// Marks a finished surface live again. It does not change the title.
+    /// `DeliveryError::Unchanged` means the surface was open.
+    ///
+    /// # Errors
+    /// Returns `DeliveryError` when the platform call fails.
+    fn reopen(&self, surface: &SurfaceRef) -> Result<(), DeliveryError>;
 
     /// Shows a working signal. Used only when `limits().typing` is true.
     ///
@@ -90,7 +98,8 @@ pub trait Channel: Send + Sync {
     /// Returns `DeliveryError` when the platform call fails.
     fn identity(&self) -> Result<String, DeliveryError>;
 
-    /// Sends a file with a caption. The name is redacted text.
+    /// Sends a file with a caption. The name is redacted text. `ext` is the extension of the original name,
+    /// without a dot. It alone gives the content type, so a redacted name does not change it.
     ///
     /// # Errors
     /// Returns `DeliveryError` when the platform call fails.
@@ -98,6 +107,7 @@ pub trait Channel: Send + Sync {
         &self,
         to: &SurfaceRef,
         name: &Outgoing,
+        ext: &str,
         bytes: &[u8],
         caption: &Outgoing,
     ) -> Result<MessageRef, DeliveryError>;

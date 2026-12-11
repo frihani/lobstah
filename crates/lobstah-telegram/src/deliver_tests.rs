@@ -141,11 +141,7 @@ fn the_icon_list_is_fetched_once_and_a_failed_icon_does_not_fail_the_open() {
 #[test]
 fn send_posts_text_with_a_keyboard_and_the_alert_flag() {
     let (c, f) = chan();
-    let card = Card {
-        title: text("Run?"),
-        body: text("ls"),
-        rows: vec![vec![Button { label: text("Yes"), action: ActionId::parse("r:1:0").unwrap() }]],
-    };
+    let card = Card { rows: vec![vec![Button { label: text("Yes"), action: ActionId::parse("r:1:0").unwrap() }]] };
     let msg = Outbound { text: text("Run? ls"), card: Some(card), alert: false };
     let got = c.send(&surface(), &msg).unwrap();
     assert_eq!((got.id.as_str(), got.surface), ("5", surface()));
@@ -192,21 +188,21 @@ fn set_state_retitles_then_sets_the_icon_and_the_default_icon_clears_it() {
 }
 
 #[test]
-fn an_unchanged_title_does_not_stop_close_or_set_state() {
+fn an_unchanged_title_does_not_stop_set_state_and_an_unchanged_close_is_reported() {
     let (c, f) = chan();
     f.then("editForumTopic", fail(400, "Bad Request: TOPIC_NOT_MODIFIED", None));
-    c.close(&surface(), &title()).unwrap();
-    assert_eq!(f.methods(), ["editForumTopic", "closeForumTopic"]);
+    c.set_state(&surface(), &title(), Icon::Default).unwrap();
+    assert_eq!(f.methods(), ["editForumTopic", "editForumTopic"]);
     f.then("closeForumTopic", fail(400, "Bad Request: TOPIC_NOT_MODIFIED", None));
-    assert_eq!(c.close(&surface(), &title()), Err(DeliveryError::Unchanged));
+    assert_eq!(c.close(&surface()), Err(DeliveryError::Unchanged));
 }
 
 #[test]
-fn reopen_retitles_then_reopens() {
+fn reopen_makes_one_call_and_leaves_the_title() {
     let (c, f) = chan();
-    c.reopen(&surface(), &title()).unwrap();
-    assert_eq!(f.methods(), ["editForumTopic", "reopenForumTopic"]);
-    assert_eq!(f.call_at(1).1, json!({"chat_id": CHAT, "message_thread_id": 9}));
+    c.reopen(&surface()).unwrap();
+    assert_eq!(f.methods(), ["reopenForumTopic"]);
+    assert_eq!(f.call_at(0).1, json!({"chat_id": CHAT, "message_thread_id": 9}));
 }
 
 #[test]
@@ -214,11 +210,11 @@ fn a_method_with_a_surface_sends_every_call_to_the_chat_of_that_surface() {
     let other = ids::surface(-5, 9);
     let (c, f) = chan();
     c.set_state(&other, &title(), Icon::Default).unwrap();
-    c.close(&other, &title()).unwrap();
-    c.reopen(&other, &title()).unwrap();
+    c.close(&other).unwrap();
+    c.reopen(&other).unwrap();
     let n = f.methods().len();
     let chats: Vec<Value> = (0..n).map(|i| f.call_at(i).1["chat_id"].clone()).collect();
-    assert!(chats.iter().filter(|v| !v.is_null()).count() >= 6);
+    assert_eq!(chats.iter().filter(|v| !v.is_null()).count(), 4);
     assert!(chats.iter().all(|v| v.is_null() || *v == json!(-5)));
 }
 
@@ -259,7 +255,7 @@ fn identity_gives_the_handle_or_the_id() {
 #[test]
 fn send_file_uploads_a_photo_with_a_redacted_name_and_caption() {
     let (c, f) = chan();
-    let got = c.send_file(&surface(), &text("shot.png"), b"AB", &text("cap")).unwrap();
+    let got = c.send_file(&surface(), &text("shot.png"), "png", b"AB", &text("cap")).unwrap();
     assert_eq!(got.id.as_str(), "8");
     let (m, body, _) = f.call_at(0);
     let sent = body.as_str().unwrap().to_owned();
@@ -267,7 +263,7 @@ fn send_file_uploads_a_photo_with_a_redacted_name_and_caption() {
     assert!(sent.contains("name=\"caption\"\r\n\r\ncap\r\n") && sent.contains("filename=\"shot.png\""));
     assert!(sent.contains("name=\"message_thread_id\"\r\n\r\n9\r\n"));
     let big = vec![0_u8; 10_485_761];
-    assert!(matches!(c.send_file(&surface(), &text("a.png"), &big, &text("")), Err(DeliveryError::Rejected(_))));
+    assert!(matches!(c.send_file(&surface(), &text("a.png"), "png", &big, &text("")), Err(DeliveryError::Rejected(_))));
     assert_eq!(f.methods().len(), 1);
 }
 
@@ -307,8 +303,42 @@ fn each_failure_class_maps_to_one_delivery_error() {
 fn no_method_deletes_a_topic() {
     let (c, f) = chan();
     c.open_surface(&title(), Icon::Done).unwrap();
-    c.close(&surface(), &title()).unwrap();
-    c.reopen(&surface(), &title()).unwrap();
+    c.close(&surface()).unwrap();
+    c.reopen(&surface()).unwrap();
     c.set_state(&surface(), &title(), Icon::Error).unwrap();
     assert!(f.methods().iter().all(|m| !m.starts_with("delete")));
+}
+
+#[test]
+fn retitle_edits_only_the_title_and_reports_an_unchanged_one() {
+    let (c, f) = chan();
+    c.retitle(&surface(), &title()).unwrap();
+    assert_eq!(f.methods(), ["editForumTopic"]);
+    f.then("editForumTopic", fail(400, "Bad Request: TOPIC_NOT_MODIFIED", None));
+    assert_eq!(c.retitle(&surface(), &title()), Err(DeliveryError::Unchanged));
+}
+
+#[test]
+fn a_failed_icon_list_is_not_fetched_again_at_once() {
+    let (c, f) = chan();
+    f.then("getForumTopicIconStickers", fail(500, "x", None));
+    assert!(c.set_state(&surface(), &title(), Icon::Working).is_err());
+    assert!(c.set_state(&surface(), &title(), Icon::Working).is_err());
+    let n = f.methods().iter().filter(|m| *m == "getForumTopicIconStickers").count();
+    assert_eq!(n, 1);
+}
+
+#[test]
+fn open_surface_with_the_default_icon_makes_no_icon_call() {
+    let (c, f) = chan();
+    c.open_surface(&title(), Icon::Default).unwrap();
+    assert_eq!(f.methods(), ["createForumTopic"]);
+}
+
+#[test]
+fn a_redacted_file_name_keeps_the_content_type_of_its_extension() {
+    let (c, f) = chan();
+    c.send_file(&surface(), &text("[redacted]"), "png", b"AB", &text("")).unwrap();
+    let sent = f.call_at(0).1.as_str().unwrap().to_owned();
+    assert!(sent.contains("image/png") && sent.contains("filename=\"[redacted]\""), "{sent}");
 }
