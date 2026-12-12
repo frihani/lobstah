@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use lobstah_delivery::{ActionId, InKind, Inbound, MessageRef};
+use lobstah_delivery::{ActionId, InKind, Inbound, MessageRef, UserRef};
 use serde_json::{Value, json};
 
 use crate::client::BotClient;
@@ -275,4 +275,40 @@ fn a_general_reply_has_no_thread_id_and_a_topic_reply_has_one() {
     client.send_message(22, 7, &text, true).unwrap();
     assert!(fake.call_at(0).1.get("message_thread_id").is_none());
     assert_eq!(fake.call_at(1).1["message_thread_id"], 7);
+}
+
+#[test]
+fn a_tap_with_no_readable_button_id_is_a_bad_tap_with_its_token() {
+    let (mut p, f) = inbound(); // no-mut: poll takes &mut self
+    let cb = |id: i64, data: Value| json!({"update_id": id, "callback_query": {"id": "q9", "data": data, "from": {"id": 11}, "message": msg(&json!({}))}});
+    let nodata =
+        json!({"update_id": 7, "callback_query": {"id": "q9", "from": {"id": 11}, "message": msg(&json!({}))}});
+    f.then("getUpdates", ok(&json!([nodata, cb(8, json!(""))])));
+    let on = MessageRef { surface: ids::surface(22, 7), id: ids::message(40) };
+    let kinds: Vec<InKind> = p.poll(None, 0).unwrap().events.into_iter().map(|e| e.kind).collect();
+    let want = InKind::BadTap { on, token: "q9".into() };
+    assert_eq!(kinds, [want.clone(), want]);
+}
+
+/// Base `route_update` ignored a callback query that `callback()` could not read, so it gets no reply.
+fn ignored_tap(query: &Value) {
+    let (mut p, f) = inbound(); // no-mut: poll takes &mut self
+    f.then("getUpdates", ok(&json!([{"update_id": 7, "callback_query": query}])));
+    let events = p.poll(None, 0).unwrap().events;
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].kind, InKind::Ignored);
+    assert_eq!(events[0].from, Some(UserRef::from_number(11)));
+    assert_eq!(events[0].surface, Some(ids::surface(22, 0)));
+}
+
+#[test]
+fn a_tap_on_a_message_with_no_id_is_ignored_in_its_place() {
+    let mut m = msg(&json!({})); // no-mut: the id is removed below
+    m.as_object_mut().unwrap().remove("message_id");
+    ignored_tap(&json!({"id": "q9", "data": "r:1:0", "from": {"id": 11}, "message": m}));
+}
+
+#[test]
+fn a_tap_with_no_query_id_is_ignored_in_its_place() {
+    ignored_tap(&json!({"data": "r:1:0", "from": {"id": 11}, "message": msg(&json!({}))}));
 }

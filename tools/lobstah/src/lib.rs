@@ -47,6 +47,7 @@ pub mod telegram_card;
 pub mod telegram_card_end;
 pub mod telegram_command;
 pub mod telegram_display;
+pub mod telegram_flows;
 pub mod telegram_handler;
 pub mod telegram_icon;
 pub mod telegram_inbound;

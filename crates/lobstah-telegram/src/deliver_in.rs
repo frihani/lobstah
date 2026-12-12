@@ -59,9 +59,12 @@ impl<T: BotTransport> TelegramInbound<T> {
 
 fn tap(i: &Incoming, surface: Option<&SurfaceRef>) -> Option<InKind> {
     let cb = i.callback()?;
-    let action = ActionId::parse(cb.data.as_deref()?).ok()?;
     let on = MessageRef { surface: surface?.clone(), id: ids::message(cb.message_id) };
-    Some(InKind::Tap { action, on, token: cb.query_id.clone() })
+    let token = cb.query_id.clone();
+    Some(match cb.data.as_deref().map(ActionId::parse) {
+        Some(Ok(action)) => InKind::Tap { action, on, token },
+        _ => InKind::BadTap { on, token },
+    })
 }
 
 fn kind_of(i: &Incoming, surface: Option<&SurfaceRef>) -> InKind {
@@ -72,7 +75,7 @@ fn kind_of(i: &Incoming, surface: Option<&SurfaceRef>) -> InKind {
             Content::Service => InKind::Ignored,
         },
         Kind::EditedMessage => InKind::Edited,
-        Kind::CallbackQuery => tap(i, surface).unwrap_or(InKind::Unsupported),
+        Kind::CallbackQuery => tap(i, surface).unwrap_or(InKind::Ignored),
         Kind::Other => InKind::Ignored,
     }
 }

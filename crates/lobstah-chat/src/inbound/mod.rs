@@ -14,6 +14,16 @@ use lobstah_delivery::{Batch, DeliveryError, InEvent, Inbound, SkipWhy};
 
 use crate::sender::{BACKOFF_CAP, RETRY_AFTER_CAP, STOP_STEP};
 
+mod admit;
+mod intake;
+
+pub use admit::Allow;
+pub use intake::{Flows, Intake, Lines, LookupFailed};
+
+#[cfg(test)]
+mod admit_tests;
+#[cfg(test)]
+mod intake_tests;
 #[cfg(test)]
 mod tests;
 

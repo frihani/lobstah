@@ -1,4 +1,4 @@
-//! The handler for accepted Telegram updates: text in General makes a task, text in a topic goes to its task.
+//! The Telegram use cases behind the neutral handler: a task from a text, the text to a task, the fixed replies.
 //!
 //! Every reply is a fixed line, queued in the outbox and never sent here. One update gets at most one reply.
 //! The incoming text goes only to the task use cases. No log line or reply holds it, an error text or a path.
@@ -6,15 +6,10 @@
 
 use std::sync::{Arc, Mutex, PoisonError};
 
-use lobstah_core::channel::route::{Content, Routed, route_update};
-use lobstah_core::channel::{Command, parse_command};
 use lobstah_core::ids::TaskId;
 use lobstah_core::input::{Route, text_ok};
 use lobstah_database::SqliteStore;
-use lobstah_tasks::ChannelSurfaces;
 use lobstah_tasks::{AppError, FirstPrompt, Log, NewTask, Sent};
-use lobstah_telegram::Incoming;
-use lobstah_telegram::ids;
 
 use crate::daemon::State;
 use crate::telegram_outbox::Notify;
@@ -115,11 +110,7 @@ impl Handler {
 
     /// Makes the task and queues the text as its first prompt. It never waits: the settled start path pastes it and queues the receipt.
     /// A failure at request time gets one fixed line. A session that never reports `SessionStart` is left to `sync` and recovery.
-    pub(crate) fn new_task(&self, text: &str) {
-        self.new_task_in(text, None);
-    }
-
-    /// As `new_task`. With `adopt` the task takes over that existing topic, and every reply goes to it.
+    /// With `adopt` the task takes over that existing topic, and every reply goes to it.
     pub(crate) fn new_task_in(&self, text: &str, adopt: Option<i64>) {
         let general = To::Thread(adopt.unwrap_or(GENERAL));
         let Some(cwd) = self.cwd.clone() else {
@@ -142,15 +133,6 @@ impl Handler {
                 (self.log)("telegram: no task made: the task could not be created");
                 self.say(&general, CLAUDE_START_FAILED);
             }
-        }
-    }
-
-    fn task_input(&self, thread: i64, text: &str) {
-        let to = To::Thread(thread);
-        match self.store.task_of_thread(&ids::surface(self.chat_id, thread)) {
-            Ok(Some(id)) => self.deliver(&id, text, &to),
-            Ok(None) => self.new_task_in(text, Some(thread)),
-            Err(_) => (self.log)("telegram: the topic lookup failed"),
         }
     }
 
@@ -192,33 +174,6 @@ fn cached_or_ask(cache: &Mutex<Option<String>>, ask: &dyn Fn() -> Option<String>
     let name = ask()?;
     *cache.lock().unwrap_or_else(PoisonError::into_inner) = Some(name.clone());
     Some(name)
-}
-
-impl Handler {
-    pub(crate) fn accepted(&self, update_id: i64) {
-        (self.log)(&format!("telegram: update {update_id} accepted"));
-    }
-
-    pub(crate) fn incoming(&self, update: &Incoming) {
-        if let Some(tap) = update.callback() {
-            return self.callback(tap);
-        }
-        let text = update.text().unwrap_or_default();
-        if update.message.content == Content::Text {
-            match parse_command(text, self.username(text).as_deref()) {
-                Command::NotACommand => {}
-                Command::OtherBot => return,
-                Command::Unknown => return self.unknown_slash(update.message.thread_id, text),
-                Command::Known(name, args) => return self.command(update.message.thread_id, name, args),
-            }
-        }
-        match route_update(&update.message) {
-            Routed::NewTask => self.new_task(text),
-            Routed::TaskInput { thread_id } => self.task_input(thread_id, text),
-            Routed::Unsupported { thread_id } => self.say(&To::Thread(thread_id.unwrap_or(GENERAL)), UNSUPPORTED),
-            Routed::Ignore => {}
-        }
-    }
 }
 
 #[cfg(test)]

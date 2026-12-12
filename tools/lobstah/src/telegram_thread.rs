@@ -9,15 +9,15 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use lobstah_chat::inbound::{PollLoop, SystemPacer};
+use lobstah_chat::inbound::{Intake, Lines, PollLoop, SystemPacer};
 use lobstah_chat::sender::{LoopState, SendLoop};
 use lobstah_database::SqliteStore;
 use lobstah_tasks::ChannelInteractionEnds;
 use lobstah_tasks::Notifier;
 use lobstah_telegram::ids;
 use lobstah_telegram::{
-    API_BASE_ENV, BaseUrl, BotClient, GET_UPDATES_TIMEOUT, Stash, TelegramChannel, TelegramInbound, Token,
-    UreqTransport, load_token,
+    API_BASE_ENV, BaseUrl, BotClient, GET_UPDATES_TIMEOUT, TelegramChannel, TelegramInbound, Token, UreqTransport,
+    load_token,
 };
 
 use crate::telegram_outbox::{ChannelRest, Db, Notify};
@@ -26,8 +26,10 @@ use crate::daemon::{DB_NAME, State, log_sink};
 use crate::doctor_telegram::{TOKEN_FILE_ENV, token_path};
 use crate::folders;
 use crate::paths::Dirs;
+use crate::telegram_command::UNKNOWN;
 use crate::telegram_handler::Handler;
-use crate::telegram_inbound::{Allowed, DbCursor, Intake};
+use crate::telegram_handler::UNSUPPORTED;
+use crate::telegram_inbound::{Allowed, DbCursor};
 
 /// The first backoff step in milliseconds. Only a loopback base honors it, and the e2e sandbox always uses one.
 /// A value that does not parse means one second.
@@ -103,10 +105,11 @@ impl Telegram {
             };
             crate::telegram_menu::install(&client, &*log);
             handler.send_recovery_summary(crate::telegram_outbox::now_ms());
-            let stash = Arc::new(Stash::default());
             // no-mut: the loop polls it
-            let mut inbound = TelegramInbound::with_stash(BotClient::new(poll_transport), Arc::clone(&stash));
-            let intake = Intake { handler, stash, allowed };
+            let mut inbound = TelegramInbound::new(BotClient::new(poll_transport));
+            let lines = Lines { unsupported: UNSUPPORTED, unknown: UNKNOWN, lookup_failed: "the topic lookup failed" };
+            let channel = ids::CHANNEL;
+            let intake = Intake { label: channel.as_str(), allow: allowed.allow(), lines, flows: &handler, log: &*log };
             PollLoop {
                 name: ids::CHANNEL.as_str(),
                 inbound: &mut inbound,

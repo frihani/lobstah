@@ -4,11 +4,13 @@
 //! `/delete`, `/purge`, a free-text `/run` and permission changes have no arm here and never go to Claude.
 //! Other slash text in a task topic goes to Claude as typed (`telegram_unlinked`, decision 31).
 
+use lobstah_core::channel::surface::SurfaceRef;
 use lobstah_core::channel::{Name, Outgoing};
 use lobstah_tasks::ChannelSurfaces;
 use lobstah_tasks::{AppError, EscOutcome, Force, TaskRecord};
 use lobstah_telegram::ids;
 
+use crate::telegram_flows::thread_of;
 use crate::telegram_handler::{GENERAL, Handler, NO_TASK, To};
 
 pub const UNKNOWN: &str = "Unknown command. Send /help in General for the list.";
@@ -77,8 +79,9 @@ const ALL: [&str; 28] = [
 ];
 
 impl Handler {
-    /// Runs one known command. `thread` is `None` for General.
-    pub(crate) fn command(&self, thread: Option<i64>, name: Name, args: &str) {
+    /// Runs one known command in the place `at`. General has no thread.
+    pub(crate) fn command(&self, at: &SurfaceRef, name: Name, args: &str) {
+        let thread = thread_of(at);
         let to = To::Thread(thread.unwrap_or(GENERAL));
         let Some(unlinked) = self.unlinked(thread) else { return };
         let outside = thread.is_none() || unlinked;

@@ -84,6 +84,13 @@ pub enum InKind {
         /// The platform token for `Channel::answer_tap`.
         token: String,
     },
+    /// A tap whose button id the flows cannot read. The flows only answer it, with the token.
+    BadTap {
+        /// The message that holds the button.
+        on: MessageRef,
+        /// The platform token for `Channel::answer_tap`.
+        token: String,
+    },
     /// An edit of an earlier message. The flows ignore it.
     Edited,
     /// Content the flows cannot use. They send the fixed reply for it.
