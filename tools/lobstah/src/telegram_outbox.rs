@@ -28,8 +28,8 @@ pub fn now_ms() -> i64 {
 /// Real time. A wake on the channel ends a rest early.
 pub struct ChannelRest(
     pub Receiver<()>,
-    pub Option<crate::telegram_typing::Typing>,
-    pub Option<crate::telegram_icon::Icons>,
+    pub Option<lobstah_chat::sweeps::Typing>,
+    pub Option<lobstah_chat::sweeps::Icons>,
     pub Option<crate::telegram_card_end::CardEnd>,
 );
 

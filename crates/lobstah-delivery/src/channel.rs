@@ -4,7 +4,7 @@ use lobstah_core::channel::{Outgoing, Title};
 
 use crate::error::DeliveryError;
 use crate::limits::Limits;
-use crate::types::{CommandSpec, FileRef, Outbound, Urgency};
+use crate::types::{CommandSpec, FileRef, IconSet, Outbound, Urgency};
 use lobstah_core::channel::icon::Icon;
 use lobstah_core::channel::ids::ChannelName;
 use lobstah_core::channel::surface::{MessageRef, SurfaceRef};
@@ -67,6 +67,14 @@ pub trait Channel: Send + Sync {
     /// # Errors
     /// Returns `DeliveryError` when the platform call fails.
     fn reopen(&self, surface: &SurfaceRef) -> Result<(), DeliveryError>;
+
+    /// Sets the state icon of the surface. The title is not touched. `IconSet::Missing` means the channel has no such icon now.
+    ///
+    /// # Errors
+    /// Returns `DeliveryError` when the platform call fails. The default refuses: the channel has no state icon.
+    fn set_icon(&self, _surface: &SurfaceRef, _icon: Icon) -> Result<IconSet, DeliveryError> {
+        Err(DeliveryError::Rejected("this channel has no state icon".to_owned()))
+    }
 
     /// Shows a working signal. Used only when `limits().typing` is true.
     ///

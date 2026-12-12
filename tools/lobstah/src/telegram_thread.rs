@@ -11,10 +11,12 @@ use std::time::{Duration, Instant};
 
 use lobstah_chat::inbound::{Intake, Lines, PollLoop, SystemPacer};
 use lobstah_chat::sender::{LoopState, SendLoop};
+use lobstah_chat::sweeps::{IconPace, Icons, Typing};
 use lobstah_database::SqliteStore;
 use lobstah_tasks::ChannelInteractionEnds;
 use lobstah_tasks::Notifier;
 use lobstah_telegram::ids;
+use lobstah_telegram::topic_icon::{BATCH_MAX, PERIOD_MS, ROWS_MAX};
 use lobstah_telegram::{
     API_BASE_ENV, BaseUrl, BotClient, GET_UPDATES_TIMEOUT, TelegramChannel, TelegramInbound, Token, UreqTransport,
     load_token,
@@ -39,6 +41,11 @@ const REPLACED_NOTICE: &str = "The old topic was gone. This topic replaces it.";
 const JOIN_LIMIT: Duration = Duration::from_secs(2);
 /// The receipt text when `telegram.ack_text` is not set (SPEC 23.1).
 const ACK_DEFAULT: &str = "\u{1f99e} Ok";
+
+/// True when the place holds Telegram numbers.
+fn placed(at: &lobstah_delivery::SurfaceRef) -> bool {
+    ids::ids_of(at).is_some()
+}
 
 /// The backoff base from the environment value. Zero, text that is not a number, or the production base means one second.
 pub fn backoff_base(value: Option<&str>, base: &BaseUrl) -> Duration {
@@ -103,7 +110,7 @@ impl Telegram {
                 }),
                 bot_username: Mutex::new(None),
             };
-            crate::telegram_menu::install(&client, &*log);
+            crate::telegram_menu::install(client, &*log);
             handler.send_recovery_summary(crate::telegram_outbox::now_ms());
             // no-mut: the loop polls it
             let mut inbound = TelegramInbound::new(BotClient::new(poll_transport));
@@ -130,8 +137,11 @@ impl Telegram {
             let end_client = BotClient::new(Arc::clone(&transport));
             let channel = TelegramChannel::new(BotClient::new(transport), allowed.chat_id);
             let log = log_sink();
-            let typing = crate::telegram_typing::Typing::new(Arc::clone(&db.store), typing_client);
-            let icons = crate::telegram_icon::Icons::new(Arc::clone(&db.store), icon_client);
+            // The places are in the surface rows, so the chat id of these channels is not used.
+            let (for_typing, for_icons) = (Arc::clone(&db.store), Arc::clone(&db.store));
+            let typing = Typing::new(for_typing, Arc::new(TelegramChannel::new(typing_client, 0)), placed);
+            let pace = IconPace { period_ms: PERIOD_MS, batch_max: BATCH_MAX, rows_max: ROWS_MAX };
+            let icons = Icons::new(for_icons, Arc::new(TelegramChannel::new(icon_client, 0)), placed, pace);
             let ends = crate::telegram_card_end::CardEnd::new(Arc::clone(&db.store), end_client, end_wake);
             let rest = ChannelRest(woken, Some(typing), Some(icons), Some(ends));
             let sender = SendLoop {

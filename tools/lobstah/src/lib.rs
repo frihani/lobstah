@@ -49,7 +49,6 @@ pub mod telegram_command;
 pub mod telegram_display;
 pub mod telegram_flows;
 pub mod telegram_handler;
-pub mod telegram_icon;
 pub mod telegram_inbound;
 pub mod telegram_menu;
 pub mod telegram_outbox;
@@ -59,7 +58,6 @@ pub mod telegram_recover;
 pub mod telegram_rows;
 pub mod telegram_summary;
 pub mod telegram_thread;
-pub mod telegram_typing;
 #[cfg(test)]
 pub(crate) mod testdir;
 pub mod timefmt;

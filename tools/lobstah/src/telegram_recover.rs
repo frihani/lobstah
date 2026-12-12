@@ -2,7 +2,6 @@
 //!
 //! The list, the card, the tap and every line are neutral, in `cards`. This file holds what is Telegram or wiring.
 use lobstah_chat::cards::{NONE_LINE, NOT_NEEDED, RecoverList, RecoverOffered, recover_list};
-use lobstah_core::channel::Outgoing;
 use lobstah_tasks::TaskRecord;
 use lobstah_telegram::ids;
 
@@ -12,17 +11,6 @@ use crate::telegram_handler::{Handler, To};
 
 /// The footer of the list, as the Telegram user reads it.
 pub const LIST_FOOT: &str = "Open a task's topic and send /recover to review it.";
-
-/// The text of the list with the Telegram footer.
-pub(crate) fn list_text(lines: &[Outgoing], total: usize) -> Outgoing {
-    lobstah_chat::cards::list_text(lines, total, LIST_FOOT)
-}
-
-/// One redacted line per task, at most the list cap. The title is shaped as in `/tasks`.
-pub(crate) fn list_lines(tasks: &[TaskRecord]) -> Vec<Outgoing> {
-    let pairs: Vec<(String, String)> = tasks.iter().map(list_pair).collect();
-    lobstah_chat::cards::list_lines(&pairs)
-}
 
 /// The short id and the shaped title of a task, the one mapping of every recover list.
 pub(crate) fn list_pair(t: &TaskRecord) -> (String, String) {
@@ -52,9 +40,16 @@ impl Handler {
 
 #[cfg(test)]
 mod tests {
-    use lobstah_chat::cards::recover_keyboard;
+    use lobstah_chat::cards::{list_lines as neutral_lines, list_text as neutral_text, recover_keyboard};
+    use lobstah_core::channel::Outgoing;
 
     use super::*;
+
+    /// The list lines of the tasks, as the list and the summary build them: `list_pair`, then the neutral lines.
+    fn list_lines(tasks: &[TaskRecord]) -> Vec<Outgoing> {
+        let pairs: Vec<(String, String)> = tasks.iter().map(list_pair).collect();
+        neutral_lines(&pairs)
+    }
     use crate::telegram_permission::side::Telegram;
 
     #[test]
@@ -115,7 +110,7 @@ mod tests {
         assert_eq!(list_pair(&long), (long.short_id.to_string(), "x".repeat(40)));
         let one = [Outgoing::new("a1  title")];
         assert_eq!(
-            list_text(&one, 1).as_str(),
+            neutral_text(&one, 1, LIST_FOOT).as_str(),
             "1 task(s) need recovery:\na1  title\nOpen a task's topic and send /recover to review it."
         );
     }

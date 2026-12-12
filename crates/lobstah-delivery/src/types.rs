@@ -24,6 +24,15 @@ pub struct FileRef {
     pub size: u64,
 }
 
+/// What `Channel::set_icon` did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum IconSet {
+    /// The icon is set on the surface.
+    Set,
+    /// The channel has no such icon now. Nothing changed. The caller does not count it as a call.
+    Missing,
+}
+
 /// One command in a published menu.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CommandSpec {

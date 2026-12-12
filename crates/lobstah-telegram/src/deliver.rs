@@ -9,7 +9,8 @@ use lobstah_core::channel::typing::ACTION;
 use lobstah_core::channel::utf16_len;
 use lobstah_core::channel::{MESSAGE_UNITS, Outgoing, TITLE_UNITS, Title};
 use lobstah_delivery::{
-    Channel, ChannelName, CommandSpec, DeliveryError, FileRef, Limits, MessageRef, Outbound, SurfaceRef, Urgency,
+    Channel, ChannelName, CommandSpec, DeliveryError, FileRef, IconSet, Limits, MessageRef, Outbound, SurfaceRef,
+    Urgency,
 };
 
 use crate::callback::DATA_MAX;
@@ -179,6 +180,22 @@ impl<T: BotTransport + Send + Sync> Channel for TelegramChannel<T> {
     fn reopen(&self, surface: &SurfaceRef) -> Result<(), DeliveryError> {
         let (chat, thread) = self.place(surface)?;
         mapped(self.client.reopen_forum_topic(chat, thread))
+    }
+
+    fn set_icon(&self, surface: &SurfaceRef, icon: Icon) -> Result<IconSet, DeliveryError> {
+        let (chat, thread) = self.place(surface)?;
+        let id = if icon == Icon::Default {
+            String::new()
+        } else {
+            // A list that cannot be had now, or lacks the emoji, leaves the icon as it is.
+            let Ok(list) = self.sticker_list() else { return Ok(IconSet::Missing) };
+            let pairs: Vec<(&str, &str)> = list.iter().map(|(e, i)| (e.as_str(), i.as_str())).collect();
+            match find_id(&pairs, icon) {
+                Some(id) => id.to_owned(),
+                None => return Ok(IconSet::Missing),
+            }
+        };
+        mapped(self.client.set_topic_icon(chat, thread, &id)).map(|()| IconSet::Set)
     }
 
     fn typing(&self, surface: &SurfaceRef) -> Result<(), DeliveryError> {
