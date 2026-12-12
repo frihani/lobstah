@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 /// The Go tables the import reads or copies, as the original migrations leave them.
 /// The columns of `tasks`, `claude_sessions` and `runtimes` follow `0001` and the later `ALTER` lines.
-/// The four history tables carry fewer columns than the original. Not verified against every column.
+/// `telegram_topics` and `daemon_state` follow the Go migrations (0001, 0008 to 0011). The turns and checkpoints tables carry fewer columns.
 pub const GO_SCHEMA: &str = "
 CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL);
 CREATE TABLE tasks (id TEXT PRIMARY KEY, title TEXT NOT NULL, slug TEXT NOT NULL, origin TEXT NOT NULL,
@@ -23,8 +23,10 @@ CREATE TABLE runtimes (id TEXT PRIMARY KEY, task_id TEXT NOT NULL, claude_sessio
 CREATE TABLE turns (id TEXT PRIMARY KEY, task_id TEXT NOT NULL, claude_session_id TEXT NOT NULL, user_prompt TEXT,
   assistant_message TEXT, state TEXT NOT NULL);
 CREATE TABLE checkpoints (id TEXT PRIMARY KEY, task_id TEXT NOT NULL, last_prompt TEXT, created_at TEXT NOT NULL);
-CREATE TABLE telegram_topics (task_id TEXT PRIMARY KEY, chat_id INTEGER, thread_id INTEGER);
-CREATE TABLE daemon_state (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE telegram_topics (task_id TEXT PRIMARY KEY, chat_id INTEGER, thread_id INTEGER, current_title TEXT NOT NULL,
+  created_at TEXT NOT NULL, updated_at TEXT NOT NULL, closed_at TEXT, icon_custom_emoji_id TEXT NOT NULL DEFAULT '',
+  status_message_id INTEGER NOT NULL DEFAULT 0, status_text TEXT NOT NULL DEFAULT '', topic_deleted_at TEXT);
+CREATE TABLE daemon_state (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL);
 ";
 
 pub struct TestDir(pub PathBuf);
@@ -74,7 +76,7 @@ pub fn go_db(path: &Path, extra_sql: &str) {
            ('r1', '{T1}', '{S1}', 'lb-0a1b2c-one', '/w/1', 'PAUSED', '2026-12-03T10:00:00Z'),
            ('r2', '{T2}', '{S2}', 'lb-0a1b2c-two', '/w/2', 'NONE', '2026-12-03T11:00:00Z');
          INSERT INTO turns VALUES ('t1', '{T1}', '{S1}', 'hi', 'hello', 'WAITING');
-         INSERT INTO daemon_state VALUES ('offset', '42');
+         INSERT INTO daemon_state VALUES ('offset', '42', '2026-12-03T10:00:00Z');
          {extra_sql}"
     ))
     .unwrap();

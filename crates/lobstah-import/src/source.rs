@@ -11,6 +11,7 @@ use lobstah_database::{HISTORY_TABLES, HistoryTable};
 use rusqlite::types::Value;
 use rusqlite::{Connection, Row};
 
+use crate::chat::{GoTopic, OFFSET_KEY};
 use crate::error::{ImportError, SourceFault};
 use crate::map::{GoRuntime, GoSession, GoTask};
 
@@ -26,6 +27,9 @@ pub struct Snapshot {
     pub sessions: BTreeMap<String, Vec<GoSession>>,
     pub runtimes: BTreeMap<String, Vec<GoRuntime>>,
     pub turn_tasks: BTreeSet<String>,
+    pub topics: Vec<GoTopic>,
+    /// The text of the Go `telegram_update_offset` row, when it exists.
+    pub offset: Option<String>,
     pub history: Vec<HistoryTable>,
 }
 
@@ -131,6 +135,32 @@ fn group<T>(rows: Vec<(String, T)>) -> BTreeMap<String, Vec<T>> {
     })
 }
 
+/// The Go topic rows and the text of the offset row.
+fn telegram(conn: &Connection) -> rusqlite::Result<(Vec<GoTopic>, Option<String>)> {
+    // no-mut: query_map needs &mut Statement
+    let mut stmt = conn.prepare(
+        "SELECT task_id, chat_id, thread_id, current_title, created_at, updated_at, closed_at, topic_deleted_at \
+         FROM telegram_topics ORDER BY created_at, task_id",
+    )?;
+    let topics = stmt
+        .query_map([], |r| {
+            Ok(GoTopic {
+                task_id: text(r, 0)?,
+                chat_id: r.get(1)?,
+                thread_id: r.get(2)?,
+                title: text(r, 3)?,
+                created_at: text(r, 4)?,
+                updated_at: text(r, 5)?,
+                closed_at: r.get(6)?,
+                topic_deleted_at: r.get(7)?,
+            })
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut o = conn.prepare("SELECT value FROM daemon_state WHERE key = ?1")?; // no-mut: query_map needs &mut Statement
+    let offset = o.query_map([OFFSET_KEY], |r| text(r, 0))?.next().transpose()?;
+    Ok((topics, offset))
+}
+
 /// Reads the open copy. `None` when the file is not an original lobstah database.
 fn query(conn: &Connection) -> rusqlite::Result<Option<Snapshot>> {
     let app: i64 = conn.query_row("PRAGMA application_id", [], |r| r.get(0))?;
@@ -190,9 +220,18 @@ fn query(conn: &Connection) -> rusqlite::Result<Option<Snapshot>> {
         .collect::<Result<Vec<_>, _>>()?;
     let mut tt = conn.prepare("SELECT DISTINCT task_id FROM turns")?; // no-mut: query_map needs &mut Statement
     let turn_tasks = tt.query_map([], |r| text(r, 0))?.collect::<Result<BTreeSet<_>, _>>()?;
+    let (topics, offset) = telegram(conn)?;
     let history = HISTORY_TABLES.iter().map(|t| copy_table(conn, t)).collect::<Result<Vec<_>, _>>()?;
     let Some(history) = history.into_iter().collect::<Option<Vec<_>>>() else { return Ok(None) };
-    Ok(Some(Snapshot { tasks, sessions: group(sessions), runtimes: group(runtimes), turn_tasks, history }))
+    Ok(Some(Snapshot {
+        tasks,
+        sessions: group(sessions),
+        runtimes: group(runtimes),
+        turn_tasks,
+        topics,
+        offset,
+        history,
+    }))
 }
 
 fn open_copy(scratch: &Scratch, files: &[Option<Vec<u8>>; 3]) -> Result<Connection, ImportError> {
@@ -321,7 +360,7 @@ mod tests {
         go_db(&src, "");
         let keep = Connection::open(&src).unwrap();
         keep.execute_batch("PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0;").unwrap();
-        keep.execute_batch("INSERT INTO daemon_state VALUES ('late', 'x');").unwrap();
+        keep.execute_batch("INSERT INTO daemon_state VALUES ('late', 'x', '2026-12-03T10:00:00Z');").unwrap();
         assert!(side(&src, "-wal").exists());
         let snap = read(&src, &t.join("state")).unwrap();
         let ds = snap.history.iter().find(|h| h.name == "daemon_state").unwrap();

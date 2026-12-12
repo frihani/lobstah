@@ -1,6 +1,7 @@
 //! The one-time import: task rows and verbatim copies of seven Go tables, in one transaction.
 
-use lobstah_tasks::{AppError, TaskRecord};
+use lobstah_core::channel::ids::ChannelName;
+use lobstah_tasks::{AppError, SurfaceRow, TaskRecord};
 use rusqlite::types::Value;
 use rusqlite::{Connection, Transaction, TransactionBehavior};
 
@@ -47,6 +48,21 @@ fn insert_sql(table: &HistoryTable) -> Result<String, AppError> {
     let cols: Vec<String> = table.columns.iter().map(|(c, _)| format!("\"{c}\"")).collect();
     let marks: Vec<String> = (1..=table.columns.len()).map(|i| format!("?{i}")).collect();
     Ok(format!("INSERT INTO {name} ({}) VALUES ({})", cols.join(", "), marks.join(", ")))
+}
+
+/// One surface to write with the import. `updated_at` is Unix ms.
+#[derive(Clone, Debug)]
+pub struct ImportSurface {
+    pub task_id: String,
+    pub row: SurfaceRow,
+    pub updated_at: i64,
+}
+
+/// The chat rows that go in the import transaction: the surfaces and the cursor of one channel.
+#[derive(Clone, Debug, Default)]
+pub struct ChatImport {
+    pub surfaces: Vec<ImportSurface>,
+    pub cursor: Option<(ChannelName, String)>,
 }
 
 /// What `import_all` did.
@@ -104,6 +120,21 @@ impl SqliteStore {
     /// Fails for a table name outside the allowlist, a column name with other characters than letters,
     /// digits and `_`, or any SQLite error.
     pub fn import_all(&self, tasks: &[TaskRecord], tables: &[HistoryTable]) -> Result<Imported, AppError> {
+        self.import_all_with_chat(tasks, tables, &ChatImport::default())
+    }
+
+    /// `import_all`, and in the same transaction one `channel_surfaces` row per entry of `chat.surfaces` and the
+    /// `channel_state` cursor. A surface whose task is not in `tasks` fails the whole write. Icon and header stay default.
+    ///
+    /// # Errors
+    ///
+    /// As `import_all`, and any SQLite error on the surface or cursor rows.
+    pub fn import_all_with_chat(
+        &self,
+        tasks: &[TaskRecord],
+        tables: &[HistoryTable],
+        chat: &ChatImport,
+    ) -> Result<Imported, AppError> {
         let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
         let tx = Transaction::new_unchecked(&conn, TransactionBehavior::Immediate).map_err(|_| AppError::Storage)?;
         let (have_tasks, have_tables) = counts(&tx)?;
@@ -119,6 +150,32 @@ impl SqliteStore {
             for row in &table.rows {
                 stmt.execute(rusqlite::params_from_iter(row.iter())).map_err(|_| AppError::Storage)?;
             }
+        }
+        for s in &chat.surfaces {
+            let at = &s.row.surface;
+            tx.execute(
+                "INSERT INTO channel_surfaces (task_id, channel, area_ref, thread_ref, current_title, closed, \
+                 recreate_ok_at, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                rusqlite::params![
+                    s.task_id,
+                    at.channel.as_str(),
+                    at.area.as_str(),
+                    at.thread.as_str(),
+                    s.row.title,
+                    i64::from(s.row.closed),
+                    s.row.recreate_ok_at,
+                    s.row.created_at,
+                    s.updated_at
+                ],
+            )
+            .map_err(|_| AppError::Storage)?;
+        }
+        if let Some((channel, cursor)) = &chat.cursor {
+            tx.execute(
+                "INSERT INTO channel_state (channel, cursor) VALUES (?1, ?2)",
+                rusqlite::params![channel.as_str(), cursor],
+            )
+            .map_err(|_| AppError::Storage)?;
         }
         tx.commit().map_err(|_| AppError::Storage)?;
         Ok(Imported::Done)

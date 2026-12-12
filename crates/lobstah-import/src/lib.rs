@@ -1,5 +1,6 @@
 //! The one-time import of an original lobstah database: plan in memory, then print or apply.
 
+mod chat;
 mod error;
 #[cfg(test)]
 mod fixture;
@@ -13,9 +14,10 @@ use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 
 use lobstah_database::{Imported, SqliteStore};
-use lobstah_tasks::{AppError, TaskRecord, TaskStore};
+use lobstah_tasks::{AppError, ChannelState, ChannelSurfaces, TaskRecord, TaskStore};
 use lobstah_tmux::TmuxClient;
 
+pub use chat::{ChatPlan, GoTopic};
 pub use error::{ImportError, SourceFault};
 pub use map::{Facts, GoRuntime, GoSession, GoTask, Skip, map_task, pick_runtime, pick_session};
 pub use plan::{OnInvalid, Plan};
@@ -66,6 +68,31 @@ pub struct Report {
     pub socket: String,
     /// One line per task that the Rust daemon may refuse at resume.
     pub warnings: Vec<String>,
+    /// The Telegram surfaces, skipped topic rows and offset. `None` when the Go file has no topic and no offset row.
+    pub telegram: Option<TelegramReport>,
+}
+
+/// What the import does with the Telegram rows of the Go file.
+#[derive(Debug)]
+pub struct TelegramReport {
+    pub surfaces: usize,
+    pub skipped: usize,
+    /// The carried cursor, or the reason it is not carried.
+    pub offset: Result<String, String>,
+}
+
+impl TelegramReport {
+    fn lines(&self) -> Vec<String> {
+        let offset = match &self.offset {
+            Ok(n) => format!("telegram offset: carried {n}"),
+            Err(why) => format!("telegram offset: not carried, {why}"),
+        };
+        vec![
+            format!("telegram surfaces: {}", self.surfaces),
+            format!("telegram topic rows skipped: {}", self.skipped),
+            offset,
+        ]
+    }
 }
 
 /// The reasons the Rust daemon will refuse to resume this task, or its cwd is gone.
@@ -88,17 +115,17 @@ impl Report {
     pub fn lines(&self) -> Vec<String> {
         let rows: usize = self.tables.iter().map(|(_, n)| n).sum();
         let skipped = self.skipped.iter().map(|s| format!("skipped task {s}"));
+        let telegram = self.telegram.iter().flat_map(TelegramReport::lines);
         match self.mode {
             Mode::Apply => skipped
-                .chain([
-                    format!("tasks imported: {}", self.tasks),
-                    format!("history rows copied: {rows}"),
-                    format!("tmux socket checked: {}", self.socket),
-                ])
+                .chain([format!("tasks imported: {}", self.tasks), format!("history rows copied: {rows}")])
+                .chain(telegram)
+                .chain([format!("tmux socket checked: {}", self.socket)])
                 .collect(),
             Mode::DryRun => std::iter::once(format!("tasks: {} rows", self.tasks))
                 .chain(self.tables.iter().map(|(t, n)| format!("import_go_{t}: {n} rows")))
                 .chain(skipped)
+                .chain(telegram)
                 .chain(self.warnings.iter().cloned())
                 .chain([format!("tmux socket checked: {}", self.socket), "dry run: nothing was written".to_owned()])
                 .collect(),
@@ -121,12 +148,30 @@ fn check_empty(store: &SqliteStore, path: &Path) -> Result<(), ImportError> {
     Ok(())
 }
 
-fn verify(store: &SqliteStore, plan: &Plan, tables: &[(String, usize)], path: &Path) -> Result<(), ImportError> {
+fn verify(
+    store: &SqliteStore,
+    plan: &Plan,
+    chat: &ChatPlan,
+    tables: &[(String, usize)],
+    path: &Path,
+) -> Result<(), ImportError> {
     let bad = |reason: String| ImportError::Verify { path: path.to_path_buf(), reason };
     for (name, want) in tables {
         let got = store.history_count(name).map_err(store_err)?;
         if got != *want {
             return Err(bad(format!("import_go_{name} holds {got} rows, expected {want}")));
+        }
+    }
+    for s in &chat.rows.surfaces {
+        let got = store.surface(&s.row.surface.channel, &s.task_id).map_err(store_err)?;
+        if got.as_ref() != Some(&s.row) {
+            return Err(bad(format!("the surface of task {} read back differently", s.task_id)));
+        }
+    }
+    if let Some((channel, cursor)) = &chat.rows.cursor {
+        let got = store.cursor(channel).map_err(store_err)?;
+        if got.as_deref() != Some(cursor.as_str()) {
+            return Err(bad(format!("the {channel} cursor read back as {got:?}, expected {cursor}")));
         }
     }
     let listed = store.list().map_err(store_err)?;
@@ -158,6 +203,7 @@ pub fn run(opts: &Options, probe: &dyn Probe) -> Result<Report, ImportError> {
         check_empty(&SqliteStore::open(&db_path).map_err(store_err)?, &db_path)?;
     }
     let plan = plan::build(&snap, opts.on_invalid)?;
+    let chat = chat::plan(&snap.topics, snap.offset.as_deref(), &plan.tasks);
     let tables: Vec<(String, usize)> = snap.history.iter().map(|h| (h.name.clone(), h.rows.len())).collect();
     let report = Report {
         mode: opts.mode,
@@ -166,6 +212,11 @@ pub fn run(opts: &Options, probe: &dyn Probe) -> Result<Report, ImportError> {
         skipped: plan.skipped.iter().map(|(id, why)| format!("{id}: {why}")).collect(),
         socket: opts.socket.clone(),
         warnings: plan.tasks.iter().filter_map(warning).collect(),
+        telegram: (!chat.silent).then(|| TelegramReport {
+            surfaces: chat.surfaces(),
+            skipped: chat.skipped,
+            offset: chat.offset.clone(),
+        }),
     };
     if opts.mode == Mode::DryRun {
         return Ok(report);
@@ -177,7 +228,7 @@ pub fn run(opts: &Options, probe: &dyn Probe) -> Result<Report, ImportError> {
         .map_err(|e| ImportError::Io(e.to_string()))?;
     let store = SqliteStore::open(&db_path).map_err(store_err)?;
     check_empty(&store, &db_path)?;
-    match store.import_all(&plan.tasks, &snap.history).map_err(store_err)? {
+    match store.import_all_with_chat(&plan.tasks, &snap.history, &chat.rows).map_err(store_err)? {
         Imported::Done => {}
         Imported::NotEmpty { tasks, .. } if tasks > 0 => {
             return Err(ImportError::HasTasks { count: tasks, path: db_path });
@@ -186,9 +237,11 @@ pub fn run(opts: &Options, probe: &dyn Probe) -> Result<Report, ImportError> {
             return Err(ImportError::HasImportTables { count: tables, path: db_path });
         }
     }
-    verify(&store, &plan, &tables, &db_path)?;
+    verify(&store, &plan, &chat, &tables, &db_path)?;
     Ok(report)
 }
 
+#[cfg(test)]
+mod chat_tests;
 #[cfg(test)]
 mod tests;

@@ -56,6 +56,15 @@ fn offset(zone: &str) -> Option<i64> {
 
 /// Parses `YYYY-MM-DDTHH:MM:SS[.fraction](Z|+HH:MM|-HH:MM)` and writes whole seconds in UTC. `None` when it does not parse.
 pub fn normalize(text: &str) -> Option<String> {
+    unix_secs(text).map(format)
+}
+
+/// The same text as Unix milliseconds, with the fraction dropped. `None` when it does not parse.
+pub fn unix_ms(text: &str) -> Option<i64> {
+    unix_secs(text)?.checked_mul(1000)
+}
+
+fn unix_secs(text: &str) -> Option<i64> {
     let (year, month, day) = (digits(text, 0, 4)?, digits(text, 5, 7)?, digits(text, 8, 10)?);
     let (hour, minute, second) = (digits(text, 11, 13)?, digits(text, 14, 16)?, digits(text, 17, 19)?);
     let seps = [(4, "-"), (7, "-"), (10, "T"), (13, ":"), (16, ":")];
@@ -74,7 +83,7 @@ pub fn normalize(text: &str) -> Option<String> {
         None => rest,
     };
     let secs = days_from_civil(year, month, day) * SECS_PER_DAY + hour * 3600 + minute * 60 + second;
-    Some(format(secs - offset(zone)?))
+    Some(secs - offset(zone)?)
 }
 
 #[cfg(test)]
@@ -99,6 +108,13 @@ mod tests {
         let a = normalize("2026-12-03T10:20:30.9Z").unwrap();
         let b = normalize("2026-12-03T10:20:31.123Z").unwrap();
         assert!(a < b);
+    }
+
+    #[test]
+    fn unix_ms_drops_the_fraction() {
+        assert_eq!(unix_ms("1970-01-01T00:00:01.9Z"), Some(1000));
+        assert_eq!(unix_ms("2026-12-03T10:20:30Z"), Some(1_796_293_230_000));
+        assert_eq!(unix_ms("nope"), None);
     }
 
     #[test]
