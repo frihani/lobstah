@@ -62,10 +62,14 @@ fn the_outcome_follows_the_row() {
         (ended("plan", "pending", None, 1000), Outcome::Pending),
         (ended("question", "pending", None, 1000), Outcome::Pending),
         (ended("question", "resolved", None, 1000), Outcome::Choice(2)),
+        (ended("question", "cancelled", None, 1000), Outcome::NoDecision),
         (ended("other", "pending", None, 1000), Outcome::NoDecision),
     ];
     for (r, want) in cases {
         let (store, seen) = (Store::with(vec![("chat-a", r.clone())]), Seen::default());
+        if r.kind == "question" && r.state == "resolved" {
+            lock(&store.choices).push((1, 2));
+        }
         assert_eq!(flow("chat-a", &store, &seen).interaction_outcome(1), want, "{r:?}");
     }
 }
@@ -78,17 +82,19 @@ fn presence_pending_card_hand_over_and_the_other_cards_follow_the_present_rules(
     assert_eq!(cards.pending_card(1), Some((task(), "s".to_owned(), 5)));
     assert_eq!(cards.pending_card(2), None);
     assert!(cards.hand_over(1, 3));
-    assert_eq!(cards.question_requested(&task(), "s", "q", &[]), Some(Opened { id: 99, wait_ms: 1 }));
-    assert_eq!(cards.plan_requested(&task(), "s", "p", "x"), None);
+    assert_eq!(cards.question_requested(&task(), "s", "q", &[]), Some(Opened { id: 2, wait_ms: 615_000 }));
+    assert_eq!(cards.plan_requested(&task(), "s", "p", "x"), Some(Opened { id: 3, wait_ms: 615_000 }));
     let off = crate::cards::Permission::new(
         std::sync::Arc::new(FakeSide(super::fakes::name("chat-a"))),
         std::sync::Arc::clone(&store) as std::sync::Arc<dyn crate::cards::CardStore>,
-        std::sync::Arc::new(super::fakes::Rest),
         crate::cards::Config { enabled: false, ..super::fakes::cfg() },
         seen.env(),
     );
     assert_eq!(off.presence_window_s(), 0);
     assert_eq!(off.permission_requested(&task(), "s", "Bash", "ls"), None);
     off.permission_at_terminal(&task(), "s", "Bash", "ls");
-    assert!(lock(&store.notes).is_empty() && lock(&store.opened).is_empty());
+    assert!(
+        lock(&store.notes).is_empty() && lock(&store.opened).len() == 2,
+        "only the question and plan cards of above"
+    );
 }

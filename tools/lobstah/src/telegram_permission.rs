@@ -5,13 +5,11 @@
 
 use std::sync::Arc;
 
-use lobstah_chat::cards::{CardStore, Config, Env, Permission, Tap as CardTap, Tapped, Wire};
-use lobstah_chat::fanout::Cards;
+use lobstah_chat::cards::{CardStore, Config, Env, Permission, Tap as CardTap, Wire};
 use lobstah_core::channel::ids::ActionId;
 use lobstah_core::channel::permission::ANSWERED_LINE;
 use lobstah_tasks::InteractionRow;
 use lobstah_telegram::CallbackFacts;
-use lobstah_telegram::callback::Callback;
 use lobstah_telegram::ids;
 
 use crate::telegram_card::Tap;
@@ -19,21 +17,16 @@ use crate::telegram_handler::{Handler, To};
 use crate::telegram_outbox::{Notify, now_ms};
 use crate::telegram_rows::{interaction_thread, tapped};
 
-#[path = "telegram_plan.rs"]
-pub(crate) mod plan;
-#[path = "telegram_question.rs"]
-pub(crate) mod question;
 #[path = "telegram_side.rs"]
 pub(crate) mod side;
 
-use lobstah_chat::cards::HOOK_SLACK_MS;
 pub use lobstah_chat::cards::expiry_ms;
 
 /// Test-only override of the expiry. A loopback Telegram base honors it, the production base does not.
 pub const EXPIRY_ENV: &str = "LOBSTAH_TELEGRAM_PERMISSION_EXPIRY_MS";
 
 impl Notify {
-    /// The permission flow of this channel over the daemon store. The question and plan flows stay here.
+    /// The card flows of this channel (permission, question and plan) over the daemon store.
     pub(crate) fn permission(self: &Arc<Self>) -> Permission {
         let wake = self.wake.clone();
         let env = Env {
@@ -49,7 +42,7 @@ impl Notify {
             presence_window_s: self.presence_window_s,
         };
         let store = Arc::clone(&self.store) as Arc<dyn CardStore>;
-        Permission::new(Arc::new(side::Telegram), store, Arc::clone(self) as Arc<dyn Cards>, cfg, env)
+        Permission::new(Arc::new(side::Telegram), store, cfg, env)
     }
 }
 
@@ -77,26 +70,20 @@ impl Wire for TapWire<'_> {
     fn turn_answered(&self, task_id: &str) -> bool {
         self.handler.state.tasks().permission_answered(task_id).is_ok()
     }
+
+    fn question_answered(&self, task_id: &str) -> bool {
+        self.handler.state.tasks().question_answered(task_id).is_ok()
+    }
 }
 
 impl Handler {
-    /// A tap on a permission card from an allowlisted sender.
-    pub(crate) fn permission_tap(&self, cb: &CallbackFacts, perm: &Callback, tap: &Tap) {
+    /// A tap on a permission, question or plan card from an allowlisted sender.
+    pub(crate) fn permission_tap(&self, cb: &CallbackFacts, tap: &Tap) {
         let Some(action) = cb.data.as_deref().and_then(|d| ActionId::parse(d).ok()) else {
             return self.answer(cb, ANSWERED_LINE);
         };
         let on = tap.thread_id.and_then(ids::thread_opt).map(|t| tapped(cb.chat_id, &t, cb.message_id));
         let wire = TapWire { handler: self, facts: cb };
-        match self.notify.permission().tap(&wire, &CardTap { action, on }) {
-            Tapped::Done => {}
-            Tapped::Other(row) => self.plan_tap(cb, perm, tap, Some(&row)),
-        }
+        self.notify.permission().tap(&wire, &CardTap { action, on });
     }
-}
-
-/// The answer a tap asks for, for the tests of the plan and question cards. It reads no store.
-#[cfg(test)]
-pub(crate) fn decide(cb: &Callback, row: Option<&InteractionRow>, tap: &Tap, now: i64) -> Option<bool> {
-    let on = tap.thread_id.and_then(ids::thread_opt).map(|t| tapped(tap.chat_id, &t, tap.message_id));
-    lobstah_chat::cards::decide(cb.card_id, cb.index, row, on.as_ref(), now)
 }

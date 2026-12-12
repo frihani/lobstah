@@ -45,3 +45,17 @@ fn a_card_that_waits_is_pending_and_one_that_ended_everywhere_is_no_decision() {
     let none = Multi::join(vec![script(None, Vec::new()), script(None, Vec::new())]).unwrap();
     assert_eq!(none.permission_requested(&task(), "s", "t", "d"), None);
 }
+
+#[test]
+fn question_and_plan_cards_open_on_each_channel_and_the_first_answer_wins() {
+    let ask: &[(String, String)] = &[];
+    let both = two(vec![(1, Outcome::Pending)], vec![(2, Outcome::Choice(1))]);
+    assert_eq!(both.question_requested(&task(), "s", "q", ask), Some(Opened { id: 1, wait_ms: 20 }));
+    assert_eq!(both.interaction_outcome(1), Outcome::Choice(1));
+    let plan = two(vec![(1, Outcome::Pending)], vec![(2, Outcome::Deny)]);
+    assert_eq!(plan.plan_requested(&task(), "s", "p", "x"), Some(Opened { id: 1, wait_ms: 20 }));
+    assert_eq!(plan.interaction_outcome(1), Outcome::Deny);
+    let one = Multi::join(vec![script(Some(Opened { id: 7, wait_ms: 3 }), Vec::new())]).unwrap();
+    assert_eq!(one.question_requested(&task(), "s", "q", ask), Some(Opened { id: 7, wait_ms: 3 }));
+    assert_eq!(one.plan_requested(&task(), "s", "p", "x"), Some(Opened { id: 7, wait_ms: 3 }));
+}

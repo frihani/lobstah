@@ -7,10 +7,10 @@ use lobstah_tasks::{InteractionRow, Outcome};
 
 use super::fakes::{FakeSide, FakeWire, Seen, Store, flow, lock, message, name, row, task};
 use super::tapping::act;
-use crate::cards::{ALLOW_INDEX, DENY_INDEX, Side, Tap, Tapped};
+use crate::cards::{ALLOW_INDEX, DENY_INDEX, Side, Tap};
 use crate::fanout::Cards;
 
-fn tap_at(flow: &crate::cards::Permission, wire: &FakeWire, action: ActionId, msg: i64) -> Tapped {
+fn tap_at(flow: &crate::cards::Permission, wire: &FakeWire, action: ActionId, msg: i64) {
     flow.tap(wire, &Tap { action, on: Some(message("chat-a", msg)) })
 }
 
@@ -65,17 +65,19 @@ fn any_failure_is_no_decision() {
     assert_eq!(on_row(cleared, |_| {}).1, answered, "cleared");
     for bad in ["Run:1:1", "Perm:x:1", "Perm:1", "zzz"] {
         let (store, seen, wire) = (Store::with(vec![("chat-a", row(1))]), Seen::default(), FakeWire::new());
-        let got = tap_at(&flow("chat-a", &store, &seen), &wire, ActionId::parse(bad).unwrap(), 77);
-        assert_eq!(got, Tapped::Done, "{bad}");
+        tap_at(&flow("chat-a", &store, &seen), &wire, ActionId::parse(bad).unwrap(), 77);
         no_decision(&store, &wire, 1);
     }
     let (store, seen, wire) = (Store::with(vec![("chat-a", row(1))]), Seen::default(), FakeWire::new());
     tap_at(&flow("chat-a", &store, &seen), &wire, act(1, ALLOW_INDEX), 78);
     no_decision(&store, &wire, 1);
-    let nowhere = flow("chat-a", &store, &seen).tap(&wire, &Tap { action: act(1, ALLOW_INDEX), on: None });
-    assert_eq!(nowhere, Tapped::Done);
-    let unknown = flow("chat-a", &store, &seen).tap(&FakeWire::new(), &Tap { action: act(9, ALLOW_INDEX), on: None });
-    assert_eq!(unknown, Tapped::Done);
+    let (nowhere, unknown) = (FakeWire::new(), FakeWire::new());
+    flow("chat-a", &store, &seen).tap(&nowhere, &Tap { action: act(1, ALLOW_INDEX), on: None });
+    flow("chat-a", &store, &seen).tap(&unknown, &Tap { action: act(9, ALLOW_INDEX), on: None });
+    assert_eq!(
+        (nowhere.events(), unknown.events()),
+        (vec!["answer Already answered.".to_owned()], vec!["answer Already answered.".to_owned()])
+    );
     let no_place = Store { surface_of: None, ..Store::default() };
     let none = flow("chat-a", &Arc::new(no_place), &seen);
     assert_eq!(none.permission_requested(&task(), "s", "Bash", "ls"), None, "no place, no card");

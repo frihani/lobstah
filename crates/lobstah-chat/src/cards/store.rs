@@ -25,6 +25,54 @@ pub trait CardStore: Send + Sync {
         text: &Outgoing,
         keyboard: KeyboardOf<'_>,
     ) -> Result<i64, AppError>;
+    /// Opens a question interaction and queues its card in one write. `payload` is the options JSON and stays local.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`AppError::Storage`].
+    fn open_question(
+        &self,
+        new: &NewInteraction<'_>,
+        payload: &str,
+        text: &Outgoing,
+        keyboard: KeyboardOf<'_>,
+    ) -> Result<i64, AppError>;
+    /// Records a question shown in the terminal and queues one note, with no buttons.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`AppError::Storage`].
+    fn note_question(&self, new: &NewInteraction<'_>, text: &Outgoing) -> Result<i64, AppError>;
+    /// Opens a plan interaction and queues its card in one write.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`AppError::Storage`].
+    fn open_plan(&self, new: &NewInteraction<'_>, text: &Outgoing, keyboard: KeyboardOf<'_>) -> Result<i64, AppError>;
+    /// Records a plan shown in the terminal and queues one note, with no buttons.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`AppError::Storage`].
+    fn note_plan(&self, new: &NewInteraction<'_>, text: &Outgoing) -> Result<i64, AppError>;
+    /// The number of stored options of a question row. `None` for another kind, a missing row or no payload.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`AppError::Storage`].
+    fn option_count(&self, id: i64) -> Result<Option<i64>, AppError>;
+    /// Resolves a pending question with the option at `index`. An index outside the options loses. True when this call won.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`AppError::Storage`].
+    fn resolve_choice(&self, id: i64, index: i64, by: &str, now_ms: i64) -> Result<bool, AppError>;
+    /// Resolves a pending plan with `allow` or `deny`. Any other answer loses. True when this call won.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`AppError::Storage`].
+    fn resolve_plan(&self, id: i64, answer: &str, by: &str, now_ms: i64) -> Result<bool, AppError>;
     /// Records a request shown in the terminal and queues one note, with no buttons.
     ///
     /// # Errors
@@ -95,6 +143,33 @@ impl<T: ChannelSurfaces + ChannelInteractions + ChannelInteractionEnds + Channel
     }
     fn note_permission(&self, new: &NewInteraction<'_>, text: &Outgoing) -> Result<i64, AppError> {
         self.interaction_note_permission(new, text)
+    }
+    fn open_question(
+        &self,
+        new: &NewInteraction<'_>,
+        payload: &str,
+        text: &Outgoing,
+        keyboard: KeyboardOf<'_>,
+    ) -> Result<i64, AppError> {
+        self.interaction_open_question(new, payload, text, keyboard)
+    }
+    fn note_question(&self, new: &NewInteraction<'_>, text: &Outgoing) -> Result<i64, AppError> {
+        self.interaction_note_question(new, text)
+    }
+    fn open_plan(&self, new: &NewInteraction<'_>, text: &Outgoing, keyboard: KeyboardOf<'_>) -> Result<i64, AppError> {
+        self.interaction_open_plan(new, text, keyboard)
+    }
+    fn note_plan(&self, new: &NewInteraction<'_>, text: &Outgoing) -> Result<i64, AppError> {
+        self.interaction_note_plan(new, text)
+    }
+    fn option_count(&self, id: i64) -> Result<Option<i64>, AppError> {
+        self.interaction_option_count(id)
+    }
+    fn resolve_choice(&self, id: i64, index: i64, by: &str, now_ms: i64) -> Result<bool, AppError> {
+        self.interaction_resolve_choice(id, index, by, now_ms)
+    }
+    fn resolve_plan(&self, id: i64, answer: &str, by: &str, now_ms: i64) -> Result<bool, AppError> {
+        self.interaction_resolve_plan(id, answer, by, now_ms)
     }
     fn row(&self, channel: &ChannelName, id: i64) -> Result<Option<InteractionRow>, AppError> {
         ChannelInteractions::interaction(self, channel, id)

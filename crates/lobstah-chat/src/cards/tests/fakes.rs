@@ -3,13 +3,11 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use lobstah_core::channel::Outgoing;
 use lobstah_core::channel::button::Action;
-use lobstah_core::channel::icon::Icon;
 use lobstah_core::channel::ids::{ActionId, AreaId, ChannelName, MessageId, ThreadId};
 use lobstah_core::channel::surface::{MessageRef, SurfaceRef};
-use lobstah_core::channel::{Outgoing, Title};
 use lobstah_core::ids::TaskId;
-use lobstah_delivery::{Channel, CommandSpec, DeliveryError, FileRef, Limits, Outbound, Urgency};
 use lobstah_tasks::{AppError, InteractionRow, NewInteraction, Opened, Outcome, Target};
 
 use crate::cards::store::KeyboardOf;
@@ -55,6 +53,11 @@ pub(super) fn row(id: i64) -> InteractionRow {
     }
 }
 
+/// A pending row of the given kind at the same place as `row`.
+pub(super) fn kind_row(id: i64, kind: &str) -> InteractionRow {
+    InteractionRow { kind: kind.to_owned(), ..row(id) }
+}
+
 /// Every fault is off by default.
 #[derive(Default)]
 pub(super) struct Faults {
@@ -65,6 +68,7 @@ pub(super) struct Faults {
     pub read: bool,
     pub resolve: bool,
     pub take: bool,
+    pub count: bool,
     pub enqueue: bool,
 }
 
@@ -79,6 +83,10 @@ pub(super) struct Store {
     pub notes: Mutex<Vec<String>>,
     pub queued: Mutex<Vec<String>>,
     pub ended: Mutex<Vec<InteractionRow>>,
+    /// The stored option count of each question row.
+    pub options: Mutex<Vec<(i64, i64)>>,
+    /// The chosen option of each resolved question row.
+    pub choices: Mutex<Vec<(i64, i64)>>,
     pub surface_of: Option<SurfaceRef>,
 }
 
@@ -96,11 +104,54 @@ impl Store {
     pub fn state(&self, id: i64) -> Option<(String, Option<String>)> {
         lock(&self.rows).iter().find(|(_, r)| r.id == id).map(|(_, r)| (r.state.clone(), r.answer.clone()))
     }
+    pub fn count(&self, id: i64, n: i64) {
+        lock(&self.options).push((id, n));
+    }
     fn log(&self, line: String) {
         lock(&self.calls).push(line);
     }
     fn down<T>(&self, on: bool, ok: T) -> Result<T, AppError> {
         if on { Err(AppError::Storage) } else { Ok(ok) }
+    }
+}
+
+impl Store {
+    fn open(&self, kind: &str, new: &NewInteraction<'_>, text: &Outgoing, kb: KeyboardOf<'_>) -> Result<i64, AppError> {
+        self.down(lock(&self.faults).open, ())?;
+        let id = i64::try_from(lock(&self.rows).len()).unwrap_or(0) + 1;
+        let row = InteractionRow {
+            area: new.area.cloned(),
+            thread: new.thread.cloned(),
+            expires_at: new.expires_at,
+            ..kind_row(id, kind)
+        };
+        lock(&self.rows).push((new.channel.as_str().to_owned(), row));
+        lock(&self.opened).push((new.channel.as_str().to_owned(), text.as_str().to_owned(), kb(id)));
+        Ok(id)
+    }
+    fn note(&self, new: &NewInteraction<'_>, text: &Outgoing) -> Result<i64, AppError> {
+        self.down(lock(&self.faults).note, ())?;
+        lock(&self.notes).push(format!("{} {}", new.channel, text.as_str()));
+        Ok(1)
+    }
+    /// One conditional update, as the real store has it. A pending row past its expiry becomes `expired`, then loses.
+    /// `kind` binds the update to a kind.
+    fn win(&self, id: i64, kind: Option<&str>, now: i64, set: impl FnOnce(&mut InteractionRow)) -> bool {
+        let mut rows = lock(&self.rows); // no-mut: the guard is written through
+        let Some((_, r)) = rows.iter_mut().find(|(_, r)| r.id == id) else { return false };
+        if r.state != "pending" {
+            return false;
+        }
+        if now >= r.expires_at {
+            r.state = "expired".to_owned();
+            return false;
+        }
+        if kind.is_some_and(|k| r.kind != k) {
+            return false;
+        }
+        r.state = "resolved".to_owned();
+        set(r);
+        true
     }
 }
 
@@ -110,22 +161,30 @@ impl CardStore for Store {
         self.surface_of.clone().filter(|s| &s.channel == channel && !lock(&self.faults).no_surface)
     }
     fn open_permission(&self, new: &NewInteraction<'_>, text: &Outgoing, kb: KeyboardOf<'_>) -> Result<i64, AppError> {
-        self.down(lock(&self.faults).open, ())?;
-        let id = i64::try_from(lock(&self.rows).len()).unwrap_or(0) + 1;
-        let row = InteractionRow {
-            area: new.area.cloned(),
-            thread: new.thread.cloned(),
-            expires_at: new.expires_at,
-            ..row(id)
-        };
-        lock(&self.rows).push((new.channel.as_str().to_owned(), row));
-        lock(&self.opened).push((new.channel.as_str().to_owned(), text.as_str().to_owned(), kb(id)));
-        Ok(id)
+        self.open("permission", new, text, kb)
     }
     fn note_permission(&self, new: &NewInteraction<'_>, text: &Outgoing) -> Result<i64, AppError> {
-        self.down(lock(&self.faults).note, ())?;
-        lock(&self.notes).push(format!("{} {}", new.channel, text.as_str()));
-        Ok(1)
+        self.note(new, text)
+    }
+    fn open_question(
+        &self,
+        new: &NewInteraction<'_>,
+        payload: &str,
+        text: &Outgoing,
+        kb: KeyboardOf<'_>,
+    ) -> Result<i64, AppError> {
+        let id = self.open("question", new, text, kb)?;
+        lock(&self.options).push((id, i64::try_from(payload.matches("\"label\":").count()).unwrap_or(0)));
+        Ok(id)
+    }
+    fn note_question(&self, new: &NewInteraction<'_>, text: &Outgoing) -> Result<i64, AppError> {
+        self.note(new, text)
+    }
+    fn open_plan(&self, new: &NewInteraction<'_>, text: &Outgoing, kb: KeyboardOf<'_>) -> Result<i64, AppError> {
+        self.open("plan", new, text, kb)
+    }
+    fn note_plan(&self, new: &NewInteraction<'_>, text: &Outgoing) -> Result<i64, AppError> {
+        self.note(new, text)
     }
     fn row(&self, channel: &ChannelName, id: i64) -> Result<Option<InteractionRow>, AppError> {
         self.log(format!("row {channel} {id}"));
@@ -133,20 +192,41 @@ impl CardStore for Store {
         let found = lock(&self.rows).iter().find(|(c, r)| c == channel.as_str() && r.id == id).map(|(_, r)| r.clone());
         Ok(found)
     }
-    fn choice_of(&self, _: i64) -> Result<Option<i64>, AppError> {
-        Ok(Some(2))
+    fn choice_of(&self, id: i64) -> Result<Option<i64>, AppError> {
+        // A row that was never resolved through `resolve_choice` has no stored choice, as in the real store.
+        Ok(lock(&self.choices).iter().find(|(i, _)| *i == id).map(|(_, c)| *c))
     }
     fn resolve(&self, id: i64, answer: &str, by: &str, now: i64) -> Result<bool, AppError> {
         self.log(format!("resolve {id} {answer} {by}"));
         self.down(lock(&self.faults).resolve, ())?;
-        let mut rows = lock(&self.rows); // no-mut: the guard is written through
-        let Some((_, r)) = rows.iter_mut().find(|(_, r)| r.id == id) else { return Ok(false) };
-        if r.state != "pending" || now >= r.expires_at {
+        Ok(self.win(id, None, now, |r| r.answer = Some(answer.to_owned())))
+    }
+    fn resolve_plan(&self, id: i64, answer: &str, by: &str, now: i64) -> Result<bool, AppError> {
+        self.log(format!("resolve_plan {id} {answer} {by}"));
+        self.down(lock(&self.faults).resolve, ())?;
+        if answer != "allow" && answer != "deny" {
             return Ok(false);
         }
-        r.state = "resolved".to_owned();
-        r.answer = Some(answer.to_owned());
-        Ok(true)
+        Ok(self.win(id, Some("plan"), now, |r| r.answer = Some(answer.to_owned())))
+    }
+    fn option_count(&self, id: i64) -> Result<Option<i64>, AppError> {
+        self.down(lock(&self.faults).count, ())?;
+        let is_question = lock(&self.rows).iter().any(|(_, r)| r.id == id && r.kind == "question");
+        let count = lock(&self.options).iter().find(|(i, _)| *i == id).map(|(_, n)| *n);
+        Ok(count.filter(|_| is_question))
+    }
+    fn resolve_choice(&self, id: i64, index: i64, by: &str, now: i64) -> Result<bool, AppError> {
+        self.log(format!("resolve_choice {id} {index} {by}"));
+        self.down(lock(&self.faults).resolve, ())?;
+        let count = self.option_count(id)?.unwrap_or(0);
+        if index < 0 || index >= count {
+            return Ok(false);
+        }
+        let won = self.win(id, Some("question"), now, |_| ());
+        if won {
+            lock(&self.choices).push((id, index));
+        }
+        Ok(won)
     }
     fn expire(&self, channel: &ChannelName, now: i64) -> Result<usize, AppError> {
         self.down(lock(&self.faults).expire, ())?;
@@ -193,7 +273,11 @@ impl Side for FakeSide {
     }
     fn read(&self, id: &ActionId) -> Option<(Action, u64, u32)> {
         let mut parts = id.as_str().split(':'); // no-mut: next() advances the iterator
-        let action = if parts.next()? == "Perm" { Action::Perm } else { return None };
+        let action = match parts.next()? {
+            "Perm" => Action::Perm,
+            "Question" => Action::Question,
+            _ => return None,
+        };
         Some((action, parts.next()?.parse().ok()?, parts.next()?.parse().ok()?))
     }
     fn keyboard(&self, buttons: &[(&str, &ActionId)]) -> String {
@@ -230,22 +314,13 @@ impl Seen {
     }
 }
 
-/// The other card flows, as the tool has them: a card for a question, nothing else.
-pub(super) struct Rest;
-
-impl Cards for Rest {
-    fn question_requested(&self, _: &TaskId, _: &str, _: &str, _: &[(String, String)]) -> Option<Opened> {
-        Some(Opened { id: 99, wait_ms: 1 })
-    }
-}
-
 pub(super) fn cfg() -> Config {
     Config { enabled: true, expiry_ms: 600_000, presence_window_s: 30 }
 }
 
 pub(super) fn flow(chan: &'static str, store: &Arc<Store>, seen: &Seen) -> Permission {
     let store = Arc::clone(store) as Arc<dyn CardStore>;
-    Permission::new(Arc::new(FakeSide(name(chan))), store, Arc::new(Rest), cfg(), seen.env())
+    Permission::new(Arc::new(FakeSide(name(chan))), store, cfg(), seen.env())
 }
 
 /// A wire that records each reply. `turn_ok` false makes the turn update fail.
@@ -280,100 +355,13 @@ impl Wire for FakeWire {
         lock(&self.events).push(format!("turn {task_id}"));
         self.turn_ok
     }
-}
-
-/// A channel that records the buttons it clears. It rejects any message of another channel, like a real adapter.
-pub(super) struct FakeChannel {
-    pub own: ChannelName,
-    pub cleared: Mutex<Vec<(String, bool)>>,
-    pub fail: bool,
-}
-
-impl FakeChannel {
-    pub fn new(own: &'static str, fail: bool) -> Arc<Self> {
-        Arc::new(Self { own: name(own), cleared: Mutex::new(Vec::new()), fail })
+    fn question_answered(&self, task_id: &str) -> bool {
+        lock(&self.events).push(format!("question_turn {task_id}"));
+        self.turn_ok
     }
 }
 
-fn refused<T>() -> Result<T, DeliveryError> {
-    Err(DeliveryError::Rejected("not used".to_owned()))
-}
-
-impl Channel for FakeChannel {
-    fn name(&self) -> ChannelName {
-        self.own.clone()
-    }
-    fn limits(&self) -> &Limits {
-        const LIMITS: Limits = Limits {
-            max_text: 100,
-            max_title: 10,
-            max_caption: 10,
-            max_file_bytes: 1,
-            max_action_id: 64,
-            min_send_gap_ms: 0,
-            typing: false,
-            state_icon: false,
-            command_menu: false,
-            edit: false,
-            files_in: false,
-            files_out: false,
-        };
-        &LIMITS
-    }
-    fn open_surface(&self, _: &Title, _: Icon) -> Result<SurfaceRef, DeliveryError> {
-        refused()
-    }
-    fn send(&self, _: &SurfaceRef, _: &Outbound) -> Result<MessageRef, DeliveryError> {
-        refused()
-    }
-    fn edit(&self, _: &MessageRef, _: &Outbound) -> Result<(), DeliveryError> {
-        refused()
-    }
-    fn clear_buttons(&self, at: &MessageRef, urgency: Urgency) -> Result<(), DeliveryError> {
-        if at.surface.channel != self.own || self.fail {
-            return Err(DeliveryError::Gone);
-        }
-        lock(&self.cleared).push((at.id.as_str().to_owned(), urgency == Urgency::Quick));
-        Ok(())
-    }
-    fn set_state(&self, _: &SurfaceRef, _: &Title, _: Icon) -> Result<(), DeliveryError> {
-        refused()
-    }
-    fn retitle(&self, _: &SurfaceRef, _: &Title) -> Result<(), DeliveryError> {
-        refused()
-    }
-    fn close(&self, _: &SurfaceRef) -> Result<(), DeliveryError> {
-        refused()
-    }
-    fn reopen(&self, _: &SurfaceRef) -> Result<(), DeliveryError> {
-        refused()
-    }
-    fn typing(&self, _: &SurfaceRef) -> Result<(), DeliveryError> {
-        refused()
-    }
-    fn sync_commands(&self, _: &[CommandSpec]) -> Result<(), DeliveryError> {
-        refused()
-    }
-    fn answer_tap(&self, _: &str, _: &Outgoing) -> Result<(), DeliveryError> {
-        refused()
-    }
-    fn fetch_file(&self, _: &FileRef, _: u64) -> Result<Vec<u8>, DeliveryError> {
-        refused()
-    }
-    fn identity(&self) -> Result<String, DeliveryError> {
-        refused()
-    }
-    fn send_file(
-        &self,
-        _: &SurfaceRef,
-        _: &Outgoing,
-        _: &str,
-        _: &[u8],
-        _: &Outgoing,
-    ) -> Result<MessageRef, DeliveryError> {
-        refused()
-    }
-}
+pub(super) use super::fake_channel::FakeChannel;
 
 /// A `Cards` that gives scripted outcomes for scripted ids and counts its calls.
 pub(super) struct Scripted {
@@ -384,6 +372,12 @@ pub(super) struct Scripted {
 
 impl Cards for Scripted {
     fn permission_requested(&self, _: &TaskId, _: &str, _: &str, _: &str) -> Option<Opened> {
+        self.opens
+    }
+    fn question_requested(&self, _: &TaskId, _: &str, _: &str, _: &[(String, String)]) -> Option<Opened> {
+        self.opens
+    }
+    fn plan_requested(&self, _: &TaskId, _: &str, _: &str, _: &str) -> Option<Opened> {
         self.opens
     }
     fn interaction_outcome(&self, id: i64) -> Outcome {

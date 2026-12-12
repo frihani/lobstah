@@ -127,11 +127,13 @@ impl Handler {
     /// A tap from an allowlisted sender. Every tap is answered with a fixed text.
     pub(crate) fn callback(&self, cb: &CallbackFacts) {
         let tap = Tap { chat_id: cb.chat_id, thread_id: cb.thread_id, message_id: cb.message_id };
-        if let Some(perm) = cb.data.as_deref().and_then(callback::parse).filter(|c| c.action == Action::Perm) {
-            return self.permission_tap(cb, &perm, &tap);
-        }
-        if let Some(q) = cb.data.as_deref().and_then(callback::parse).filter(|c| c.action == Action::Question) {
-            return self.question_tap(cb, &q, &tap);
+        let on_card = cb
+            .data
+            .as_deref()
+            .and_then(callback::parse)
+            .is_some_and(|c| matches!(c.action, Action::Perm | Action::Question));
+        if on_card {
+            return self.permission_tap(cb, &tap);
         }
         let id = cb.data.as_deref().and_then(callback::parse).and_then(|c| i64::try_from(c.card_id).ok());
         let card = match id.map(|id| self.store.card(&ids::CHANNEL, id)) {

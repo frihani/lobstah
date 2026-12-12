@@ -3,7 +3,7 @@ use lobstah_core::channel::surface::{MessageRef, SurfaceRef};
 use lobstah_tasks::InteractionRow;
 
 use super::fakes::{FakeWire, Seen, Store, flow, message, row, surface, task};
-use crate::cards::{ALLOW_INDEX, DENY_INDEX, Tap, Tapped, decide};
+use crate::cards::{ALLOW_INDEX, DENY_INDEX, Tap, decide};
 
 pub(super) fn act(card: u64, index: u32) -> ActionId {
     ActionId::parse(&format!("Perm:{card}:{index}")).unwrap()
@@ -43,9 +43,7 @@ fn a_tap_on_the_stored_message_decides_and_anything_else_does_not() {
 #[test]
 fn an_allow_tap_resolves_clears_answers_says_and_moves_the_turn_on() {
     let (store, seen, wire) = (Store::with(vec![("chat-a", row(1))]), Seen::default(), FakeWire::new());
-    let done =
-        flow("chat-a", &store, &seen).tap(&wire, &Tap { action: act(1, ALLOW_INDEX), on: Some(message("chat-a", 77)) });
-    assert_eq!(done, Tapped::Done);
+    flow("chat-a", &store, &seen).tap(&wire, &Tap { action: act(1, ALLOW_INDEX), on: Some(message("chat-a", 77)) });
     let t = task();
     assert_eq!(
         wire.events(),
@@ -63,14 +61,4 @@ fn a_deny_tap_says_denied_and_a_failed_turn_update_logs_ids_only() {
     assert!(wire.events().contains(&"answer Denied.".to_owned()));
     assert_eq!(store.state(1), Some(("resolved".to_owned(), Some("deny".to_owned()))));
     assert_eq!(seen.lines(), ["chat-a: the turn did not leave PERMISSION"]);
-}
-
-#[test]
-fn a_tap_on_a_plan_card_is_handed_back_and_nothing_is_answered() {
-    let plan = InteractionRow { kind: "plan".to_owned(), ..row(1) };
-    let (store, seen, wire) = (Store::with(vec![("chat-a", plan.clone())]), Seen::default(), FakeWire::new());
-    let got =
-        flow("chat-a", &store, &seen).tap(&wire, &Tap { action: act(1, ALLOW_INDEX), on: Some(message("chat-a", 77)) });
-    assert_eq!(got, Tapped::Other(Box::new(plan)));
-    assert!(wire.events().is_empty() && !store.calls().iter().any(|c| c.starts_with("resolve")));
 }

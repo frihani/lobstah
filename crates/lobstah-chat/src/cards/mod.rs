@@ -1,4 +1,4 @@
-//! The permission card flow and the card end, written against the delivery contract.
+//! The permission, question and plan card flows and the card end, written against the delivery contract.
 //!
 //! The seams are small. The adapter side supplies each one:
 //! - `Side`: the channel name, the log label, how an action becomes an id, the stored button form, the place of an ended card.
@@ -6,12 +6,14 @@
 //! - `Env`: the clock, the log and the wake of the send thread.
 //! - `CardStore`: the store calls, so a test store can reject what the real store rejects.
 //!
-//! The contract `Channel` clears the buttons of an ended card. A card offers `Allow once` and `Deny` only.
+//! The contract `Channel` clears the buttons of an ended card. A permission card offers `Allow once` and `Deny` only, a plan card its two choices, a question card one button per stored option.
 //! Every failure ends in no decision. A log line holds ids and fixed words, never card text.
 
 mod end;
 mod multi;
 mod permission;
+mod plan;
+mod question;
 mod store;
 mod tap;
 
@@ -26,8 +28,10 @@ use lobstah_tasks::{InteractionRow, Log, Target};
 pub use end::{CLOSED_LINE, CardEnd, EXPIRED_LINE, HANDOVER_LINE, end_line};
 pub use multi::Multi;
 pub use permission::{Config, Permission, keyboard};
+pub use plan::{decide_plan, keyboard as plan_keyboard};
+pub use question::{ANSWERED, decide_question, keyboard as question_keyboard, options_json};
 pub use store::CardStore;
-pub use tap::{Tap, Tapped, Wire, decide};
+pub use tap::{Tap, Wire, decide};
 
 /// The expiry of a permission card: ten minutes. SPEC 26 names no value, so this is a fixed choice.
 pub const EXPIRY_DEFAULT_MS: i64 = 600_000;

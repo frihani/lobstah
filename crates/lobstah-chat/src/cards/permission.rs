@@ -23,13 +23,12 @@ pub struct Config {
     pub presence_window_s: i64,
 }
 
-/// The permission flow of one channel. The question and plan methods go to `rest`.
+/// The card flows of one channel: permission, question and plan.
 pub struct Permission {
     pub(super) side: Arc<dyn Side>,
     pub(super) store: Arc<dyn CardStore>,
     pub(super) env: Env,
-    rest: Arc<dyn Cards>,
-    cfg: Config,
+    pub(super) cfg: Config,
 }
 
 /// The two buttons, in order: `Allow once` then `Deny`. Empty when the channel cannot make an id, so no button shows.
@@ -44,12 +43,42 @@ pub fn keyboard(side: &dyn Side, id: i64) -> String {
 
 impl Permission {
     #[must_use]
-    pub fn new(side: Arc<dyn Side>, store: Arc<dyn CardStore>, rest: Arc<dyn Cards>, cfg: Config, env: Env) -> Self {
-        Self { side, store, env, rest, cfg }
+    pub fn new(side: Arc<dyn Side>, store: Arc<dyn CardStore>, cfg: Config, env: Env) -> Self {
+        Self { side, store, env, cfg }
     }
 
     pub(super) fn note(&self, line: &str) {
         (self.env.log)(&format!("{}: {line}", self.side.label()));
+    }
+
+    /// How long the waiting hook waits: the expiry and some slack, so it sees the expired state.
+    pub(super) fn wait_ms(&self) -> u64 {
+        u64::try_from(self.cfg.expiry_ms).unwrap_or(0).saturating_add(HOOK_SLACK_MS)
+    }
+
+    /// Runs `f` with the new interaction row of the task's place. `None` when the task has no place here.
+    /// The row expires `ttl_ms` after now.
+    pub(super) fn with_new<R>(
+        &self,
+        id: &TaskId,
+        session: &str,
+        ttl_ms: i64,
+        f: impl FnOnce(&NewInteraction<'_>) -> R,
+    ) -> Option<R> {
+        let name = self.side.name();
+        let at = self.store.surface_of(name, id.as_str())?;
+        let (area, thread) = self.side.place(&at)?;
+        let now_ms = (self.env.now_ms)();
+        let new = NewInteraction {
+            channel: name,
+            task_id: id.as_str(),
+            session_id: session,
+            area: area.as_ref(),
+            thread: thread.as_ref(),
+            now_ms,
+            expires_at: now_ms.saturating_add(ttl_ms),
+        };
+        Some(f(&new))
     }
 
     /// Opens the interaction and queues its card in one write. `None` when the task has no place or a write fails.
@@ -78,7 +107,7 @@ impl Permission {
             return None;
         };
         (self.env.wake)();
-        let wait_ms = u64::try_from(self.cfg.expiry_ms).unwrap_or(0).saturating_add(HOOK_SLACK_MS);
+        let wait_ms = self.wait_ms();
         Some(Opened { id: interaction, wait_ms })
     }
 
@@ -143,19 +172,19 @@ impl Cards for Permission {
         question: &str,
         options: &[(String, String)],
     ) -> Option<Opened> {
-        self.rest.question_requested(id, session, question, options)
+        self.open_question(id, session, question, options)
     }
 
     fn plan_requested(&self, id: &TaskId, session: &str, path: &str, plan: &str) -> Option<Opened> {
-        self.rest.plan_requested(id, session, path, plan)
+        self.open_plan(id, session, path, plan)
     }
 
     fn plan_at_terminal(&self, id: &TaskId, session: &str) {
-        self.rest.plan_at_terminal(id, session);
+        self.note_plan(id, session);
     }
 
     fn question_at_terminal(&self, id: &TaskId, session: &str, question: &str) {
-        self.rest.question_at_terminal(id, session, question);
+        self.note_question(id, session, question);
     }
 
     fn permission_at_terminal(&self, id: &TaskId, session: &str, tool: &str, detail: &str) {

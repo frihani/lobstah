@@ -1,6 +1,6 @@
 //! The cards of every enabled channel behind one `Cards`. The first answer from any channel wins.
 //!
-//! A permission card opens on each channel. The hook waits on the first id, and its outcome reads every sibling id.
+//! A permission, question or plan card opens on each channel. The hook waits on the first id, and its outcome reads every sibling id.
 //! Interaction ids are unique across channels, and each channel reads only its own rows.
 
 use std::sync::{Arc, Mutex, PoisonError};
@@ -38,10 +38,10 @@ impl Multi {
     }
 }
 
-impl Cards for Multi {
-    fn permission_requested(&self, id: &TaskId, session: &str, tool: &str, detail: &str) -> Option<Opened> {
-        let opened: Vec<Opened> =
-            self.all.iter().filter_map(|c| c.permission_requested(id, session, tool, detail)).collect();
+impl Multi {
+    /// Opens the card on each channel. The hook waits on the first id, and its outcome reads every sibling id.
+    fn open_each(&self, open: impl Fn(&dyn Cards) -> Option<Opened>) -> Option<Opened> {
+        let opened: Vec<Opened> = self.all.iter().filter_map(|c| open(c.as_ref())).collect();
         let first = opened.first()?.id;
         let wait_ms = opened.iter().map(|o| o.wait_ms).max().unwrap_or(0);
         let rest: Vec<i64> = opened.iter().skip(1).map(|o| o.id).collect();
@@ -49,6 +49,12 @@ impl Cards for Multi {
             self.siblings.lock().unwrap_or_else(PoisonError::into_inner).push((first, rest));
         }
         Some(Opened { id: first, wait_ms })
+    }
+}
+
+impl Cards for Multi {
+    fn permission_requested(&self, id: &TaskId, session: &str, tool: &str, detail: &str) -> Option<Opened> {
+        self.open_each(|c| c.permission_requested(id, session, tool, detail))
     }
 
     fn question_requested(
@@ -58,11 +64,11 @@ impl Cards for Multi {
         question: &str,
         options: &[(String, String)],
     ) -> Option<Opened> {
-        self.all.iter().find_map(|c| c.question_requested(id, session, question, options))
+        self.open_each(|c| c.question_requested(id, session, question, options))
     }
 
     fn plan_requested(&self, id: &TaskId, session: &str, path: &str, plan: &str) -> Option<Opened> {
-        self.all.iter().find_map(|c| c.plan_requested(id, session, path, plan))
+        self.open_each(|c| c.plan_requested(id, session, path, plan))
     }
 
     fn plan_at_terminal(&self, id: &TaskId, session: &str) {

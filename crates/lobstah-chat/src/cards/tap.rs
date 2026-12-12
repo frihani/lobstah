@@ -1,8 +1,9 @@
-//! The tap on a permission card.
+//! The tap on a card.
 //!
 //! Order: read the action, load the row by the channel of the tap, validate it without a write, resolve with one
 //! conditional update, clear the buttons, then say one fixed line. A tap that loses is answered "Already answered."
-//! and changes nothing. Any failure is no decision.
+//! and changes nothing. Any failure is no decision. A `Perm` button belongs to a permission or a plan card, by the
+//! kind of the stored row. A `Question` button belongs to a question card.
 
 use lobstah_core::channel::button::Action;
 use lobstah_core::channel::ids::ActionId;
@@ -22,6 +23,9 @@ pub trait Wire {
     fn say(&self, row: &InteractionRow, line: &str);
     /// Moves the turn of the task on from the permission wait. False when that failed.
     fn turn_answered(&self, task_id: &str) -> bool;
+    /// Moves the turn of the task on from the question wait. False when that failed. A question wait has its own
+    /// turn state, so the permission move does not fit.
+    fn question_answered(&self, task_id: &str) -> bool;
 }
 
 /// One tap from an allowed sender.
@@ -33,17 +37,8 @@ pub struct Tap {
     pub on: Option<MessageRef>,
 }
 
-/// What the permission flow did with a tap.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Tapped {
-    /// The flow answered the tap.
-    Done,
-    /// The tap is on a plan card. The row is passed on and nothing was answered.
-    Other(Box<InteractionRow>),
-}
-
 /// True when the card is open at the place and message of the tap. A cleared card never matches.
-fn here(row: &InteractionRow, on: Option<&MessageRef>) -> bool {
+pub(super) fn here(row: &InteractionRow, on: Option<&MessageRef>) -> bool {
     let Some(on) = on else { return false };
     !row.cleared
         && row.area.as_ref() == Some(&on.surface.area)
@@ -75,33 +70,42 @@ pub fn decide(
 }
 
 impl Permission {
-    /// Handles a tap on a permission button. Every tap gets one fixed answer.
-    pub fn tap(&self, wire: &dyn Wire, tap: &Tap) -> Tapped {
+    /// Handles a tap on a card button. Every tap gets one fixed answer.
+    pub fn tap(&self, wire: &dyn Wire, tap: &Tap) {
         let name = self.side.name();
-        let Some((Action::Perm, card, index)) = self.side.read(&tap.action) else {
-            wire.answer(ANSWERED_LINE);
-            return Tapped::Done;
-        };
+        let Some((action, card, index)) = self.side.read(&tap.action) else { return wire.answer(ANSWERED_LINE) };
+        if !matches!(action, Action::Perm | Action::Question) {
+            return wire.answer(ANSWERED_LINE);
+        }
         let id = i64::try_from(card).unwrap_or(0);
         let row = self.store.row(name, id).unwrap_or(None);
-        if let Some(plan) = row.as_ref().filter(|r| r.kind == "plan") {
-            return Tapped::Other(Box::new(plan.clone()));
+        let on = tap.on.as_ref();
+        let plan = row.as_ref().is_some_and(|r| r.kind == "plan");
+        match (action, plan) {
+            (Action::Question, _) => self.question_tap(wire, (card, index), row, on),
+            (_, true) => self.plan_tap(wire, (card, index), row, on),
+            _ => self.permission_tap(wire, (card, index), row, on),
         }
-        let Some(allow) = decide(card, index, row.as_ref(), tap.on.as_ref(), (self.env.now_ms)()) else {
-            wire.answer(ANSWERED_LINE);
-            return Tapped::Done;
+    }
+
+    fn permission_tap(
+        &self,
+        wire: &dyn Wire,
+        (card, index): (u64, u32),
+        row: Option<InteractionRow>,
+        on: Option<&MessageRef>,
+    ) {
+        let id = i64::try_from(card).unwrap_or(0);
+        let Some(allow) = decide(card, index, row.as_ref(), on, (self.env.now_ms)()) else {
+            return wire.answer(ANSWERED_LINE);
         };
         let word = if allow { "allow" } else { "deny" };
-        match self.store.resolve(id, word, name.as_str(), (self.env.now_ms)()) {
+        match self.store.resolve(id, word, self.side.name().as_str(), (self.env.now_ms)()) {
             Ok(true) => {}
-            Ok(false) => {
-                wire.answer(ANSWERED_LINE);
-                return Tapped::Done;
-            }
+            Ok(false) => return wire.answer(ANSWERED_LINE),
             Err(_) => {
                 self.note("the interaction resolve failed");
-                wire.answer(ANSWERED_LINE);
-                return Tapped::Done;
+                return wire.answer(ANSWERED_LINE);
             }
         }
         let line = if allow { ALLOWED_LINE } else { DENIED_LINE };
@@ -113,6 +117,5 @@ impl Permission {
                 self.note("the turn did not leave PERMISSION");
             }
         }
-        Tapped::Done
     }
 }

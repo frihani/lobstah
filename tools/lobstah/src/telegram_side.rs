@@ -102,4 +102,31 @@ mod tests {
         assert_eq!(Telegram.read(&id), Some((Action::Perm, 12, 1)));
         assert_eq!(Telegram.read(&ActionId::parse("Perm:12:1").unwrap()), None);
     }
+
+    #[test]
+    fn the_question_and_plan_keyboards_keep_their_callback_data_and_labels_byte_for_byte() {
+        let options = vec![("Yes".to_owned(), "d".to_owned()), ("No".to_owned(), String::new())];
+        let parsed = lobstah_telegram::parse_keyboard(&lobstah_chat::cards::question_keyboard(&Telegram, 12, &options));
+        let buttons: Vec<(String, String)> =
+            parsed.unwrap().iter().flatten().map(|b| (b.text.clone(), b.callback_data.clone())).collect();
+        assert_eq!(buttons, [("Yes".to_owned(), "q:12:0".to_owned()), ("No".to_owned(), "q:12:1".to_owned())]);
+        let parsed = lobstah_telegram::parse_keyboard(&lobstah_chat::cards::plan_keyboard(&Telegram, 12));
+        let buttons: Vec<(String, String)> =
+            parsed.unwrap().iter().flatten().map(|b| (b.text.clone(), b.callback_data.clone())).collect();
+        let want = [("Approve plan", "p:12:0"), ("Tell Claude what to change", "p:12:1")];
+        assert_eq!(buttons, want.map(|(a, b)| (a.to_owned(), b.to_owned())));
+    }
+
+    #[test]
+    fn the_stored_options_match_what_serde_json_writes() {
+        let odd = vec![
+            ("a\"b\\c\u{1}\n".to_owned(), "é\t".to_owned()),
+            (String::new(), "x".to_owned()),
+            ("\r\u{8}\u{c}\u{1f}\u{7f}".to_owned(), "\u{1f}\r\u{8}\u{c}\u{7f}".to_owned()),
+            ("say \"hi\" \\ ünï 日本 😀".to_owned(), "\"q\" \\ é 日本 \u{7f}".to_owned()),
+        ];
+        let list: Vec<serde_json::Value> =
+            odd.iter().map(|(l, d)| serde_json::json!({"label": l, "description": d})).collect();
+        assert_eq!(lobstah_chat::cards::options_json(&odd), serde_json::to_string(&list).unwrap());
+    }
 }

@@ -5,13 +5,13 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use lobstah_chat::fanout::{Cards, FanChannel, FanStore, Fanout, Finished, Reminders};
+use lobstah_chat::fanout::{FanChannel, FanStore, Fanout, Finished, Reminders};
 use lobstah_chat::sender::{Rest, RowKind};
 use lobstah_core::channel::{MESSAGE_UNITS, Outgoing, TITLE_UNITS, split};
 use lobstah_core::ids::TaskId;
 use lobstah_database::SqliteStore;
 use lobstah_delivery::Limits;
-use lobstah_tasks::{ChannelOutbox, Log, NewRows, Opened};
+use lobstah_tasks::{ChannelOutbox, Log, NewRows};
 use lobstah_telegram::callback::DATA_MAX;
 use lobstah_telegram::ids;
 use lobstah_telegram::photo_rules::{CAPTION_UNITS, MAX_PHOTO_BYTES};
@@ -139,31 +139,6 @@ impl Notify {
             }
             Err(_) => false,
         }
-    }
-}
-
-/// The question and plan flows of the Telegram channel. They stay in the tool until their slices move.
-impl Cards for Notify {
-    fn question_requested(
-        &self,
-        id: &TaskId,
-        session: &str,
-        question: &str,
-        options: &[(String, String)],
-    ) -> Option<Opened> {
-        self.open_question(id, session, question, options)
-    }
-
-    fn plan_requested(&self, id: &TaskId, session: &str, path: &str, plan: &str) -> Option<Opened> {
-        self.open_plan(id, session, path, plan)
-    }
-
-    fn plan_at_terminal(&self, id: &TaskId, session: &str) {
-        self.note_plan(id, session);
-    }
-
-    fn question_at_terminal(&self, id: &TaskId, session: &str, question: &str) {
-        self.note_question(id, session, question);
     }
 }
 

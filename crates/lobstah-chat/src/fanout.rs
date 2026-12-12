@@ -1,7 +1,7 @@
 //! The `Notifier` for every enabled channel. One event writes the same outbox rows once per channel.
 //!
 //! Per-channel values (`FanChannel`) carry the text limit, the store, the wake, the fixed texts and the `Cards` of the channel.
-//! `Cards` is per channel: the permission flow is in `cards`, the other card flows stay in the tool. `Reminders` (reminder
+//! `Cards` is per channel: the permission, question and plan flows are in `cards`. `Reminders` (reminder
 //! marks, the finished-surface read) stays in the tool. A store fault on one channel never stops the next channel.
 
 use std::sync::Arc;
@@ -81,7 +81,7 @@ impl<T: ChannelSurfaces + ChannelOutbox + ChannelInteractionEnds + Send + Sync> 
     }
 }
 
-/// The interaction and card flows of one channel. The permission flow is in `cards`; the others move in later slices.
+/// The interaction and card flows of one channel. The permission, question and plan flows are in `cards`.
 /// Every default matches the `Notifier` default.
 pub trait Cards: Send + Sync {
     fn permission_requested(&self, _id: &TaskId, _session: &str, _tool: &str, _detail: &str) -> Option<Opened> {
