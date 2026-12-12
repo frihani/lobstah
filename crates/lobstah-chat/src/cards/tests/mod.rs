@@ -2,10 +2,14 @@
 
 mod end;
 mod fake_channel;
+mod fake_menu;
 mod fakes;
 mod flow;
 mod joined;
+mod menu_safety;
 mod plan;
 mod question;
+mod reopen;
+mod run;
 mod safety;
 mod tapping;

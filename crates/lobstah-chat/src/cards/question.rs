@@ -30,7 +30,7 @@ pub fn keyboard(side: &dyn Side, id: i64, options: &[(String, String)]) -> Strin
 }
 
 /// A JSON string literal, escaped as `serde_json` escapes it.
-fn quote(text: &str) -> String {
+pub(super) fn quote(text: &str) -> String {
     let body: String = text
         .chars()
         .map(|c| match c {

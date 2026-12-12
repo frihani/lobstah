@@ -8,7 +8,7 @@ use lobstah_core::channel::button::Action;
 use lobstah_core::channel::ids::{ActionId, AreaId, ChannelName, MessageId, ThreadId};
 use lobstah_core::channel::surface::{MessageRef, SurfaceRef};
 use lobstah_core::ids::TaskId;
-use lobstah_tasks::{AppError, InteractionRow, NewInteraction, Opened, Outcome, Target};
+use lobstah_tasks::{AppError, CardRow, InteractionRow, NewInteraction, Opened, Outcome, Target};
 
 use crate::cards::store::KeyboardOf;
 use crate::cards::{CardStore, Config, Env, Permission, Side, Wire};
@@ -276,6 +276,8 @@ impl Side for FakeSide {
         let action = match parts.next()? {
             "Perm" => Action::Perm,
             "Question" => Action::Question,
+            "Run" => Action::Run,
+            "Recover" => Action::Recover,
             _ => return None,
         };
         Some((action, parts.next()?.parse().ok()?, parts.next()?.parse().ok()?))
@@ -350,6 +352,9 @@ impl Wire for FakeWire {
     }
     fn say(&self, row: &InteractionRow, line: &str) {
         lock(&self.events).push(format!("say {} {line}", row.id));
+    }
+    fn say_card(&self, card: &CardRow, line: &str) {
+        lock(&self.events).push(format!("say_card {} {line}", card.id));
     }
     fn turn_answered(&self, task_id: &str) -> bool {
         lock(&self.events).push(format!("turn {task_id}"));

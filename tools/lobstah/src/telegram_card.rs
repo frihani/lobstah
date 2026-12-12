@@ -1,52 +1,28 @@
-//! Inline-button cards for the `/run` menu (TELEGRAM_PLAN slice T6) and the taps on them.
+//! Telegram wiring of the run menu and reopen cards, and the routing of a tap by its action.
 //!
-//! Order of a tap: parse, check the card against the tap, take the card (open to used), clear the buttons, then run.
-//! The answer and the button clearing are direct client calls from the poll thread, never under the task guard.
-//! A failure of either is logged with ids only and does not stop the action: the card is already used, so a second
-//! tap cannot run the command twice. The command is read from the stored payload at tap time, never from the tap.
+//! The cards, their rules and their lines are neutral, in `lobstah-chat` (`cards`). This file holds what is Telegram:
+//! the two direct client calls, the place of a tap, the builder of the flow over the daemon store, and the use cases
+//! the flows call. A recover tap keeps its path here until its slice moves.
 
-use lobstah_core::channel::button::{Action, label};
-use lobstah_tasks::{AppError, CardRow, ChannelCards, RunSource};
+use std::sync::Arc;
+
+use lobstah_chat::cards::{
+    ANSWER_HANDLED, ANSWER_NOT_RUN, Desk, Menu, MenuStore, NO_RECENT, Offered, Tap as CardTap, route,
+};
+use lobstah_core::channel::button::Action;
+use lobstah_core::channel::ids::ActionId;
+use lobstah_core::channel::permission::ANSWERED_LINE;
+use lobstah_core::task::Lifecycle;
+use lobstah_tasks::{AppError, CardRow, ChannelCards, RunSource, Sent};
 use lobstah_telegram::callback;
 use lobstah_telegram::ids;
-use lobstah_telegram::{BotClient, BotTransport, Button, CallbackFacts, keyboard_json};
+use lobstah_telegram::{BotClient, BotTransport, CallbackFacts};
 
 use crate::telegram_command::FAILED;
-use crate::telegram_handler::{Handler, To};
-use crate::telegram_rows::{card_here, card_shown, card_thread, tapped};
-
-pub const NO_RECENT: &str = "No recent command to run.";
-pub const TAP_LINE: &str = "Tap a command to run it.";
-pub const ANSWER_RUNNING: &str = "Running.";
-pub const ANSWER_HANDLED: &str = "Already handled";
-pub const ANSWER_NOT_RUN: &str = "Not run.";
-pub const RUN_WORKING: &str = "Claude is working. Send /esc first. Nothing was run.";
-pub const RUN_WAITING: &str = "Claude waits for an answer in the terminal. Nothing was run.";
-pub const RUN_NOT_LIVE: &str = "Claude is not running for this task. Nothing was run.";
-pub const RUN_STALE: &str = "That command is no longer offered. Nothing was run.";
-pub const RUN_NOT_OPEN: &str = "This task is not open. Nothing was run.";
-pub const RUN_FAILED: &str = "Lobstah could not run that. Nothing was run.";
-
-/// The kind name of a run card.
-const RUN: &str = "run";
-/// Most commands one run card offers.
-pub const MENU_MAX: usize = 3;
-
-/// Every fixed line, for the tests.
-#[cfg(test)]
-pub(crate) const ALL: [&str; 11] = [
-    NO_RECENT,
-    TAP_LINE,
-    ANSWER_RUNNING,
-    ANSWER_HANDLED,
-    ANSWER_NOT_RUN,
-    RUN_WORKING,
-    RUN_WAITING,
-    RUN_NOT_LIVE,
-    RUN_STALE,
-    RUN_NOT_OPEN,
-    RUN_FAILED,
-];
+use crate::telegram_handler::{Handler, SEND_FAILED, To};
+use crate::telegram_outbox::now_ms;
+use crate::telegram_permission::side;
+use crate::telegram_rows::{card_shown, tapped};
 
 /// The two direct client calls a card needs. A fake stands in for the network in tests.
 pub trait CardWire: Send + Sync {
@@ -74,40 +50,32 @@ pub(crate) struct Tap {
     pub message_id: i64,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Decision {
-    /// Nothing changes. The tap is answered "Already handled".
-    Handled,
-    /// Take this card and run the command at this index.
-    Run { card_id: i64, index: usize },
-}
-
-/// The commands of a run card payload.
-pub(crate) fn commands_of(payload: &str) -> Vec<String> {
-    serde_json::from_str(payload).unwrap_or_default()
-}
-
-/// The decision for one tap: the data, the card as stored, and where the tap happened. It reads no store.
-pub(crate) fn decide(data: Option<&str>, card: Option<&CardRow>, tap: &Tap) -> Decision {
-    let Some(cb) = data.and_then(callback::parse) else { return Decision::Handled };
-    if cb.action != Action::Run {
-        return Decision::Handled;
+impl Desk for Handler {
+    fn recent_commands(&self, task_id: &str, max: usize) -> Result<Vec<String>, AppError> {
+        self.state.tasks().task_commands(task_id, Some(max)).map(|(_, commands)| commands)
     }
-    let (Some(card), Ok(card_id)) = (card, i64::try_from(cb.card_id)) else { return Decision::Handled };
-    let here = card.id == card_id && card.kind == RUN && card.state == "open" && card_here(card, tap);
-    let index = usize::try_from(cb.index).unwrap_or(usize::MAX);
-    if here && index < commands_of(&card.payload).len() { Decision::Run { card_id, index } } else { Decision::Handled }
-}
 
-/// The topic line for a refused run. The use case error text never holds the command.
-pub(crate) fn run_refusal(e: &AppError) -> &'static str {
-    match e {
-        AppError::TaskDone => RUN_NOT_OPEN,
-        AppError::InvalidInput(m) if m.contains("working") => RUN_WORKING,
-        AppError::InvalidInput(m) if m.contains("waits for an answer") => RUN_WAITING,
-        AppError::InvalidInput(m) if m.contains("no live") => RUN_NOT_LIVE,
-        AppError::InvalidInput(m) if m.contains("no longer offered") => RUN_STALE,
-        _ => RUN_FAILED,
+    fn run_command(&self, task_id: &str, command: &str) -> Result<(), AppError> {
+        self.state.tasks().run_command(task_id, command, RunSource::Offer).map(|_| ())
+    }
+
+    fn reopen(&self, task_id: &str, text: &str) -> Result<Option<Sent>, AppError> {
+        self.state.tasks().reopen_with_input(task_id, text, "telegram")
+    }
+
+    fn lifecycle(&self, selector: &str) -> Result<(String, Lifecycle), AppError> {
+        let task = self.state.tasks().get_task(selector)?;
+        Ok((task.id.as_str().to_owned(), task.lifecycle))
+    }
+
+    fn clear_card(&self, card: &CardRow) {
+        if let Some((chat, message)) = card_shown(card) {
+            self.clear_buttons(chat, message);
+        }
+    }
+
+    fn log_line(&self, line: &str) {
+        (self.log)(line);
     }
 }
 
@@ -124,18 +92,35 @@ impl Handler {
         }
     }
 
+    /// The run menu and reopen card flows of this channel over the daemon store.
+    fn menu(&self) -> Menu {
+        let wake = self.notify.wake.clone();
+        let wake = Box::new(move || {
+            let _ = wake.send(());
+        });
+        Menu::new(Arc::new(side::Telegram), Arc::clone(&self.store) as Arc<dyn MenuStore>, now_ms, wake)
+    }
+
     /// A tap from an allowlisted sender. Every tap is answered with a fixed text.
     pub(crate) fn callback(&self, cb: &CallbackFacts) {
         let tap = Tap { chat_id: cb.chat_id, thread_id: cb.thread_id, message_id: cb.message_id };
-        let on_card = cb
-            .data
-            .as_deref()
-            .and_then(callback::parse)
-            .is_some_and(|c| matches!(c.action, Action::Perm | Action::Question));
-        if on_card {
-            return self.permission_tap(cb, &tap);
+        let Some(parsed) = cb.data.as_deref().and_then(callback::parse) else {
+            return self.answer(cb, ANSWER_HANDLED);
+        };
+        if parsed.action == Action::Recover {
+            return self.recover_route(cb, i64::try_from(parsed.card_id).ok(), &tap);
         }
-        let id = cb.data.as_deref().and_then(callback::parse).and_then(|c| i64::try_from(c.card_id).ok());
+        let action = cb.data.as_deref().and_then(|d| ActionId::parse(d).ok());
+        let Some(action) = action else {
+            let line =
+                if matches!(parsed.action, Action::Perm | Action::Question) { ANSWERED_LINE } else { ANSWER_HANDLED };
+            return self.answer(cb, line);
+        };
+        self.route_tap(cb, &tap, action);
+    }
+
+    /// A tap on a recover card: the card is found here, and any other card is refused.
+    fn recover_route(&self, cb: &CallbackFacts, id: Option<i64>, tap: &Tap) {
         let card = match id.map(|id| self.store.card(&ids::CHANNEL, id)) {
             Some(Err(_)) => {
                 (self.log)("telegram: the card lookup failed");
@@ -144,89 +129,56 @@ impl Handler {
             Some(Ok(card)) => card,
             None => None,
         };
-        if let Some(reopen) = card.as_ref().filter(|c| c.kind == crate::telegram_reopen::REOPEN) {
-            return self.reopen_tap(cb, reopen, &tap);
-        }
-        if let Some(recover) = card.as_ref().filter(|c| {
+        let recover = card.filter(|c| {
             c.kind == crate::telegram_recover::RECOVER && c.payload == crate::telegram_recover::RECOVER_PAYLOAD
-        }) {
-            return self.recover_tap(cb, recover, &tap);
-        }
-        let Decision::Run { card_id, index } = decide(cb.data.as_deref(), card.as_ref(), &tap) else {
-            return self.answer(cb, ANSWER_HANDLED);
-        };
-        let thread = card.as_ref().map_or_else(|| ids::thread(0), |c| c.surface.thread.clone());
-        let taken = self.store.card_take(card_id, &tapped(cb.chat_id, &thread, cb.message_id));
-        let row = match taken {
-            Ok(Some(row)) => row,
-            Ok(None) => return self.answer(cb, ANSWER_HANDLED),
-            Err(_) => {
-                (self.log)("telegram: the card take failed");
-                return self.answer(cb, ANSWER_NOT_RUN);
-            }
-        };
-        self.clear_buttons(cb.chat_id, cb.message_id);
-        let Some(command) = commands_of(&row.payload).into_iter().nth(index) else {
-            return self.answer(cb, ANSWER_HANDLED);
-        };
-        match self.state.tasks().run_command(&row.task_id, &command, RunSource::Offer) {
-            Ok(_) => self.answer(cb, ANSWER_RUNNING),
-            Err(e) => {
-                self.answer(cb, ANSWER_NOT_RUN);
-                if let Some(thread) = card_thread(&row) {
-                    self.say(&To::Thread(thread), run_refusal(&e));
-                }
-            }
+        });
+        match recover {
+            Some(recover) => self.recover_tap(cb, &recover, tap),
+            None => self.answer(cb, ANSWER_HANDLED),
         }
     }
 
     /// `/run` with no argument: offers up to three recent commands of the task as buttons.
     pub(crate) fn run_menu(&self, to: &To<'_>, thread: i64, task_id: &str) {
-        let commands = match self.state.tasks().task_commands(task_id, Some(MENU_MAX)) {
-            Ok((_, commands)) => commands,
-            Err(_) => return self.say(to, FAILED),
-        };
-        if commands.is_empty() {
-            return self.say(to, NO_RECENT);
+        match self.menu().offer(self, &ids::surface(self.chat_id, thread), task_id) {
+            Offered::Queued => {}
+            Offered::NoRecent => self.say(to, NO_RECENT),
+            Offered::Failed => self.say(to, FAILED),
         }
-        let Ok(payload) = serde_json::to_string(&commands) else { return self.say(to, FAILED) };
-        let now = crate::telegram_outbox::now_ms();
-        let made = self.store.card_cancel_open(&ids::CHANNEL, task_id, RUN).and_then(|old| {
-            for card in old {
-                if let Some((chat, message)) = card_shown(&card) {
-                    self.clear_buttons(chat, message);
-                }
-            }
-            self.store.card_create(task_id, RUN, &ids::surface(self.chat_id, thread), &payload, now)
-        });
-        let Ok(card_id) = made else { return self.say(to, FAILED) };
-        let buttons: Vec<Button> = commands
-            .iter()
-            .zip(0_u32..)
-            .map(|(c, i)| Button {
-                text: label(c),
-                callback_data: callback::encode(Action::Run, u64::try_from(card_id).unwrap_or(0), i),
-            })
-            .collect();
-        if !self.notify.card(thread, TAP_LINE, &keyboard_json(&buttons), card_id) {
-            (self.log)("telegram: a card could not be queued");
+    }
+
+    /// A text for a done or archived task: one card with the text kept locally and two buttons.
+    pub(crate) fn reopen_card(&self, selector: &str, text: &str, to: &To<'_>) {
+        let To::Thread(thread) = *to else { return self.say(to, SEND_FAILED) };
+        if self.menu().ask_reopen(self, &ids::surface(self.chat_id, thread), selector, text).is_err() {
+            self.say(to, SEND_FAILED);
         }
+    }
+
+    /// A tap on a permission, question, plan, run or reopen card from an allowlisted sender.
+    fn route_tap(&self, cb: &CallbackFacts, tap: &Tap, action: ActionId) {
+        let on = tap.thread_id.and_then(ids::thread_opt).map(|t| tapped(cb.chat_id, &t, cb.message_id));
+        let wire = crate::telegram_permission::TapWire { handler: self, facts: cb };
+        route(&self.notify.permission(), &self.menu(), &wire, self, &CardTap { action, on });
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use lobstah_core::channel::button::Action;
 
-    fn card(state: &str) -> CardRow {
+    use super::*;
+    use crate::telegram_recover::{RECOVER_PAYLOAD, RecoverDecision, decide_recover};
+
+    fn card(kind: &str, payload: &str) -> CardRow {
         CardRow {
             id: 4,
             task_id: "t".into(),
-            kind: "run".into(),
+            kind: kind.into(),
             surface: ids::surface(5, 7),
             message: Some(ids::message(90)),
-            payload: r#"["a","b","c"]"#.into(),
-            state: state.into(),
+            payload: payload.into(),
+            state: "open".into(),
             created_at: 1,
         }
     }
@@ -234,72 +186,20 @@ mod tests {
     const TAP: Tap = Tap { chat_id: 5, thread_id: Some(7), message_id: 90 };
 
     #[test]
-    fn a_tap_on_the_right_message_runs_the_indexed_command() {
-        let d = decide(Some("r:4:2"), Some(&card("open")), &TAP);
-        assert_eq!(d, Decision::Run { card_id: 4, index: 2 });
-    }
-
-    #[test]
-    fn every_other_tap_is_handled() {
-        let open = card("open");
-        let wrong = [
-            (Some("r:4:3"), Some(&open), TAP),
-            (Some("r:5:0"), Some(&open), TAP),
-            (Some("junk"), Some(&open), TAP),
-            (None, Some(&open), TAP),
-            (Some("r:4:0"), None, TAP),
-            (Some("r:4:0"), Some(&open), Tap { chat_id: 6, ..TAP }),
-            (Some("r:4:0"), Some(&open), Tap { thread_id: Some(8), ..TAP }),
-            (Some("r:4:0"), Some(&open), Tap { thread_id: None, ..TAP }),
-            (Some("r:4:0"), Some(&open), Tap { message_id: 91, ..TAP }),
-        ];
-        for (data, c, tap) in wrong {
-            assert_eq!(decide(data, c, &tap), Decision::Handled, "{data:?} {tap:?}");
-        }
-        for state in ["used", "cancelled"] {
-            assert_eq!(decide(Some("r:4:0"), Some(&card(state)), &TAP), Decision::Handled);
-        }
-        let unsent = CardRow { message: None, ..open };
-        assert_eq!(decide(Some("r:4:0"), Some(&unsent), &TAP), Decision::Handled);
-    }
-
-    #[test]
     fn a_tap_of_the_wrong_kind_on_a_card_row_is_refused() {
-        use crate::telegram_recover::{RECOVER_PAYLOAD, RecoverDecision, decide_recover};
-        let run = card("open");
-        let recover = CardRow { payload: RECOVER_PAYLOAD.into(), ..card("open") };
-        let reopen = CardRow { kind: crate::telegram_reopen::REOPEN.into(), payload: String::new(), ..card("open") };
-        assert_eq!(decide(Some("c:4:0"), Some(&run), &TAP), Decision::Handled);
+        let run = card("run", r#"["a","b","c"]"#);
+        let recover = card("run", RECOVER_PAYLOAD);
+        let reopen = card("reopen", "");
         assert_eq!(decide_recover(Some("c:4:0"), Some(&run), &TAP), RecoverDecision::Handled);
-        assert_eq!(decide(Some("r:4:0"), Some(&recover), &TAP), Decision::Handled);
         assert_eq!(decide_recover(Some("r:4:0"), Some(&recover), &TAP), RecoverDecision::Handled);
         assert_eq!(decide_recover(Some("c:4:0"), Some(&reopen), &TAP), RecoverDecision::Handled);
-        assert_eq!(decide(Some("c:4:0"), Some(&reopen), &TAP), Decision::Handled);
     }
 
     #[test]
-    fn each_refusal_has_its_fixed_line() {
-        let bad = |m| AppError::InvalidInput(m);
-        let cases = [
-            (bad("Claude is working. Run the command when it waits"), RUN_WORKING),
-            (bad("Claude waits for an answer in the terminal. Answer it first"), RUN_WAITING),
-            (bad("the task has no live Claude session to type into"), RUN_NOT_LIVE),
-            (bad("the command is no longer offered"), RUN_STALE),
-            (AppError::TaskDone, RUN_NOT_OPEN),
-            (AppError::Runtime, RUN_FAILED),
-        ];
-        for (e, want) in cases {
-            assert_eq!(run_refusal(&e), want);
-        }
-    }
-
-    #[test]
-    fn the_fixed_lines_are_plain_and_short() {
-        for line in ALL {
-            assert!(
-                !line.contains('\u{2014}') && line.split('.').all(|s| s.split_whitespace().count() <= 20),
-                "{line}"
-            );
-        }
+    fn the_callback_data_of_each_action_keeps_its_bytes() {
+        let data = |a: Action| callback::encode(a, 4, 2);
+        assert_eq!(data(Action::Run), "r:4:2");
+        assert_eq!(data(Action::Recover), "c:4:2");
+        assert_eq!(callback::parse("junk").map(|c| c.index), None);
     }
 }

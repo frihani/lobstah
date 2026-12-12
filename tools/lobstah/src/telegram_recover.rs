@@ -15,11 +15,12 @@ use lobstah_telegram::callback;
 use lobstah_telegram::ids;
 use lobstah_telegram::{Button, CallbackFacts, keyboard_json};
 
-use crate::telegram_card::{ANSWER_HANDLED, Tap};
+use crate::telegram_card::Tap;
 use crate::telegram_command::{ALREADY_DONE, DONE, FAILED, lifecycle_error, list_title};
 use crate::telegram_handler::{GENERAL, Handler, NO_TASK, To};
 use crate::telegram_outbox::now_ms;
 use crate::telegram_rows::{card_here, card_thread, tapped};
+use lobstah_chat::cards::ANSWER_HANDLED;
 use lobstah_tasks::{CardRow, ChannelCards};
 
 pub const NONE_LINE: &str = "Nothing needs recovery.";

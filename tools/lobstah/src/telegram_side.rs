@@ -129,4 +129,31 @@ mod tests {
             odd.iter().map(|(l, d)| serde_json::json!({"label": l, "description": d})).collect();
         assert_eq!(lobstah_chat::cards::options_json(&odd), serde_json::to_string(&list).unwrap());
     }
+
+    #[test]
+    fn the_run_and_reopen_keyboards_keep_their_callback_data_and_labels_byte_for_byte() {
+        let commands = vec!["ls -la".to_owned(), "echo hi".to_owned()];
+        let parsed = lobstah_telegram::parse_keyboard(&lobstah_chat::cards::run_keyboard(&Telegram, 4, &commands));
+        let buttons: Vec<(String, String)> =
+            parsed.unwrap().iter().flatten().map(|b| (b.text.clone(), b.callback_data.clone())).collect();
+        assert_eq!(buttons, [("ls -la".to_owned(), "r:4:0".to_owned()), ("echo hi".to_owned(), "r:4:1".to_owned())]);
+        let parsed = lobstah_telegram::parse_keyboard(&lobstah_chat::cards::reopen_keyboard(&Telegram, 4));
+        let buttons: Vec<(&str, &str)> =
+            parsed.iter().flatten().flatten().map(|b| (b.text.as_str(), b.callback_data.as_str())).collect();
+        assert_eq!(buttons, [("Reopen & Continue", "r:4:0"), ("Cancel", "r:4:1")]);
+    }
+
+    #[test]
+    fn the_stored_commands_match_what_serde_json_writes_and_reads() {
+        let odd = vec![
+            "a\"b\\c\u{1}\n".to_owned(),
+            String::new(),
+            "\r\u{8}\u{c}\u{1f}\u{7f}".to_owned(),
+            "say \"hi\" \\ ünï 日本 😀".to_owned(),
+        ];
+        let text = lobstah_chat::cards::commands_json(&odd);
+        assert_eq!(text, serde_json::to_string(&odd).unwrap());
+        assert_eq!(lobstah_chat::cards::commands_of(&serde_json::to_string(&odd).unwrap()), odd);
+        assert_eq!(lobstah_chat::cards::commands_of("not json"), Vec::<String>::new());
+    }
 }

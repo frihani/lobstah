@@ -1,4 +1,4 @@
-//! The permission, question and plan card flows and the card end, written against the delivery contract.
+//! The permission, question, plan, run-menu and reopen card flows and the card end, written against the delivery contract.
 //!
 //! The seams are small. The adapter side supplies each one:
 //! - `Side`: the channel name, the log label, how an action becomes an id, the stored button form, the place of an ended card.
@@ -10,10 +10,15 @@
 //! Every failure ends in no decision. A log line holds ids and fixed words, never card text.
 
 mod end;
+mod json;
+mod menu;
+mod menu_store;
 mod multi;
 mod permission;
 mod plan;
 mod question;
+mod reopen;
+mod run;
 mod store;
 mod tap;
 
@@ -26,12 +31,23 @@ use lobstah_core::channel::surface::{MessageRef, SurfaceRef};
 use lobstah_tasks::{InteractionRow, Log, Target};
 
 pub use end::{CLOSED_LINE, CardEnd, EXPIRED_LINE, HANDOVER_LINE, end_line};
+pub use json::{commands_json, commands_of};
+pub use menu::{ANSWER_HANDLED, ANSWER_NOT_RUN, Desk, Menu};
+pub use menu_store::MenuStore;
 pub use multi::Multi;
 pub use permission::{Config, Permission, keyboard};
 pub use plan::{decide_plan, keyboard as plan_keyboard};
 pub use question::{ANSWERED, decide_question, keyboard as question_keyboard, options_json};
+pub use reopen::{
+    ANSWER_CANCELLED, ANSWER_FULL, ANSWER_NOT_QUEUED, ANSWER_NOT_STARTED, ANSWER_REOPENED, ARCHIVED_LINE, CANCEL_INDEX,
+    CANCEL_LABEL, DONE_LINE, REOPEN, REOPEN_FAILED, REOPEN_INDEX, REOPEN_LABEL, reopen_keyboard, reopen_reply,
+};
+pub use run::{
+    ANSWER_RUNNING, MENU_MAX, NO_RECENT, Offered, RUN, RUN_FAILED, RUN_NOT_LIVE, RUN_NOT_OPEN, RUN_STALE, RUN_WAITING,
+    RUN_WORKING, TAP_LINE, run_keyboard, run_refusal,
+};
 pub use store::CardStore;
-pub use tap::{Tap, Wire, decide};
+pub use tap::{Tap, Wire, decide, route};
 
 /// The expiry of a permission card: ten minutes. SPEC 26 names no value, so this is a fixed choice.
 pub const EXPIRY_DEFAULT_MS: i64 = 600_000;

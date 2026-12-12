@@ -9,9 +9,9 @@ use lobstah_core::channel::button::Action;
 use lobstah_core::channel::ids::ActionId;
 use lobstah_core::channel::permission::{ALLOWED_LINE, ANSWERED_LINE, DENIED_LINE};
 use lobstah_core::channel::surface::MessageRef;
-use lobstah_tasks::InteractionRow;
+use lobstah_tasks::{CardRow, InteractionRow};
 
-use super::{ALLOW_INDEX, DENY_INDEX, Permission};
+use super::{ALLOW_INDEX, ANSWER_HANDLED, DENY_INDEX, Desk, Menu, Permission};
 
 /// The replies of one tap. The adapter side holds the platform token and the place of the tap.
 pub trait Wire {
@@ -21,6 +21,8 @@ pub trait Wire {
     fn clear(&self);
     /// Says a fixed line in the place of the card.
     fn say(&self, row: &InteractionRow, line: &str);
+    /// Says a fixed line in the place of a run or reopen card.
+    fn say_card(&self, card: &CardRow, line: &str);
     /// Moves the turn of the task on from the permission wait. False when that failed.
     fn turn_answered(&self, task_id: &str) -> bool;
     /// Moves the turn of the task on from the question wait. False when that failed. A question wait has its own
@@ -66,6 +68,15 @@ pub fn decide(
         ALLOW_INDEX if ok => Some(true),
         DENY_INDEX if ok => Some(false),
         _ => None,
+    }
+}
+
+/// Sends a tap to its flow by the action of the button. An action no flow here owns changes nothing.
+pub fn route(perm: &Permission, menu: &Menu, wire: &dyn Wire, desk: &dyn Desk, tap: &Tap) {
+    match perm.side.read(&tap.action) {
+        Some((Action::Perm | Action::Question, _, _)) => perm.tap(wire, tap),
+        Some((Action::Run, _, _)) => menu.tap(wire, desk, tap),
+        _ => wire.answer(ANSWER_HANDLED),
     }
 }
 

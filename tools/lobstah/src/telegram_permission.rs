@@ -5,17 +5,13 @@
 
 use std::sync::Arc;
 
-use lobstah_chat::cards::{CardStore, Config, Env, Permission, Tap as CardTap, Wire};
-use lobstah_core::channel::ids::ActionId;
-use lobstah_core::channel::permission::ANSWERED_LINE;
-use lobstah_tasks::InteractionRow;
+use lobstah_chat::cards::{CardStore, Config, Env, Permission, Wire};
+use lobstah_tasks::{CardRow, InteractionRow};
 use lobstah_telegram::CallbackFacts;
-use lobstah_telegram::ids;
 
-use crate::telegram_card::Tap;
 use crate::telegram_handler::{Handler, To};
 use crate::telegram_outbox::{Notify, now_ms};
-use crate::telegram_rows::{interaction_thread, tapped};
+use crate::telegram_rows::{card_thread, interaction_thread};
 
 #[path = "telegram_side.rs"]
 pub(crate) mod side;
@@ -47,9 +43,9 @@ impl Notify {
 }
 
 /// The replies of one tap: the answer and the button clearing are direct client calls, the line is queued.
-struct TapWire<'a> {
-    handler: &'a Handler,
-    facts: &'a CallbackFacts,
+pub(crate) struct TapWire<'a> {
+    pub(crate) handler: &'a Handler,
+    pub(crate) facts: &'a CallbackFacts,
 }
 
 impl Wire for TapWire<'_> {
@@ -67,23 +63,17 @@ impl Wire for TapWire<'_> {
         }
     }
 
+    fn say_card(&self, card: &CardRow, line: &str) {
+        if let Some(thread) = card_thread(card) {
+            self.handler.say(&To::Thread(thread), line);
+        }
+    }
+
     fn turn_answered(&self, task_id: &str) -> bool {
         self.handler.state.tasks().permission_answered(task_id).is_ok()
     }
 
     fn question_answered(&self, task_id: &str) -> bool {
         self.handler.state.tasks().question_answered(task_id).is_ok()
-    }
-}
-
-impl Handler {
-    /// A tap on a permission, question or plan card from an allowlisted sender.
-    pub(crate) fn permission_tap(&self, cb: &CallbackFacts, tap: &Tap) {
-        let Some(action) = cb.data.as_deref().and_then(|d| ActionId::parse(d).ok()) else {
-            return self.answer(cb, ANSWERED_LINE);
-        };
-        let on = tap.thread_id.and_then(ids::thread_opt).map(|t| tapped(cb.chat_id, &t, cb.message_id));
-        let wire = TapWire { handler: self, facts: cb };
-        self.notify.permission().tap(&wire, &CardTap { action, on });
     }
 }

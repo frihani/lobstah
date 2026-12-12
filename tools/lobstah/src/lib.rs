@@ -55,7 +55,6 @@ pub mod telegram_outbox;
 pub mod telegram_permission;
 mod telegram_photo;
 pub mod telegram_recover;
-pub mod telegram_reopen;
 pub mod telegram_restart;
 pub mod telegram_rows;
 pub mod telegram_summary;
