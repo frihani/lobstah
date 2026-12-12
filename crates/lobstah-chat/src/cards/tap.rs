@@ -75,7 +75,7 @@ pub fn decide(
 pub fn route(perm: &Permission, menu: &Menu, wire: &dyn Wire, desk: &dyn Desk, tap: &Tap) {
     match perm.side.read(&tap.action) {
         Some((Action::Perm | Action::Question, _, _)) => perm.tap(wire, tap),
-        Some((Action::Run, _, _)) => menu.tap(wire, desk, tap),
+        Some((Action::Run | Action::Recover, _, _)) => menu.tap(wire, desk, tap),
         _ => wire.answer(ANSWER_HANDLED),
     }
 }

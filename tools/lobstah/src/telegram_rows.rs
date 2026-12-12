@@ -8,8 +8,6 @@ use lobstah_delivery::{ActionId, Button, Card};
 use lobstah_tasks::{CardRow, InteractionRow, OutboxRow, Target};
 use lobstah_telegram::{ids, parse_keyboard};
 
-use crate::telegram_card::Tap;
-
 /// The area and thread of a chat and a thread. A zero id is absent.
 pub(crate) fn place(chat_id: i64, thread_id: i64) -> (Option<AreaId>, Option<ThreadId>) {
     (ids::area_opt(chat_id), ids::thread_opt(thread_id))
@@ -19,12 +17,6 @@ pub(crate) fn place(chat_id: i64, thread_id: i64) -> (Option<AreaId>, Option<Thr
 pub(crate) fn tapped(chat_id: i64, thread: &ThreadId, message_id: i64) -> MessageRef {
     let surface = SurfaceRef { channel: ids::CHANNEL, area: ids::area(chat_id), thread: thread.clone() };
     MessageRef { surface, id: ids::message(message_id) }
-}
-
-/// True when the card is open at the place and message of the tap. An id that is not a number never matches.
-pub(crate) fn card_here(card: &CardRow, tap: &Tap) -> bool {
-    ids::ids_of(&card.surface).is_some_and(|(chat, thread)| chat == tap.chat_id && Some(thread) == tap.thread_id)
-        && card.message.as_ref().and_then(ids::message_id) == Some(tap.message_id)
 }
 
 /// The topic id of a card, when it is a number.

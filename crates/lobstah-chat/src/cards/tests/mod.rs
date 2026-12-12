@@ -9,6 +9,8 @@ mod joined;
 mod menu_safety;
 mod plan;
 mod question;
+mod recover;
+mod recover_safety;
 mod reopen;
 mod run;
 mod safety;

@@ -1,4 +1,4 @@
-//! The run menu and the reopen card: the shared parts, the seams and the tap entry.
+//! The run menu, the reopen card and the recover card: the shared parts, the seams and the tap entry.
 //!
 //! The tool passes `Desk` for the use cases and the old-card clearing. The adapter side and `Wire` are as in the
 //! interaction cards. A tap loads its card by the channel of the tap before it acts. Any failure does nothing and
@@ -9,9 +9,11 @@ use std::sync::Arc;
 use lobstah_core::channel::Outgoing;
 use lobstah_core::channel::button::Action;
 use lobstah_core::channel::surface::{MessageRef, SurfaceRef};
+use lobstah_core::state::Recovery;
 use lobstah_core::task::Lifecycle;
-use lobstah_tasks::{AppError, CardRow, Sent, Target};
+use lobstah_tasks::{AppError, CardRow, Recovered, Sent, Target};
 
+use super::recover::MarkDone;
 use super::reopen::REOPEN;
 use super::{MenuStore, Side, Tap, Wire};
 
@@ -44,6 +46,26 @@ pub trait Desk {
     ///
     /// Fails as the lookup fails.
     fn lifecycle(&self, selector: &str) -> Result<(String, Lifecycle), AppError>;
+    /// The id, the lifecycle and the recovery state of the task a selector names.
+    ///
+    /// # Errors
+    ///
+    /// Fails as the lookup fails.
+    fn recovery(&self, selector: &str) -> Result<(String, Lifecycle, Recovery), AppError>;
+    /// The tasks that need recovery, each as a short id and a title shaped for a list.
+    ///
+    /// # Errors
+    ///
+    /// Fails as the use case fails.
+    fn interrupted(&self) -> Result<Vec<(String, String)>, AppError>;
+    /// Resumes the task with its stored session. The call takes the task id only and never replaces a live runtime.
+    ///
+    /// # Errors
+    ///
+    /// Fails as the use case fails.
+    fn recover(&self, task_id: &str) -> Result<Recovered, AppError>;
+    /// Marks the task done when it is open and interrupted, in one step.
+    fn mark_done(&self, task_id: &str) -> MarkDone;
     /// Removes the buttons of the message of an old card.
     fn clear_card(&self, card: &CardRow);
     /// Writes one log line. The caller passes ids and fixed words only.
@@ -101,6 +123,11 @@ impl Menu {
         self.store.create(task_id, kind, at, payload, (self.now_ms)())
     }
 
+    /// Makes an open card with no message yet. Returns its id.
+    pub(super) fn make(&self, task_id: &str, kind: &str, at: &SurfaceRef, payload: &str) -> Result<i64, AppError> {
+        self.store.create(task_id, kind, at, payload, (self.now_ms)())
+    }
+
     /// Queues the card text with its keyboard for the place and wakes the send thread.
     pub(super) fn queue(&self, desk: &dyn Desk, at: &SurfaceRef, text: &str, keyboard: &str, card_id: i64) {
         let queued = self.side.place(at).is_some_and(|(area, thread)| {
@@ -116,7 +143,7 @@ impl Menu {
 
     /// Handles a tap on a run or reopen card. Every tap gets one fixed answer.
     pub fn tap(&self, wire: &dyn Wire, desk: &dyn Desk, tap: &Tap) {
-        let Some((Action::Run, card, index)) = self.side.read(&tap.action) else {
+        let Some((action @ (Action::Run | Action::Recover), card, index)) = self.side.read(&tap.action) else {
             return wire.answer(ANSWER_HANDLED);
         };
         let Ok(id) = i64::try_from(card) else { return wire.answer(ANSWER_HANDLED) };
@@ -128,9 +155,10 @@ impl Menu {
             }
         };
         let on = tap.on.as_ref();
-        match found.as_ref() {
-            Some(card) if card.kind == REOPEN => self.reopen_tap(wire, desk, (id, index), card, on),
-            _ => self.run_tap(wire, desk, (id, index), found.as_ref(), on),
+        match (action, found.as_ref()) {
+            (Action::Recover, card) => self.recover_tap(wire, desk, (id, index), card, on),
+            (_, Some(card)) if card.kind == REOPEN => self.reopen_tap(wire, desk, (id, index), card, on),
+            (_, card) => self.run_tap(wire, desk, (id, index), card, on),
         }
     }
 }

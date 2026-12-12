@@ -1,4 +1,4 @@
-//! The permission, question, plan, run-menu and reopen card flows and the card end, written against the delivery contract.
+//! The permission, question, plan, run-menu, reopen and recover card flows and the card end, written against the delivery contract.
 //!
 //! The seams are small. The adapter side supplies each one:
 //! - `Side`: the channel name, the log label, how an action becomes an id, the stored button form, the place of an ended card.
@@ -17,6 +17,7 @@ mod multi;
 mod permission;
 mod plan;
 mod question;
+mod recover;
 mod reopen;
 mod run;
 mod store;
@@ -38,6 +39,12 @@ pub use multi::Multi;
 pub use permission::{Config, Permission, keyboard};
 pub use plan::{decide_plan, keyboard as plan_keyboard};
 pub use question::{ANSWERED, decide_question, keyboard as question_keyboard, options_json};
+pub use recover::{
+    ANSWER_DONE, ANSWER_FAILED, ANSWER_LEFT, ANSWER_RECOVERING, ANSWER_STALE, CARD_TEXT, DONE_INDEX, DONE_LABEL,
+    LEAVE_INDEX, LEAVE_LABEL, LINE_FAILED, LINE_LEFT, LINE_RECOVERING, LINE_RUNNING, LINE_STALE, LIST_MAX, MarkDone,
+    NONE_LINE, NOT_NEEDED, Offer, RECOVER_INDEX, RECOVER_LABEL, RECOVER_PAYLOAD, RecoverList, RecoverOffered,
+    list_lines, list_text, offer, recover_keyboard, recover_list, recover_reply,
+};
 pub use reopen::{
     ANSWER_CANCELLED, ANSWER_FULL, ANSWER_NOT_QUEUED, ANSWER_NOT_STARTED, ANSWER_REOPENED, ARCHIVED_LINE, CANCEL_INDEX,
     CANCEL_LABEL, DONE_LINE, REOPEN, REOPEN_FAILED, REOPEN_INDEX, REOPEN_LABEL, reopen_keyboard, reopen_reply,

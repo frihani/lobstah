@@ -1,27 +1,27 @@
-//! Telegram wiring of the run menu and reopen cards, and the routing of a tap by its action.
+//! Telegram wiring of the run menu, reopen and recover cards, and the routing of a tap by its action.
 //!
 //! The cards, their rules and their lines are neutral, in `lobstah-chat` (`cards`). This file holds what is Telegram:
 //! the two direct client calls, the place of a tap, the builder of the flow over the daemon store, and the use cases
-//! the flows call. A recover tap keeps its path here until its slice moves.
+//! the flows call.
 
 use std::sync::Arc;
 
-use lobstah_chat::cards::{
-    ANSWER_HANDLED, ANSWER_NOT_RUN, Desk, Menu, MenuStore, NO_RECENT, Offered, Tap as CardTap, route,
-};
+use lobstah_chat::cards::{ANSWER_HANDLED, Desk, MarkDone, Menu, MenuStore, NO_RECENT, Offered, Tap as CardTap, route};
 use lobstah_core::channel::button::Action;
 use lobstah_core::channel::ids::ActionId;
 use lobstah_core::channel::permission::ANSWERED_LINE;
+use lobstah_core::state::Recovery;
 use lobstah_core::task::Lifecycle;
-use lobstah_tasks::{AppError, CardRow, ChannelCards, RunSource, Sent};
+use lobstah_tasks::{AppError, CardRow, Closed, RecoverAction, Recovered, RunSource, Sent};
 use lobstah_telegram::callback;
 use lobstah_telegram::ids;
 use lobstah_telegram::{BotClient, BotTransport, CallbackFacts};
 
-use crate::telegram_command::FAILED;
+use crate::telegram_command::{ALREADY_DONE, DONE, FAILED, lifecycle_error};
 use crate::telegram_handler::{Handler, SEND_FAILED, To};
 use crate::telegram_outbox::now_ms;
 use crate::telegram_permission::side;
+use crate::telegram_recover::list_pair;
 use crate::telegram_rows::{card_shown, tapped};
 
 /// The two direct client calls a card needs. A fake stands in for the network in tests.
@@ -42,14 +42,6 @@ impl<T: BotTransport + Send + Sync> CardWire for BotClient<T> {
     }
 }
 
-/// Where a tap happened.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Tap {
-    pub chat_id: i64,
-    pub thread_id: Option<i64>,
-    pub message_id: i64,
-}
-
 impl Desk for Handler {
     fn recent_commands(&self, task_id: &str, max: usize) -> Result<Vec<String>, AppError> {
         self.state.tasks().task_commands(task_id, Some(max)).map(|(_, commands)| commands)
@@ -68,6 +60,30 @@ impl Desk for Handler {
         Ok((task.id.as_str().to_owned(), task.lifecycle))
     }
 
+    fn recovery(&self, selector: &str) -> Result<(String, Lifecycle, Recovery), AppError> {
+        let task = self.state.tasks().get_task(selector)?;
+        Ok((task.id.as_str().to_owned(), task.lifecycle, task.recovery))
+    }
+
+    fn interrupted(&self) -> Result<Vec<(String, String)>, AppError> {
+        match self.state.tasks().recover_task("", RecoverAction::Report)? {
+            Recovered::Summary(tasks) => Ok(tasks.iter().map(list_pair).collect()),
+            _ => Err(AppError::Storage),
+        }
+    }
+
+    fn recover(&self, task_id: &str) -> Result<Recovered, AppError> {
+        self.state.tasks().recover_task(task_id, RecoverAction::Recover)
+    }
+
+    fn mark_done(&self, task_id: &str) -> MarkDone {
+        match self.state.tasks().complete_if_interrupted(task_id) {
+            Ok(Closed::Done(m)) => MarkDone::Done(if m.changed { DONE } else { ALREADY_DONE }),
+            Ok(Closed::NotNeeded) => MarkDone::NotNeeded,
+            Err(e) => MarkDone::Failed(lifecycle_error(&e)),
+        }
+    }
+
     fn clear_card(&self, card: &CardRow) {
         if let Some((chat, message)) = card_shown(card) {
             self.clear_buttons(chat, message);
@@ -77,6 +93,14 @@ impl Desk for Handler {
     fn log_line(&self, line: &str) {
         (self.log)(line);
     }
+}
+
+/// The action of a tap, or the fixed line that answers a tap no card flow owns.
+pub(crate) fn tap_action(data: Option<&str>) -> Result<ActionId, &'static str> {
+    let parsed = data.and_then(callback::parse).ok_or(ANSWER_HANDLED)?;
+    ActionId::parse(data.unwrap_or_default()).map_err(|_| {
+        if matches!(parsed.action, Action::Perm | Action::Question) { ANSWERED_LINE } else { ANSWER_HANDLED }
+    })
 }
 
 impl Handler {
@@ -93,7 +117,7 @@ impl Handler {
     }
 
     /// The run menu and reopen card flows of this channel over the daemon store.
-    fn menu(&self) -> Menu {
+    pub(crate) fn menu(&self) -> Menu {
         let wake = self.notify.wake.clone();
         let wake = Box::new(move || {
             let _ = wake.send(());
@@ -103,38 +127,9 @@ impl Handler {
 
     /// A tap from an allowlisted sender. Every tap is answered with a fixed text.
     pub(crate) fn callback(&self, cb: &CallbackFacts) {
-        let tap = Tap { chat_id: cb.chat_id, thread_id: cb.thread_id, message_id: cb.message_id };
-        let Some(parsed) = cb.data.as_deref().and_then(callback::parse) else {
-            return self.answer(cb, ANSWER_HANDLED);
-        };
-        if parsed.action == Action::Recover {
-            return self.recover_route(cb, i64::try_from(parsed.card_id).ok(), &tap);
-        }
-        let action = cb.data.as_deref().and_then(|d| ActionId::parse(d).ok());
-        let Some(action) = action else {
-            let line =
-                if matches!(parsed.action, Action::Perm | Action::Question) { ANSWERED_LINE } else { ANSWER_HANDLED };
-            return self.answer(cb, line);
-        };
-        self.route_tap(cb, &tap, action);
-    }
-
-    /// A tap on a recover card: the card is found here, and any other card is refused.
-    fn recover_route(&self, cb: &CallbackFacts, id: Option<i64>, tap: &Tap) {
-        let card = match id.map(|id| self.store.card(&ids::CHANNEL, id)) {
-            Some(Err(_)) => {
-                (self.log)("telegram: the card lookup failed");
-                return self.answer(cb, ANSWER_NOT_RUN);
-            }
-            Some(Ok(card)) => card,
-            None => None,
-        };
-        let recover = card.filter(|c| {
-            c.kind == crate::telegram_recover::RECOVER && c.payload == crate::telegram_recover::RECOVER_PAYLOAD
-        });
-        match recover {
-            Some(recover) => self.recover_tap(cb, &recover, tap),
-            None => self.answer(cb, ANSWER_HANDLED),
+        match tap_action(cb.data.as_deref()) {
+            Ok(action) => self.route_tap(cb, action),
+            Err(line) => self.answer(cb, line),
         }
     }
 
@@ -155,9 +150,9 @@ impl Handler {
         }
     }
 
-    /// A tap on a permission, question, plan, run or reopen card from an allowlisted sender.
-    fn route_tap(&self, cb: &CallbackFacts, tap: &Tap, action: ActionId) {
-        let on = tap.thread_id.and_then(ids::thread_opt).map(|t| tapped(cb.chat_id, &t, cb.message_id));
+    /// A tap on a permission, question, plan, run, reopen or recover card from an allowlisted sender.
+    fn route_tap(&self, cb: &CallbackFacts, action: ActionId) {
+        let on = cb.thread_id.and_then(ids::thread_opt).map(|t| tapped(cb.chat_id, &t, cb.message_id));
         let wire = crate::telegram_permission::TapWire { handler: self, facts: cb };
         route(&self.notify.permission(), &self.menu(), &wire, self, &CardTap { action, on });
     }
@@ -168,32 +163,6 @@ mod tests {
     use lobstah_core::channel::button::Action;
 
     use super::*;
-    use crate::telegram_recover::{RECOVER_PAYLOAD, RecoverDecision, decide_recover};
-
-    fn card(kind: &str, payload: &str) -> CardRow {
-        CardRow {
-            id: 4,
-            task_id: "t".into(),
-            kind: kind.into(),
-            surface: ids::surface(5, 7),
-            message: Some(ids::message(90)),
-            payload: payload.into(),
-            state: "open".into(),
-            created_at: 1,
-        }
-    }
-
-    const TAP: Tap = Tap { chat_id: 5, thread_id: Some(7), message_id: 90 };
-
-    #[test]
-    fn a_tap_of_the_wrong_kind_on_a_card_row_is_refused() {
-        let run = card("run", r#"["a","b","c"]"#);
-        let recover = card("run", RECOVER_PAYLOAD);
-        let reopen = card("reopen", "");
-        assert_eq!(decide_recover(Some("c:4:0"), Some(&run), &TAP), RecoverDecision::Handled);
-        assert_eq!(decide_recover(Some("r:4:0"), Some(&recover), &TAP), RecoverDecision::Handled);
-        assert_eq!(decide_recover(Some("c:4:0"), Some(&reopen), &TAP), RecoverDecision::Handled);
-    }
 
     #[test]
     fn the_callback_data_of_each_action_keeps_its_bytes() {
@@ -201,5 +170,13 @@ mod tests {
         assert_eq!(data(Action::Run), "r:4:2");
         assert_eq!(data(Action::Recover), "c:4:2");
         assert_eq!(callback::parse("junk").map(|c| c.index), None);
+    }
+
+    #[test]
+    fn a_tap_with_no_data_or_junk_data_is_answered_already_handled() {
+        for data in [None, Some(""), Some("junk"), Some("c:x:0"), Some("c:4")] {
+            assert_eq!(tap_action(data), Err("Already handled"), "{data:?}");
+        }
+        assert_eq!(tap_action(Some("c:4:0")).map(|a| a.as_str().to_owned()), Ok("c:4:0".to_owned()));
     }
 }

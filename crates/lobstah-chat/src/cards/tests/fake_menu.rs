@@ -6,11 +6,13 @@ use std::sync::{Arc, Mutex};
 use lobstah_core::channel::Outgoing;
 use lobstah_core::channel::ids::{ActionId, AreaId, ChannelName, MessageId, ThreadId};
 use lobstah_core::channel::surface::{MessageRef, SurfaceRef};
+use lobstah_core::ids::{RuntimeId, SessionName, TaskId};
+use lobstah_core::state::Recovery;
 use lobstah_core::task::Lifecycle;
-use lobstah_tasks::{AppError, CardRow, Sent, Target};
+use lobstah_tasks::{AppError, Attached, CardRow, Recovered, Sent, Target};
 
 use super::fakes::{FakeSide, lock, name};
-use crate::cards::{Desk, Menu, MenuStore, Tap};
+use crate::cards::{Desk, MarkDone, Menu, MenuStore, Tap};
 
 /// Every fault is off by default, as in the real store.
 #[derive(Default)]
@@ -131,6 +133,14 @@ pub(super) struct FakeDesk {
     pub run_err: Option<fn() -> AppError>,
     pub reopen_with: fn() -> Result<Option<Sent>, AppError>,
     pub lifecycle: Option<Lifecycle>,
+    /// The state of the task for a recover card: `None` is a failed lookup.
+    pub state: Option<(Lifecycle, Recovery)>,
+    /// The tasks of the recover list: `None` is a failed read.
+    pub listed: Option<Vec<(String, String)>>,
+    /// The task ids the store holds: any other selector is not found.
+    pub known: Vec<&'static str>,
+    pub recover_with: fn() -> Result<Recovered, AppError>,
+    pub done_with: fn() -> MarkDone,
     pub calls: Mutex<Vec<String>>,
     pub logs: Mutex<Vec<String>>,
 }
@@ -143,6 +153,11 @@ impl FakeDesk {
             run_err: None,
             reopen_with: || Ok(Some(Sent::Queued { pending: 1 })),
             lifecycle: Some(Lifecycle::Archived),
+            state: Some((Lifecycle::Open, Recovery::InterruptedWork)),
+            listed: Some(Vec::new()),
+            known: vec!["t"],
+            recover_with: || Ok(Recovered::Session(session(true))),
+            done_with: || MarkDone::Done("Task marked done."),
             calls: Mutex::new(Vec::new()),
             logs: Mutex::new(Vec::new()),
         }
@@ -174,11 +189,40 @@ impl Desk for FakeDesk {
     fn lifecycle(&self, selector: &str) -> Result<(String, Lifecycle), AppError> {
         self.lifecycle.map(|l| (selector.to_owned(), l)).ok_or(AppError::NotFound)
     }
+    fn recovery(&self, selector: &str) -> Result<(String, Lifecycle, Recovery), AppError> {
+        self.call(format!("recovery {selector}"));
+        if !self.known.contains(&selector) {
+            return Err(AppError::NotFound);
+        }
+        self.state.map(|(l, r)| (selector.to_owned(), l, r)).ok_or(AppError::NotFound)
+    }
+    fn interrupted(&self) -> Result<Vec<(String, String)>, AppError> {
+        self.call("interrupted".to_owned());
+        self.listed.clone().ok_or(AppError::Storage)
+    }
+    fn recover(&self, task_id: &str) -> Result<Recovered, AppError> {
+        self.call(format!("recover {task_id}"));
+        (self.recover_with)()
+    }
+    fn mark_done(&self, task_id: &str) -> MarkDone {
+        self.call(format!("mark_done {task_id}"));
+        (self.done_with)()
+    }
     fn clear_card(&self, card: &CardRow) {
         self.call(format!("clear_card {}", card.id));
     }
     fn log_line(&self, line: &str) {
         lock(&self.logs).push(line.to_owned());
+    }
+}
+
+/// The attached session the recover use case returns.
+pub(super) fn session(resumed: bool) -> Attached {
+    Attached {
+        task_id: TaskId::from_bytes([1; 16]),
+        tmux_session: SessionName::parse("s").unwrap(),
+        runtime_id: RuntimeId::from_bytes([2; 16]),
+        resumed,
     }
 }
 
