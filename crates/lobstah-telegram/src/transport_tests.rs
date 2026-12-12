@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use super::tests::{TOKEN, token};
 use super::*;
+use crate::envelope::MAX_BODY_BYTES;
 
 fn read_request(s: &mut TcpStream) -> String {
     let mut buf = Vec::new(); // no-mut: filled by read

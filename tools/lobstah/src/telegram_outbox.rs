@@ -7,14 +7,11 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use lobstah_chat::fanout::{FanChannel, FanStore, Fanout, Finished, Reminders};
 use lobstah_chat::sender::{Rest, RowKind};
-use lobstah_core::channel::{MESSAGE_UNITS, Outgoing, TITLE_UNITS, split};
+use lobstah_core::channel::{MESSAGE_UNITS, Outgoing, split};
 use lobstah_core::ids::TaskId;
 use lobstah_database::SqliteStore;
-use lobstah_delivery::Limits;
 use lobstah_tasks::{ChannelOutbox, Log, NewRows};
-use lobstah_telegram::callback::DATA_MAX;
-use lobstah_telegram::ids;
-use lobstah_telegram::photo_rules::{CAPTION_UNITS, MAX_PHOTO_BYTES};
+use lobstah_telegram::{LIMITS, ids};
 
 mod db;
 
@@ -165,22 +162,6 @@ impl Reminders for StoreMarks {
         )
     }
 }
-
-/// Copy of the private `LIMITS` in `crates/lobstah-telegram/src/deliver.rs`; only `max_text` is read by `Fanout`.
-const LIMITS: Limits = Limits {
-    max_text: MESSAGE_UNITS,
-    max_title: TITLE_UNITS,
-    max_caption: CAPTION_UNITS,
-    max_file_bytes: MAX_PHOTO_BYTES,
-    max_action_id: DATA_MAX,
-    min_send_gap_ms: 0,
-    typing: true,
-    state_icon: true,
-    command_menu: true,
-    edit: false,
-    files_in: false,
-    files_out: true,
-};
 
 impl Notify {
     /// The `Notifier` of the daemon: one `Fanout` with the Telegram channel.

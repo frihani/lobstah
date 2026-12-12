@@ -7,7 +7,8 @@ use std::time::Duration;
 use lobstah_core::channel::icon::Icon;
 use lobstah_core::channel::{Outgoing, Phase, Title};
 use lobstah_delivery::{
-    ActionId, Button, Card, Channel, CommandSpec, DeliveryError, FileRef, MessageRef, Outbound, SurfaceRef, Urgency,
+    ActionId, Button, Card, Channel, CommandSpec, DeliveryError, FileRef, IconSet, MessageRef, Outbound, SurfaceRef,
+    Urgency,
 };
 use serde_json::{Value, json};
 
@@ -341,4 +342,52 @@ fn a_redacted_file_name_keeps_the_content_type_of_its_extension() {
     c.send_file(&surface(), &text("[redacted]"), "png", b"AB", &text("")).unwrap();
     let sent = f.call_at(0).1.as_str().unwrap().to_owned();
     assert!(sent.contains("image/png") && sent.contains("filename=\"[redacted]\""), "{sent}");
+}
+
+const ICON_EDIT: &str = "editForumTopic";
+const ICON_LIST: &str = "getForumTopicIconStickers";
+
+#[test]
+fn set_icon_with_the_default_icon_sends_the_empty_id_and_no_list_fetch() {
+    let (c, f) = chan();
+    assert_eq!(c.set_icon(&surface(), Icon::Default), Ok(IconSet::Set));
+    assert_eq!(f.methods(), [ICON_EDIT]);
+    assert_eq!(f.call_at(0).1, json!({"chat_id": CHAT, "message_thread_id": 9, "icon_custom_emoji_id": ""}));
+}
+
+#[test]
+fn set_icon_with_a_known_icon_fetches_the_list_once_and_edits_with_only_the_icon_id() {
+    let (c, f) = chan();
+    assert_eq!(c.set_icon(&surface(), Icon::Working), Ok(IconSet::Set));
+    assert_eq!(c.set_icon(&surface(), Icon::Working), Ok(IconSet::Set));
+    assert_eq!(f.methods(), [ICON_LIST, ICON_EDIT, ICON_EDIT]);
+    assert_eq!(f.call_at(1).1, json!({"chat_id": CHAT, "message_thread_id": 9, "icon_custom_emoji_id": "E1"}));
+}
+
+#[test]
+fn set_icon_is_missing_when_the_list_fails_or_lacks_the_emoji_and_makes_no_edit() {
+    let (c, f) = chan();
+    f.then(ICON_LIST, fail(500, "x", None));
+    assert_eq!(c.set_icon(&surface(), Icon::Working), Ok(IconSet::Missing));
+    assert_eq!(f.methods(), [ICON_LIST]);
+    let (c, f) = chan();
+    assert_eq!(c.set_icon(&surface(), Icon::Done), Ok(IconSet::Missing));
+    assert_eq!(f.methods(), [ICON_LIST]);
+}
+
+#[test]
+fn set_icon_maps_an_edit_failure_as_map_error_does() {
+    let cases = [
+        (fail(400, "Bad Request: message thread not found", None), DeliveryError::Gone),
+        (fail(400, "Bad Request: TOPIC_NOT_MODIFIED", None), DeliveryError::Unchanged),
+        (fail(429, "Too Many Requests", Some(7)), DeliveryError::Retry { after_ms: 7000 }),
+        (fail(401, "Unauthorized", None), DeliveryError::Auth),
+        (fail(500, "Internal secret body", None), DeliveryError::Down("Bot API code 500".into())),
+        (fail(403, "Forbidden: secret body", None), DeliveryError::Rejected("Bot API code 403".into())),
+    ];
+    for (reply, want) in cases {
+        let (c, f) = chan();
+        f.then(ICON_EDIT, reply);
+        assert_eq!(c.set_icon(&surface(), Icon::Default), Err(want.clone()), "{want}");
+    }
 }

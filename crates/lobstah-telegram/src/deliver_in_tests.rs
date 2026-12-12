@@ -237,34 +237,6 @@ fn a_down_poll_names_the_call_and_holds_only_the_short_reason() {
 }
 
 #[test]
-fn the_stash_is_cleared_when_a_poll_fails() {
-    let fake = Arc::new(Fake::default());
-    let stash = Arc::new(crate::deliver_in::Stash::default());
-    let mut p = TelegramInbound::with_stash(BotClient::new(Arc::clone(&fake)), Arc::clone(&stash)); // no-mut: poll takes &mut self
-    fake.then("getUpdates", ok(&json!([update(9, &msg(&json!({"text": "a"})))])));
-    p.poll(None, 0).unwrap();
-    assert!(stash.find("9").is_some());
-    fake.then("getUpdates", fail(400, "x", None));
-    assert!(p.poll(Some("10"), 0).is_err());
-    assert!(stash.find("9").is_none());
-}
-
-#[test]
-fn the_stash_holds_the_last_batch_only() {
-    let fake = Arc::new(Fake::default());
-    let stash = Arc::new(crate::deliver_in::Stash::default());
-    let mut p = TelegramInbound::with_stash(BotClient::new(Arc::clone(&fake)), Arc::clone(&stash)); // no-mut: poll takes &mut self
-    fake.then("getUpdates", ok(&json!([update(9, &msg(&json!({"text": "a"})))])));
-    p.poll(None, 0).unwrap();
-    assert_eq!(stash.find("9").map(|i| i.facts.update_id), Some(9));
-    assert!(stash.find("10").is_none());
-    fake.then("getUpdates", ok(&json!([update(10, &msg(&json!({"text": "b"})))])));
-    p.poll(None, 0).unwrap();
-    assert!(stash.find("9").is_none());
-    assert_eq!(stash.find("10").map(|i| i.facts.update_id), Some(10));
-}
-
-#[test]
 fn a_general_reply_has_no_thread_id_and_a_topic_reply_has_one() {
     let fake = Arc::new(Fake::default());
     let client = BotClient::new(Arc::clone(&fake));

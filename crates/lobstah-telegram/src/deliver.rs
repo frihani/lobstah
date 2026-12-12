@@ -23,7 +23,7 @@ use crate::photo_rules::{CAPTION_UNITS, MAX_PHOTO_BYTES, over_limit};
 use crate::topic_icon::{FETCH_RETRY_MS, find_id};
 
 /// What Telegram takes and does today. The edit and file download calls are not built, so those are false.
-const LIMITS: Limits = Limits {
+pub const LIMITS: Limits = Limits {
     max_text: MESSAGE_UNITS,
     max_title: TITLE_UNITS,
     max_caption: CAPTION_UNITS,

@@ -1,8 +1,6 @@
-//! The Telegram topic icon rules: the sticker lookup, the sweep pacing and the verdict of a failed edit. Pure.
+//! The Telegram topic icon rules: the sticker lookup and the sweep pacing. Pure.
 
 use lobstah_core::channel::icon::Icon;
-
-use crate::failure::Class;
 
 /// The time between two icon passes. One topic gets at most one icon edit per pass.
 pub const PERIOD_MS: i64 = 3_000;
@@ -31,71 +29,9 @@ pub fn find_id<'a>(list: &[(&str, &'a str)], icon: Icon) -> Option<&'a str> {
     list.iter().find(|(e, _)| *e == emoji(icon)).map(|(_, id)| *id)
 }
 
-/// True when the sticker list may be fetched: none is held and the wait after the last failure has passed.
-#[must_use]
-pub const fn fetch_due(held: bool, retry_at: i64, now: i64) -> bool {
-    !held && now >= retry_at
-}
-
-/// The time of the next try after a failed fetch.
-#[must_use]
-pub const fn retry_at(now: i64) -> i64 {
-    now.saturating_add(FETCH_RETRY_MS)
-}
-
-/// What the sweep does after one failed edit.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Verdict {
-    /// The icon is set, or was already set.
-    Done,
-    /// The edit can never work for this state: record the icon as set and go on.
-    Settled,
-    /// A 429: stay quiet for `retry_after` seconds.
-    Wait(u64),
-    /// A transient failure or a rejected token: pause, and start the next pass after this topic.
-    Pause,
-}
-
-/// The verdict of one failure class. A gone topic and a dropped call are permanent.
-#[must_use]
-pub const fn verdict(class: Class) -> Verdict {
-    match class {
-        Class::AlreadyDone => Verdict::Done,
-        Class::TopicGone | Class::Drop => Verdict::Settled,
-        Class::Retry { after_secs: Some(s) } => Verdict::Wait(s),
-        Class::Retry { after_secs: None } | Class::Stop => Verdict::Pause,
-    }
-}
-
-/// Puts the rows with an id after `last` first, in order, then the rest. `last` is the topic that failed last.
-#[must_use]
-pub fn rotate_after<T>(rows: Vec<T>, last: &str, id: impl Fn(&T) -> &str) -> Vec<T> {
-    let (after, before): (Vec<T>, Vec<T>) = rows.into_iter().partition(|r| id(r) > last);
-    after.into_iter().chain(before).collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_permanent_class_settles_and_a_transient_one_pauses() {
-        assert_eq!(verdict(Class::TopicGone), Verdict::Settled);
-        assert_eq!(verdict(Class::Drop), Verdict::Settled);
-        assert_eq!(verdict(Class::AlreadyDone), Verdict::Done);
-        assert_eq!(verdict(Class::Retry { after_secs: Some(7) }), Verdict::Wait(7));
-        assert_eq!(verdict(Class::Retry { after_secs: None }), Verdict::Pause);
-        assert_eq!(verdict(Class::Stop), Verdict::Pause);
-    }
-
-    #[test]
-    fn the_rows_after_the_failed_topic_come_first() {
-        let rows = vec!["a", "b", "c", "d"];
-        assert_eq!(rotate_after(rows.clone(), "b", |r| r), ["c", "d", "a", "b"]);
-        assert_eq!(rotate_after(rows.clone(), "d", |r| r), ["a", "b", "c", "d"]);
-        assert_eq!(rotate_after(rows.clone(), "", |r| r), rows);
-        assert_eq!(rotate_after(Vec::<&str>::new(), "b", |r| r), Vec::<&str>::new());
-    }
 
     #[test]
     fn a_list_without_the_emoji_gives_none() {
@@ -104,16 +40,6 @@ mod tests {
         assert_eq!(find_id(&list, Icon::Done), Some("d1"));
         assert_eq!(find_id(&list, Icon::Error), None);
         assert_eq!(find_id(&[], Icon::Working), None);
-    }
-
-    #[test]
-    fn the_list_is_fetched_once_and_again_only_after_a_failure_and_the_wait() {
-        assert!(fetch_due(false, 0, 10));
-        assert!(!fetch_due(true, 0, 10));
-        let at = retry_at(1_000);
-        assert!(!fetch_due(false, at, at - 1));
-        assert!(fetch_due(false, at, at));
-        assert_eq!(retry_at(i64::MAX), i64::MAX);
     }
 
     #[test]

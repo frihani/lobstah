@@ -3,7 +3,6 @@
 
 use lobstah_core::channel::route::{Content, Kind, MessageFacts};
 
-use crate::allow::UpdateFacts;
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -93,6 +92,16 @@ const SERVICE_KEYS: [&str; 17] = [
 
 /// The topic id of the General topic in a forum chat.
 const GENERAL_THREAD: i64 = 1;
+
+/// What the allowlist reads from one update. For a callback query `chat_id` is the chat of its message.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct UpdateFacts {
+    pub update_id: i64,
+    pub kind: Kind,
+    pub sender_id: Option<i64>,
+    pub sender_is_bot: bool,
+    pub chat_id: Option<i64>,
+}
 
 /// One update with what the router and the use cases need. The text is held only for a `Content::Text` message.
 /// `Debug` shows no text.

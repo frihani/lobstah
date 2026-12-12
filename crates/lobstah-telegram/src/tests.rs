@@ -6,6 +6,8 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use serde_json::{Value, json};
 
 use super::*;
+use crate::base::DEFAULT_BASE;
+use crate::envelope::{MAX_BODY_BYTES, MAX_DESCRIPTION_CHARS};
 
 pub(crate) const TOKEN: &str = "123456:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
 

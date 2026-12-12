@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use crate::allow::UpdateFacts;
+use crate::update::UpdateFacts;
 use serde::Deserialize;
 use serde_json::{Value, json};
 

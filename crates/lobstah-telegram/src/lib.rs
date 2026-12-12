@@ -3,7 +3,6 @@
 //! The token has no `Debug` and no `Display`. Only `Token::with_text` reads it, and only this crate can call it.
 //! No error text holds a URL, a token or a response body.
 
-pub mod allow;
 mod base;
 pub mod callback;
 mod cards;
@@ -26,20 +25,19 @@ mod topics;
 mod transport;
 mod update;
 
-pub use base::{API_BASE_ENV, BaseUrl, BaseUrlError, DEFAULT_BASE};
+pub use base::{API_BASE_ENV, BaseUrl, BaseUrlError};
 pub use cards::{Button, CardSend, keyboard_json, parse_keyboard};
 pub use client::{
     ALLOWED_UPDATES, Batch, BotClient, BotTransport, LONG_POLL_SECS, Me, UPDATES_LIMIT, UPDATES_LIMIT_ONE,
 };
-pub use deliver::TelegramChannel;
-pub use deliver_error::map_error;
-pub use deliver_in::{Stash, TelegramInbound};
-pub use envelope::{Envelope, MAX_BODY_BYTES, MAX_DESCRIPTION_CHARS};
+pub use deliver::{LIMITS, TelegramChannel};
+pub use deliver_in::TelegramInbound;
+pub use envelope::Envelope;
 pub use error::TelegramError;
 pub use token::{Token, TokenError, load_token};
-pub use topics::{MessageSent, SEND_TIMEOUT, TopicCreated};
-pub use transport::{CONNECT_TIMEOUT, GET_ME_TIMEOUT, GET_UPDATES_TIMEOUT, UreqTransport};
-pub use update::{CallbackFacts, Incoming, incoming};
+pub use topics::{MessageSent, TopicCreated};
+pub use transport::{GET_ME_TIMEOUT, GET_UPDATES_TIMEOUT, UreqTransport};
+pub use update::{CallbackFacts, Incoming, UpdateFacts, incoming};
 
 #[cfg(test)]
 mod deliver_in_tests;
