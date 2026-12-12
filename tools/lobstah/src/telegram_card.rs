@@ -17,12 +17,12 @@ use lobstah_telegram::callback;
 use lobstah_telegram::ids;
 use lobstah_telegram::{BotClient, BotTransport, CallbackFacts};
 
-use crate::telegram_command::{ALREADY_DONE, DONE, FAILED, lifecycle_error};
 use crate::telegram_handler::{Handler, SEND_FAILED, To};
 use crate::telegram_outbox::now_ms;
 use crate::telegram_permission::side;
 use crate::telegram_recover::list_pair;
 use crate::telegram_rows::{card_shown, tapped};
+use lobstah_chat::commands::{ALREADY_DONE, DONE, FAILED, lifecycle_error};
 
 /// The two direct client calls a card needs. A fake stands in for the network in tests.
 pub trait CardWire: Send + Sync {

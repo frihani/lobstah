@@ -26,7 +26,7 @@ pub const CONTROL: &str = "That message has characters Lobstah cannot send to Cl
 pub const EMPTY: &str = "That message is empty. Nothing was sent.";
 pub const TOO_LONG: &str = "That message is too long. Nothing was sent.";
 pub const FULL: &str = "This task has too many queued messages. Nothing was sent.";
-pub const RECOVER: &str = "Work in this task was interrupted. Run lobstah recover in a terminal. Nothing was sent.";
+pub use lobstah_chat::commands::RECOVER;
 pub const NOT_RUNNING: &str = "Claude is not running for this task. Nothing was sent.";
 pub const PASTE_FAILED: &str = "The message did not reach Claude. It stays queued.";
 pub const NOT_STORED: &str = "Your message was not stored. Send it again.";

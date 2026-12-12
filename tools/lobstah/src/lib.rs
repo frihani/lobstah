@@ -56,12 +56,10 @@ pub mod telegram_outbox;
 pub mod telegram_permission;
 mod telegram_photo;
 pub mod telegram_recover;
-pub mod telegram_restart;
 pub mod telegram_rows;
 pub mod telegram_summary;
 pub mod telegram_thread;
 pub mod telegram_typing;
-pub mod telegram_unlinked;
 #[cfg(test)]
 pub(crate) mod testdir;
 pub mod timefmt;

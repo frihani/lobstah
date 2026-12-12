@@ -2,6 +2,7 @@
 //!
 //! Every seam maps a neutral place to the thread number the use cases take. Thread 0 is General.
 
+use lobstah_chat::commands::Dispatch;
 use lobstah_chat::inbound::{Flows, LookupFailed};
 use lobstah_core::channel::Name;
 use lobstah_core::channel::ids::ActionId;
@@ -9,6 +10,7 @@ use lobstah_core::channel::surface::{MessageRef, SurfaceRef};
 use lobstah_tasks::ChannelSurfaces;
 use lobstah_telegram::{CallbackFacts, ids};
 
+use crate::telegram_command::WORDS;
 use crate::telegram_handler::{GENERAL, Handler, To};
 
 /// The topic number of a place. `None` for General, or for a thread that is not a number.
@@ -16,7 +18,7 @@ pub(crate) fn thread_of(at: &SurfaceRef) -> Option<i64> {
     ids::thread_id(&at.thread).filter(|t| *t != 0)
 }
 
-fn to(at: &SurfaceRef) -> To<'static> {
+pub(crate) fn to(at: &SurfaceRef) -> To<'static> {
     To::Thread(thread_of(at).unwrap_or(GENERAL))
 }
 
@@ -46,7 +48,9 @@ impl Flows for Handler {
     }
 
     fn run_command(&self, at: &SurfaceRef, name: Name, args: &str) {
-        self.command(at, name, args);
+        let channel = ids::CHANNEL;
+        let dispatch = Dispatch { label: channel.as_str(), words: &WORDS, flows: self, cases: self, log: &*self.log };
+        dispatch.run(at, name, args);
     }
 
     fn tap(&self, at: &SurfaceRef, on: &MessageRef, action: Option<&ActionId>, token: &str) {

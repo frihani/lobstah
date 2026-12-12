@@ -1,13 +1,14 @@
-//! The `/recover` command on Telegram: the topic lookup, and the calls into the neutral recover flow of `lobstah-chat`.
+//! The `/recover` command on Telegram: the list and the card calls into the neutral recover flow of `lobstah-chat`.
 //!
 //! The list, the card, the tap and every line are neutral, in `cards`. This file holds what is Telegram or wiring.
 use lobstah_chat::cards::{NONE_LINE, NOT_NEEDED, RecoverList, RecoverOffered, recover_list};
 use lobstah_core::channel::Outgoing;
-use lobstah_tasks::{ChannelSurfaces, TaskRecord};
+use lobstah_tasks::TaskRecord;
 use lobstah_telegram::ids;
 
-use crate::telegram_command::{FAILED, list_title};
-use crate::telegram_handler::{GENERAL, Handler, NO_TASK, To};
+use lobstah_chat::commands::{FAILED, list_title};
+
+use crate::telegram_handler::{Handler, To};
 
 /// The footer of the list, as the Telegram user reads it.
 pub const LIST_FOOT: &str = "Open a task's topic and send /recover to review it.";
@@ -29,16 +30,8 @@ pub(crate) fn list_pair(t: &TaskRecord) -> (String, String) {
 }
 
 impl Handler {
-    /// `/recover`: the list in General, the card or a plain line in a task topic.
-    pub(crate) fn recover_command(&self, thread: Option<i64>, unlinked: bool) {
-        let to = To::Thread(thread.unwrap_or(GENERAL));
-        match thread {
-            Some(thread) if !unlinked => self.recover_card(&to, thread),
-            _ => self.recover_list(&to),
-        }
-    }
-
-    fn recover_list(&self, to: &To<'_>) {
+    /// `/recover` in General or in a place with no task: the list.
+    pub(crate) fn recover_list(&self, to: &To<'_>) {
         match recover_list(self, LIST_FOOT) {
             RecoverList::Failed => self.say(to, FAILED),
             RecoverList::Empty => self.say(to, NONE_LINE),
@@ -46,14 +39,10 @@ impl Handler {
         }
     }
 
-    pub(crate) fn recover_card(&self, to: &To<'_>, thread: i64) {
+    /// `/recover` in a task topic: the card of the task `id`.
+    pub(crate) fn recover_card(&self, to: &To<'_>, thread: i64, id: &str) {
         let at = ids::surface(self.chat_id, thread);
-        let id = match self.store.task_of_thread(&at) {
-            Ok(Some(id)) => id,
-            Ok(None) => return self.say(to, NO_TASK),
-            Err(_) => return (self.log)("telegram: the topic lookup failed"),
-        };
-        match self.menu().offer_recover(self, &at, &id) {
+        match self.menu().offer_recover(self, &at, id) {
             RecoverOffered::Queued => {}
             RecoverOffered::NotNeeded => self.say(to, NOT_NEEDED),
             RecoverOffered::Failed => self.say(to, FAILED),

@@ -26,7 +26,7 @@ use crate::daemon::{DB_NAME, State, log_sink};
 use crate::doctor_telegram::{TOKEN_FILE_ENV, token_path};
 use crate::folders;
 use crate::paths::Dirs;
-use crate::telegram_command::UNKNOWN;
+use crate::telegram_command::{LOOKUP_FAILED, UNKNOWN};
 use crate::telegram_handler::Handler;
 use crate::telegram_handler::UNSUPPORTED;
 use crate::telegram_inbound::{Allowed, DbCursor};
@@ -107,7 +107,7 @@ impl Telegram {
             handler.send_recovery_summary(crate::telegram_outbox::now_ms());
             // no-mut: the loop polls it
             let mut inbound = TelegramInbound::new(BotClient::new(poll_transport));
-            let lines = Lines { unsupported: UNSUPPORTED, unknown: UNKNOWN, lookup_failed: "the topic lookup failed" };
+            let lines = Lines { unsupported: UNSUPPORTED, unknown: UNKNOWN, lookup_failed: LOOKUP_FAILED };
             let channel = ids::CHANNEL;
             let intake = Intake { label: channel.as_str(), allow: allowed.allow(), lines, flows: &handler, log: &*log };
             PollLoop {
