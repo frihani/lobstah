@@ -17,14 +17,14 @@ A local daemon keeps the task state in SQLite. You control a task from the termi
 
 ### Telegram
 
-A Telegram forum topic is a second control surface for a task. Telegram is off by default. After you confirm with `y`, `lobstah setup` writes `telegram.enabled`, `telegram.user_id`, `telegram.chat_id` and `telegram.poll: true`. Polling starts when the daemon restarts.
+A Telegram forum topic is a second control surface for a task. Telegram is on by default, as in the Go build, but the daemon polls only when both ids and a token file are set. After you confirm with `y`, `lobstah setup` writes `telegram.enabled`, `telegram.user_id` and `telegram.chat_id`. Polling starts when the daemon restarts.
 
 - A message in General creates a task and its topic. A message in a topic goes to Claude.
 - Claude's text shows in the topic as the turn runs. All text sent to Telegram passes redaction.
 - Commands: `/tasks`, `/new`, `/help`, `/status`, `/done`, `/archive`, `/reopen`, `/stop`, `/esc`, `/rename`, `/run`, `/recover` and `/restart`. Other slash commands go to Claude as typed.
 - A typing indicator shows while Claude works. The topic icon shows the task state.
 - After a daemon restart, General gets a summary of interrupted tasks.
-- Permission, question and plan cards let you answer from the phone. They are off by default (`telegram.permission_cards`). A card never offers always-allow. A card that ends loses its buttons. A waiting card moves to the terminal when you are active there.
+- Permission, question and plan cards let you answer from the phone. They are on by default and `telegram.permission_cards: false` turns them off. A card never offers always-allow. A card that ends loses its buttons. A waiting card moves to the terminal when you are active there.
 
 ### Not built
 
@@ -155,11 +155,11 @@ The daemon reads `config.yaml` in the config directory. A missing file means all
 | `tasks.archive_folder` | `true` | Move the folder when a task is archived. |
 | `tasks.archive_dir` | `{tasks}/archive/{yyyy}` | Archive location. Tokens: `{tasks}`, `{yyyy}`, `{mm}`. |
 | `tasks.rename_folder` | `true` | Rename the folder when a task is renamed. |
-| `telegram.enabled` | `false` | Turn Telegram on. |
-| `telegram.poll` | `false` | Start polling. Needs `enabled`, both ids and a token. `lobstah setup` sets it to true. |
+| `telegram.enabled` | `true` | Turn Telegram on. |
+| `telegram.poll` | `true` | Start polling. Needs `enabled`, both ids and a token; with any of them missing the daemon starts and does not poll. `false` turns polling off. |
 | `telegram.user_id` | unset | Your Telegram user id. |
 | `telegram.chat_id` | unset | The forum chat id. |
-| `telegram.permission_cards` | `false` | Answer permission requests from Telegram. |
+| `telegram.permission_cards` | `true` | Answer permission requests from Telegram. `false` turns the cards off. |
 | `telegram.token_file` | `~/.config/lobstah/telegram.token` | Path of the bot token file. |
 | `telegram.close_finished_topics_after` | `240h` | Age at which `maintain` closes the topic of a finished task. `0` turns it off. |
 | `recovery.terminal_presence` | `5m` | How long a terminal counts as active. `0` turns presence routing off. |

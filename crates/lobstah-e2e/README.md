@@ -387,7 +387,7 @@ The default sandbox sets `LOBSTAH_TELEGRAM_API_BASE` to `http://127.0.0.1:9`, a 
 4. t04: three 500 replies, then 200. `list`, a hook and `daemon.ping` work during the outage. The hook names an unknown task.
 5. t05: a 429 with `retry_after` 1 delays the next call by at least 1 s.
 6. t06: SIGTERM stops the daemon within 3 s while a long poll is open.
-7. t07: `enabled: false` makes no call. `enabled: true` without `poll: true` makes no call and logs that polling is off.
+7. t07: `enabled: false` makes no call. `poll: false` makes no call and logs that polling is off.
 
 ## Stage 29: Telegram topics and the outbox
 
@@ -443,7 +443,7 @@ Run with `make acceptance-stage31`. The file is `tests/telegram5.rs`, with its o
 4. A reply of 9000 characters arrives as three chunks of 4096, 4096 and 808 units, in order.
 5. `PreToolUse`, `PostToolUse`, `PreCompact`, `PostCompact` and a `Stop` with no text send nothing.
 6. Two `StopFailure` hooks send one alert without `disable_notification`, and the turn is ERROR.
-7. With `telegram.poll` off the fake gets no call. The queue itself is not read.
+7. With `telegram.poll: false` the fake gets no call. The queue itself is not read.
 
 ## Stage 32: slash commands
 
@@ -481,17 +481,17 @@ Run with `make acceptance-stage33`. The files are `tests/telegram8.rs` and `test
 1. a01: the card has two buttons, `Allow once` and `Deny`, and is not silent. A secret shows as `[redacted]`. A tap on `Allow once` makes the hook print the allow JSON. The buttons are cleared. A second tap is answered `Already answered.`.
 2. a02: `Deny` makes the hook print the deny JSON.
 3. a03: forged taps (unknown id, other thread, other message) are answered `Already answered.`. A foreign user and a foreign chat get no answer. The hook still waits until a real tap.
-4. a04: with `telegram.poll` off the hook prints nothing and the fake gets no `sendMessage`.
+4. a04: with `telegram.poll: false` the hook prints nothing and the fake gets no `sendMessage`.
 5. a05: with a 2 s test expiry the hook prints nothing. A later tap is answered `Already answered.`.
 6. a06: a `Stop` while pending cancels the interaction. The hook prints nothing.
-7. a07: with `telegram.permission_cards` off the hook prints nothing, no card is sent and the turn is not PERMISSION.
+7. a07: with `telegram.permission_cards: false` the hook prints nothing, no card is sent and the turn is not PERMISSION.
 8. `tests/telegram8b.rs` b1: a daemon restart ends the waiting hook with no decision. A tap on the old card is answered `Already answered.`. A new request after the restart gets a new card, and a tap allows.
 9. b2: one allow, one deny and one expiry with a fake secret and the word `zebrafruit` in the command. The card shows `[redacted]`. No request body holds the secret. The daemon log is not empty and holds neither value.
 The event reaching the daemon (`hook.event`) has no field in `task.list`, so it is covered by two unit tests in `tools/lobstah/src/hook_permission.rs`.
 `tests/telegram8c.rs` covers presence routing. A `tmux` wrapper script in the sandbox answers `list-clients` from a file and logs each query.
 10. p1: a client with input now makes the hook return at once with no output. The topic gets exactly one message, with no buttons and a redacted summary. The turn is not PERMISSION and the daemon asked tmux. Then a client with input 10000 s old gets a card with two buttons and no second note.
 11. p2: with `recovery.terminal_presence: 0` and a fresh client, the card arrives with buttons. No note is sent and the daemon starts no tmux query.
-12. p3: with `telegram.permission_cards` off the hook prints nothing and no message is sent. The daemon starts no tmux query.
+12. p3: with `telegram.permission_cards: false` the hook prints nothing and no message is sent. The daemon starts no tmux query.
 Not covered: a real Claude session and a real tmux client. The wrapper script answers the activity query.
 
 ## Stage 34: reopen card
@@ -589,7 +589,7 @@ Run `make acceptance-stage39`. The file is `tests/telegram14.rs`, with its own r
 3. p3: a file of 10485761 bytes, a missing file and a directory are refused with no call. A file of exactly 10485760 bytes is sent.
 4. p4: a task with no topic gets `INVALID_REQUEST` with the `task has no telegram topic yet: ` text. There is no `sendPhoto` and no second `createForumTopic`.
 5. p5: a deleted topic gives `INTERNAL`. The topic is not recreated and the photo is sent once.
-6. p6: with `telegram.poll` off, or with no Telegram config, the RPC and the CLI give `telegram is not connected` and no call is made.
+6. p6: with `telegram.poll: false`, or with no Telegram config, the RPC and the CLI give `telegram is not connected` and no call is made.
 7. p7: no `deleteForumTopic`. A non-empty daemon log holds no caption word, secret, file name, path or token. One failed `getUpdates` forces a log line.
 8. p8: the daemon restarts with another `telegram.chat_id`. The `sendPhoto` still carries the chat id of the stored topic row.
 
@@ -622,7 +622,7 @@ Run `make acceptance-stage41`. The target is `acceptance-stage41`. The file is `
 1. t1: a task with a topic whose turn is WORKING gets `sendChatAction` with action `typing`, chat id 22 and the topic thread id. Two calls arrive and their gap is between 3 s and 8 s.
 2. t2: after a `Stop` hook the count of `sendChatAction` calls stays the same for 6 s.
 3. t3: a task whose topic does not exist yet gets none. Twenty scripted `createForumTopic` failures keep the topic away. The test checks that no call got past them. A task completed with `task.complete` stops getting them.
-4. t4_m4: with `telegram.poll` false the fake bot gets no call at all, so no `sendChatAction` and no `setMyCommands`.
+4. t4_m4: with `telegram.poll: false` the fake bot gets no call at all, so no `sendChatAction` and no `setMyCommands`.
 5. t5: a fake 500 for `sendChatAction` does not stop a `Stop` reply from reaching the topic. No sent message holds the word `typing`.
 6. t5 (429): a 429 with `retry_after` 7 delays the next call by at least 6.7 s, measured from the recorded call times. The `Stop` reply arrives within 4 s.
 7. m1: one `setMyCommands` per scope (`all_private_chats`, then `default`). Both carry the 16 expected names, none from the never list. There is no `deleteMyCommands`.

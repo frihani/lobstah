@@ -20,7 +20,7 @@ const LIMIT: Duration = Duration::from_secs(30);
 const NOTE: &str = "Claude asks for permission in the terminal:";
 const CARD: &str = "Claude asks for permission:\n";
 const ON: &str = "telegram:\n  enabled: true\n  poll: true\n  permission_cards: true\n  user_id: 11\n  chat_id: 22\n";
-const OFF: &str = "telegram:\n  enabled: true\n  poll: true\n  user_id: 11\n  chat_id: 22\n";
+const OFF: &str = "telegram:\n  enabled: true\n  poll: true\n  permission_cards: false\n  user_id: 11\n  chat_id: 22\n";
 
 struct Rig<'a> {
     fake: &'a FakeBot,
@@ -114,7 +114,7 @@ fn rig(config: &str, body: impl FnOnce(&Rig)) {
     let start = json!({"hook_event_name": "SessionStart", "session_id": sid, "source": "startup"});
     assert_eq!(sb.hook(&id, &runtime_id, &start).unwrap(), Some(0));
     poll("LIVE", || (field(&sb, &id, "runtime") == "LIVE").then_some(()));
-    if config.contains("permission_cards") {
+    if config.contains("permission_cards: true") {
         poll("the topic", || fake.calls().iter().any(|c| c.method == "createForumTopic").then_some(()));
     }
     body(&Rig { fake: &fake, sb: &sb, id, runtime_id, sid });

@@ -47,6 +47,8 @@ pub struct On {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Fact {
     Off,
+    /// Enabled only by default: no `enabled` key, no token file, no ids.
+    NotSetUp,
     /// The config file has an error, so the block cannot be read.
     Unread,
     On(On),
@@ -84,6 +86,15 @@ fn call(path: &Path, uid: u32, base_env: Option<&str>) -> (Result<(), TokenError
     (Ok(()), api)
 }
 
+/// True when the `telegram:` block of the text has an `enabled:` key.
+fn has_enabled_key(text: &str) -> bool {
+    text.lines()
+        .skip_while(|l| l.trim_end() != "telegram:")
+        .skip(1)
+        .take_while(|l| l.is_empty() || l.starts_with([' ', '\t']))
+        .any(|l| l.trim_start().starts_with("enabled:"))
+}
+
 /// Reads the block, the token file and, when everything before it passes, calls `getMe` once.
 pub fn gather(config: &ConfigFact, lookup: impl Fn(&str) -> Option<OsString>, uid: u32) -> Fact {
     let Some(text) = config.doc.text.as_deref() else { return Fact::Off };
@@ -94,6 +105,9 @@ pub fn gather(config: &ConfigFact, lookup: impl Fn(&str) -> Option<OsString>, ui
     }
     let env = |n: &str| lookup(n).and_then(|v| v.into_string().ok());
     let path = token_path(&t, env(TOKEN_FILE_ENV), config.home.as_deref());
+    if !has_enabled_key(text) && !path.exists() && t.user_id == 0 && t.chat_id == 0 {
+        return Fact::NotSetUp;
+    }
     let (user_set, chat_set) = (t.user_id != 0, t.chat_id != 0);
     let (token, api) = if user_set && chat_set {
         call(&path, uid, env(API_BASE_ENV).as_deref())
@@ -158,18 +172,19 @@ fn api_check(on: &On) -> Check {
 
 fn poll_check(on: &On) -> Check {
     let state = if on.poll { "on" } else { "off, the daemon does not poll" };
-    Check::ok(NAME, format!("poll {state} (telegram.poll, a temporary build-out switch)"))
+    Check::ok(NAME, format!("poll {state} (telegram.poll, default on)"))
 }
 
 fn cards_check(on: &On) -> Check {
     let state = if on.cards { "on" } else { "off, the terminal asks" };
-    Check::ok(NAME, format!("permission cards {state} (telegram.permission_cards)"))
+    Check::ok(NAME, format!("permission cards {state} (telegram.permission_cards, default on)"))
 }
 
 /// The report lines of the Telegram block, in report order.
 pub fn checks(fact: &Fact) -> Vec<Check> {
     match fact {
         Fact::Off => vec![Check::skip(NAME, "disabled")],
+        Fact::NotSetUp => vec![Check::skip(NAME, "Telegram is not set up")],
         Fact::Unread => vec![Check::skip(NAME, "not checked, config.yaml has an error")],
         Fact::On(on) => vec![
             token_check(on),
@@ -232,10 +247,8 @@ mod tests {
     #[test]
     fn disabled_or_absent_is_one_skip_line() {
         let off = |t: &str| checks(&gather(&cfg(t), |_| None, 0));
-        for text in ["version: 1\n", "telegram:\n  enabled: false\n"] {
-            let list = off(text);
-            assert_eq!((list.len(), list[0].status, list[0].detail.as_str()), (1, Status::Skip, "disabled"));
-        }
+        let list = off("telegram:\n  enabled: false\n");
+        assert_eq!((list.len(), list[0].status, list[0].detail.as_str()), (1, Status::Skip, "disabled"));
         assert_eq!(off("telegram:\n  user_id: x\n")[0].detail, "not checked, config.yaml has an error");
     }
 
@@ -287,11 +300,55 @@ mod tests {
     #[test]
     fn the_poll_line_shows_the_setting() {
         let on = run("poll_on", 0o600, "user_id: 1\n  chat_id: 2\n  poll: true", Some("http://127.0.0.1:1"));
-        let off = run("poll_off", 0o600, IDS, Some("http://127.0.0.1:1"));
+        let off = run("poll_off", 0o600, "user_id: 1\n  chat_id: 2\n  poll: false", Some("http://127.0.0.1:1"));
+        let default = run("poll_default", 0o600, IDS, Some("http://127.0.0.1:1"));
         let poll = |l: &[Check]| {
             l.iter().find(|c| c.detail.starts_with("poll ")).map(|c| c.detail.clone()).unwrap_or_default()
         };
         assert!(poll(&on).starts_with("poll on"), "{}", poll(&on));
         assert!(poll(&off).starts_with("poll off"), "{}", poll(&off));
+        assert!(poll(&default).starts_with("poll on"), "{}", poll(&default));
+    }
+
+    #[test]
+    fn the_default_with_no_key_no_token_and_no_ids_is_one_not_set_up_line() {
+        let list = checks(&gather(&cfg("version: 1\n"), |_| None, 0));
+        assert_eq!((list.len(), list[0].status, list[0].detail.as_str()), (1, Status::Skip, "Telegram is not set up"));
+        let block = checks(&gather(&cfg("telegram:\n  poll: true\n"), |_| None, 0));
+        assert_eq!((block.len(), block[0].detail.as_str()), (1, "Telegram is not set up"));
+    }
+
+    #[test]
+    fn an_explicit_enabled_key_is_checked_even_with_nothing_set() {
+        for text in ["telegram:\n  enabled: true\n", "telegram:\n  poll: true\n  enabled: true\n"] {
+            let list = checks(&gather(&cfg(text), |_| None, 0));
+            assert_eq!(list.len(), 6, "{text}");
+            assert_eq!(list[0].status, Status::Fail, "{text}");
+        }
+        let list = checks(&gather(&cfg("telegram:\n  enabled: false\n"), |_| None, 0));
+        assert_eq!((list.len(), list[0].detail.as_str()), (1, "disabled"));
+    }
+
+    #[test]
+    fn any_one_of_token_user_id_or_chat_id_runs_the_checks_without_an_enabled_key() {
+        for text in ["telegram:\n  user_id: 1\n", "telegram:\n  chat_id: 2\n"] {
+            assert_eq!(checks(&gather(&cfg(text), |_| None, 0)).len(), 6, "{text}");
+        }
+        let d = dir("default_token");
+        let file = d.join("token");
+        fs::write(&file, format!("{TOKEN}\n")).unwrap();
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
+        let uid = fs::metadata(&file).unwrap().uid();
+        let f = file.into_os_string();
+        let lookup = move |n: &str| (n == TOKEN_FILE_ENV).then(|| f.clone());
+        let list = checks(&gather(&cfg("version: 1\n"), lookup, uid));
+        assert_eq!((list.len(), list[0].status), (6, Status::Ok));
+    }
+
+    #[test]
+    fn the_enabled_key_is_read_only_inside_the_telegram_block() {
+        assert!(has_enabled_key("telegram:\n  enabled: true\n"));
+        assert!(!has_enabled_key("other:\n  enabled: true\ntelegram:\n  poll: true\n"));
+        assert!(!has_enabled_key("telegram:\n  poll: true\nother:\n  enabled: true\n"));
     }
 }

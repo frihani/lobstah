@@ -349,13 +349,13 @@ mod tests {
     fn the_polling_decision_pings_only_for_an_enabled_polling_config() {
         let on = config::Telegram { enabled: true, poll: true, user_id: 7, chat_id: 22, ..Default::default() };
         let zero = config::Telegram { enabled: true, poll: true, ..Default::default() };
-        let off = config::Telegram { enabled: true, user_id: 7, chat_id: 22, ..Default::default() };
+        let off = config::Telegram { poll: false, user_id: 7, chat_id: 22, ..Default::default() };
         assert!(polling_now(&on, || true, || true));
         assert!(!polling_now(&on, || true, || false));
         assert!(!polling_now(&on, || false, || panic!("no ping when the token file fails")));
         assert!(!polling_now(&zero, || panic!("no read for zero ids"), || panic!("no ping for zero ids")));
         assert!(!polling_now(&off, || true, || panic!("no ping when poll is off")));
-        assert!(!polling_now(&config::Telegram::default(), || true, || panic!("no ping when disabled")));
+        assert!(!polling_now(&config::Telegram { enabled: false, ..on }, || true, || panic!("no ping when disabled")));
     }
 
     #[test]

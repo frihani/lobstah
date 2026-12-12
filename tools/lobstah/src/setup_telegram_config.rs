@@ -26,7 +26,7 @@ fn indent_of(line: &str) -> &str {
     &line[..line.len() - line.trim_start().len()]
 }
 
-/// Sets the keys, then reads the new text back with the daemon's parser. `poll` becomes true; a line that is already true stays as is.
+/// Sets the keys, then reads the new text back with the daemon's parser. An explicit `poll: false` becomes true; an absent or true `poll` is not written (the default is true).
 ///
 /// # Errors
 ///
@@ -149,14 +149,14 @@ mod tests {
     #[test]
     fn a_nested_key_is_left_alone() {
         let src = "telegram:\n  extra:\n    user_id: 5\n  user_id: 0\n";
-        let want = "telegram:\n  enabled: true\n  chat_id: 22\n  poll: true\n  extra:\n    user_id: 5\n  user_id: 7\n";
+        let want = "telegram:\n  enabled: true\n  chat_id: 22\n  extra:\n    user_id: 5\n  user_id: 7\n";
         assert_eq!(edit_checked(src, 7, 22), Ok(want.to_owned()));
     }
 
     #[test]
     fn a_quoted_key_is_the_same_key() {
         let src = "telegram:\n  \"user_id\": 5\n  enabled: false\n";
-        let want = "telegram:\n  chat_id: 22\n  poll: true\n  user_id: 7\n  enabled: true\n";
+        let want = "telegram:\n  chat_id: 22\n  user_id: 7\n  enabled: true\n";
         assert_eq!(edit_checked(src, 7, 22), Ok(want.to_owned()));
     }
 
@@ -174,8 +174,8 @@ mod tests {
     }
 
     #[test]
-    fn an_absent_poll_is_added_after_chat_id() {
-        let want = "telegram:\n  enabled: true\n  user_id: 7\n  chat_id: 22\n  poll: true\n  token_file: t\n";
+    fn an_absent_poll_is_not_written() {
+        let want = "telegram:\n  enabled: true\n  user_id: 7\n  chat_id: 22\n  token_file: t\n";
         assert_eq!(edit_checked("telegram:\n  token_file: t\n", 7, 22), Ok(want.to_owned()));
     }
 
@@ -211,7 +211,7 @@ mod tests {
 
     #[test]
     fn no_block_appends_one() {
-        let want = "telegram:\n  enabled: true\n  user_id: 7\n  chat_id: 22\n  poll: true\n";
+        let want = "telegram:\n  enabled: true\n  user_id: 7\n  chat_id: 22\n";
         assert_eq!(edit_checked("", 7, 22), Ok(want.to_owned()));
         assert_eq!(edit_checked("# note\n", 7, 22), Ok(format!("# note\n{want}")));
     }

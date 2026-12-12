@@ -18,7 +18,7 @@ const TOKEN: &str = "123456:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
 const SECRET: &str = "Bearer abcdef0123456789abcdef";
 const RAW: &str = "abcdef0123456789abcdef";
 const POLLING: &str = "telegram:\n  enabled: true\n  poll: true\n  user_id: 11\n  chat_id: 22\n";
-const NO_POLL: &str = "telegram:\n  enabled: true\n  user_id: 11\n  chat_id: 22\n";
+const NO_POLL: &str = "telegram:\n  enabled: true\n  poll: false\n  user_id: 11\n  chat_id: 22\n";
 const EMPTY: &str = r#"{"ok":true,"result":[]}"#;
 
 fn rig(fake: &FakeBot, config: &str, backoff_ms: u64) -> Option<Sandbox> {

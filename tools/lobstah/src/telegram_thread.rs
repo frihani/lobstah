@@ -180,7 +180,7 @@ pub fn prepare(dirs: &Dirs) -> Option<Telegram> {
         return None;
     }
     if !t.poll {
-        log("lobstah: telegram polling is off, set telegram.poll to true to start it");
+        log("lobstah: telegram polling is off, telegram.poll is false");
         return None;
     }
     if t.user_id == 0 || t.chat_id == 0 {
@@ -261,6 +261,30 @@ mod tests {
         for bad in ["", "x", "0", "-5", "1.5"] {
             assert_eq!(backoff_base(Some(bad), &base), Duration::from_secs(1), "{bad}");
         }
+    }
+
+    #[test]
+    fn default_enabled_without_ids_or_a_token_does_not_start_and_calls_nothing() {
+        let missing = "/nonexistent-dir/lobstah-token";
+        for (name, text) in [
+            ("none", "version: 1\n".to_owned()),
+            ("user_only", "telegram:\n  user_id: 1\n".to_owned()),
+            ("chat_only", "telegram:\n  chat_id: 2\n".to_owned()),
+            ("no_token", format!("telegram:\n  user_id: 1\n  chat_id: 2\n  token_file: {missing}\n")),
+        ] {
+            let dir = crate::testdir::TestDir::new();
+            std::fs::write(dir.0.join(folders::FILE_NAME), text).unwrap();
+            let dirs = Dirs { config: dir.0.clone(), state: dir.0.join("state") };
+            assert!(prepare(&dirs).is_none(), "{name}");
+        }
+    }
+
+    #[test]
+    fn an_explicit_false_poll_does_not_start() {
+        let dir = crate::testdir::TestDir::new();
+        let text = "telegram:\n  poll: false\n  user_id: 1\n  chat_id: 2\n  token_file: /nonexistent-dir/t\n";
+        std::fs::write(dir.0.join(folders::FILE_NAME), text).unwrap();
+        assert!(prepare(&Dirs { config: dir.0.clone(), state: dir.0.join("state") }).is_none());
     }
 
     #[test]

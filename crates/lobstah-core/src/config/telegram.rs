@@ -6,12 +6,13 @@ use alloc::string::String;
 use super::{Config, ConfigError, Scalar, boolean, scalar, text};
 
 /// The keys of the block. A zero or missing id means not set.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Telegram {
+    /// Default true, as in the Go build.
     pub enabled: bool,
-    /// A temporary build-out switch. The poll thread starts only when this is true. Default false.
+    /// The poll thread starts only when this is true. Default true. An explicit false turns polling off.
     pub poll: bool,
-    /// Permission cards for `PermissionRequest` hooks (SPEC 27). Default false: the hook then decides nothing.
+    /// Permission cards for `PermissionRequest` hooks (SPEC 27). Default true. An explicit false makes the hook decide nothing.
     pub permission_cards: bool,
     pub token_file: Option<String>,
     pub user_id: i64,
@@ -22,6 +23,22 @@ pub struct Telegram {
     pub close_finished_topics_after: Option<String>,
     /// Kept as written, unused.
     pub purge_finished_topics_after: Option<String>,
+}
+
+impl Default for Telegram {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            poll: true,
+            permission_cards: true,
+            token_file: None,
+            user_id: 0,
+            chat_id: 0,
+            ack_text: None,
+            close_finished_topics_after: None,
+            purge_finished_topics_after: None,
+        }
+    }
 }
 
 /// The sweep window when `close_finished_topics_after` is absent or unreadable: 240 hours.
@@ -74,13 +91,13 @@ pub(super) fn apply(
     }
     let t = config.telegram.clone();
     let telegram = match bit {
-        1 => Telegram { enabled: boolean(rest).map_err(at)?.unwrap_or(false), ..t },
+        1 => Telegram { enabled: boolean(rest).map_err(at)?.unwrap_or(true), ..t },
         2 => Telegram { token_file: text(rest).map_err(at)?, ..t },
         4 => Telegram { user_id: integer(rest).map_err(at)?.unwrap_or(0), ..t },
         8 => Telegram { chat_id: integer(rest).map_err(at)?.unwrap_or(0), ..t },
         16 => Telegram { ack_text: text(rest).map_err(at)?, ..t },
-        128 => Telegram { poll: boolean(rest).map_err(at)?.unwrap_or(false), ..t },
-        256 => Telegram { permission_cards: boolean(rest).map_err(at)?.unwrap_or(false), ..t },
+        128 => Telegram { poll: boolean(rest).map_err(at)?.unwrap_or(true), ..t },
+        256 => Telegram { permission_cards: boolean(rest).map_err(at)?.unwrap_or(true), ..t },
         32 => Telegram { close_finished_topics_after: text(rest).map_err(at)?, ..t },
         _ => Telegram { purge_finished_topics_after: text(rest).map_err(at)?, ..t },
     };

@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 const LABEL: &str = "acc-telegram";
 const TOKEN: &str = "123456:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
 const ME: &str = r#"{"ok":true,"result":{"id":7,"is_bot":true,"username":"fake_bot","extra":1}}"#;
-const ENABLED: &str = "telegram:\n  enabled: true\n  user_id: 11\n  chat_id: 22\n";
+const ENABLED: &str = "telegram:\n  enabled: true\n  poll: false\n  user_id: 11\n  chat_id: 22\n";
 
 struct Rig {
     sb: Sandbox,

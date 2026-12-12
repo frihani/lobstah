@@ -224,7 +224,7 @@ fn t06_sigterm_stops_the_daemon_within_three_seconds_during_an_open_long_poll() 
 fn t07_disabled_or_without_the_poll_switch_makes_no_call() {
     for (config, line) in [
         ("telegram:\n  enabled: false\n  poll: true\n  user_id: 11\n  chat_id: 22\n", None),
-        ("telegram:\n  enabled: true\n  user_id: 11\n  chat_id: 22\n", Some("telegram polling is off")),
+        ("telegram:\n  poll: false\n  user_id: 11\n  chat_id: 22\n", Some("telegram polling is off")),
         ("telegram:\n  enabled: true\n  poll: false\n  user_id: 11\n  chat_id: 22\n", Some("telegram polling is off")),
     ] {
         let fake = FakeBot::start(script(vec![])).unwrap();

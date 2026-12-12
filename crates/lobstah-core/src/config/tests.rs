@@ -235,7 +235,7 @@ fn the_telegram_block_is_read() {
 fn the_telegram_defaults_hold() {
     assert_eq!(parse("version: 1\n").unwrap().telegram, Telegram::default());
     let t = parse("telegram:\n  enabled:\n  user_id: ~\n  chat_id: 0\n").unwrap().telegram;
-    assert_eq!((t.enabled, t.user_id, t.chat_id, t.token_file), (false, 0, 0, None));
+    assert_eq!((t.enabled, t.user_id, t.chat_id, t.token_file), (true, 0, 0, None));
 }
 
 #[test]
@@ -259,17 +259,37 @@ fn the_close_after_key_reads_durations_and_falls_back_to_the_default() {
 }
 
 #[test]
-fn the_permission_cards_key_defaults_to_false_and_reads_true() {
-    assert!(!parse("telegram:\n  enabled: true\n").unwrap().telegram.permission_cards);
+fn the_three_telegram_switches_default_to_true() {
+    for text in ["version: 1\n", "telegram:\n  user_id: 1\n", "telegram:\n  enabled:\n  poll:\n  permission_cards:\n"] {
+        let t = parse(text).unwrap().telegram;
+        assert_eq!((t.enabled, t.poll, t.permission_cards), (true, true, true), "{text}");
+    }
+}
+
+#[test]
+fn an_explicit_false_turns_each_telegram_switch_off() {
+    let t = parse("telegram:\n  enabled: false\n").unwrap().telegram;
+    assert_eq!((t.enabled, t.poll, t.permission_cards), (false, true, true));
+    let t = parse("telegram:\n  poll: false\n").unwrap().telegram;
+    assert_eq!((t.enabled, t.poll, t.permission_cards), (true, false, true));
+    let t = parse("telegram:\n  permission_cards: false\n").unwrap().telegram;
+    assert_eq!((t.enabled, t.poll, t.permission_cards), (true, true, false));
+}
+
+#[test]
+fn the_permission_cards_key_reads_true_and_false() {
+    assert!(parse("telegram:\n  enabled: true\n").unwrap().telegram.permission_cards);
     assert!(parse("telegram:\n  permission_cards: true\n").unwrap().telegram.permission_cards);
+    assert!(!parse("telegram:\n  permission_cards: false\n").unwrap().telegram.permission_cards);
     assert_eq!(err("telegram:\n  permission_cards: maybe\n"), ("telegram.permission_cards", 2));
 }
 
 #[test]
-fn the_poll_key_defaults_to_false_and_reads_true() {
-    assert!(!parse("telegram:\n  enabled: true\n").unwrap().telegram.poll);
+fn the_poll_key_reads_true_and_false() {
+    assert!(parse("telegram:\n  enabled: true\n").unwrap().telegram.poll);
     assert!(parse("telegram:\n  enabled: true\n  poll: true\n").unwrap().telegram.poll);
-    assert!(!parse("telegram:\n  poll:\n").unwrap().telegram.poll);
+    assert!(!parse("telegram:\n  poll: false\n").unwrap().telegram.poll);
+    assert!(parse("telegram:\n  poll:\n").unwrap().telegram.poll);
     assert_eq!(err("telegram:\n  poll: maybe\n"), ("telegram.poll", 2));
     assert_eq!(err("telegram:\n  poll: true\n  poll: false\n"), ("telegram.poll", 3));
 }
