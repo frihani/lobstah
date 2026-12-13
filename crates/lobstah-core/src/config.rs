@@ -9,8 +9,10 @@ use core::fmt;
 
 use crate::folder;
 
+mod agent;
 mod recovery;
 mod telegram;
+pub use agent::{Agent, DEFAULT_USER_MAX_CHARS};
 pub use recovery::{Recovery, TERMINAL_PRESENCE_DEFAULT_S};
 pub use telegram::Telegram;
 
@@ -37,6 +39,7 @@ pub struct Config {
     pub rename_folder: Option<bool>,
     pub telegram: Telegram,
     pub recovery: Recovery,
+    pub agent: Agent,
 }
 
 /// A refused text. `key` is a key name or `file`. `line` is 1-based, or 0 for the whole file.
@@ -64,6 +67,7 @@ enum Section {
     Tasks,
     Telegram,
     Recovery,
+    Agent,
 }
 
 #[derive(Clone, Debug)]
@@ -72,10 +76,11 @@ struct State {
     child_indent: Option<usize>,
     /// Lines deeper than this belong to a block scalar and may hold anything.
     block_above: Option<usize>,
-    seen: [bool; 4],
+    seen: [bool; 5],
     keys: u8,
     recovery_keys: u8,
     telegram_keys: u16,
+    agent_keys: u16,
     config: Config,
 }
 
@@ -245,8 +250,9 @@ fn open_section(st: State, key: &str, rest: &str, line: usize) -> Result<State, 
         "workspace" => (Section::Workspace, "workspace", 0),
         "tasks" => (Section::Tasks, "tasks", 1),
         "telegram" => (Section::Telegram, "telegram", 2),
-        // An inline `recovery:` value is ignored, as before the section was read. A repeated map section is an error, as for the others.
+        // An inline `recovery:` or `agent:` value is ignored, as before the section was read. A repeated map section is an error, as for the others.
         "recovery" if !inline => (Section::Recovery, "recovery", 3),
+        "agent" if !inline => (Section::Agent, "agent", 4),
         _ => {
             let block_above = is_block(rest).then_some(0);
             return Ok(State { section: Section::Unknown, child_indent: None, block_above, ..st });
@@ -290,6 +296,7 @@ fn step(st: State, line: usize, raw: &str) -> Result<State, ConfigError> {
         Section::Workspace => "workspace",
         Section::Telegram => "telegram",
         Section::Recovery => "recovery",
+        Section::Agent => "agent",
         _ => "tasks",
     };
     if st.section == Section::Unknown {
@@ -306,6 +313,10 @@ fn step(st: State, line: usize, raw: &str) -> Result<State, ConfigError> {
     if st.section == Section::Telegram {
         let (config, telegram_keys) = telegram::apply(st.config, st.telegram_keys, key, rest, line)?;
         return Ok(State { child_indent: Some(child), block_above, config, telegram_keys, ..st });
+    }
+    if st.section == Section::Agent {
+        let (config, agent_keys) = agent::apply(st.config, st.agent_keys, key, rest, line)?;
+        return Ok(State { child_indent: Some(child), block_above, config, agent_keys, ..st });
     }
     if st.section == Section::Recovery {
         let (config, recovery_keys) = recovery::apply(st.config, st.recovery_keys, key, rest, line)?;
@@ -330,14 +341,19 @@ pub fn parse(source: &str) -> Result<Config, ConfigError> {
         section: Section::Unknown,
         child_indent: None,
         block_above: None,
-        seen: [false; 4],
+        seen: [false; 5],
         keys: 0,
         recovery_keys: 0,
         telegram_keys: 0,
+        agent_keys: 0,
         config: Config::default(),
     };
-    source.lines().enumerate().try_fold(start, |st, (i, raw)| step(st, i + 1, raw)).map(|st| st.config)
+    let st = source.lines().enumerate().try_fold(start, |st, (i, raw)| step(st, i + 1, raw))?;
+    agent::validate(&st.config.agent)?;
+    Ok(st.config)
 }
 
+#[cfg(test)]
+mod agent_tests;
 #[cfg(test)]
 mod tests;

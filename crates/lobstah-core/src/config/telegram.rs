@@ -56,7 +56,7 @@ impl Telegram {
 }
 
 /// `None` means use the default: a null or a blank value.
-fn integer(rest: &str) -> Result<Option<i64>, &'static str> {
+pub(super) fn integer(rest: &str) -> Result<Option<i64>, &'static str> {
     const WHOLE: &str = "the value must be a whole number";
     match scalar(rest)? {
         Scalar::Null => Ok(None),

@@ -16,7 +16,7 @@ fn err(text: &str) -> (&'static str, usize) {
 const REAL: &str = "\
 # managed by hand
 version: 1
-agent:
+notes_block:
   identity: true   # on
   notes: |
     tasks: not a key
@@ -64,7 +64,7 @@ fn an_empty_text_gives_the_empty_config() {
 
 #[test]
 fn a_known_key_under_an_unknown_section_is_ignored() {
-    assert_eq!(parse("agent:\n  tasks: x\n  workspace: y\n"), Ok(Config::default()));
+    assert_eq!(parse("extras:\n  tasks: x\n  workspace: y\n"), Ok(Config::default()));
 }
 
 #[test]

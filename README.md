@@ -163,6 +163,14 @@ The daemon reads `config.yaml` in the config directory. A missing file means all
 | `telegram.token_file` | `~/.config/lobstah/telegram.token` | Path of the bot token file. |
 | `telegram.close_finished_topics_after` | `240h` | Age at which `maintain` closes the topic of a finished task. `0` turns it off. |
 | `recovery.terminal_presence` | `5m` | How long a terminal counts as active. `0` turns presence routing off. |
+| `agent.workspace` | `<config dir>/workspace` | Folder of the agent files. `LOBSTAH_AGENT_WORKSPACE` overrides it. Read by the snapshot loader; no hook uses it yet. |
+| `agent.identity` | `true` | Turn the session-start snapshot on. |
+| `agent.long_term_memory` | `true` | Include `MEMORY.md`. |
+| `agent.daily_memory_days` | `2` | Days of `memory/YYYY-MM-DD.md`, today first. `0` means none. Not negative. |
+| `agent.related_work` | `true` | Kept, nothing reads it yet. |
+| `agent.bootstrap_max_chars` | `20000` | Most characters from one file. At least 1 when `identity` is on. |
+| `agent.user_max_chars` | `4000` | Most characters from `USER.md`. At least 1 when `identity` is on. |
+| `agent.bootstrap_total_max_chars` | `60000` | Most characters from all files. At least `bootstrap_max_chars` when `identity` is on. |
 
 The bot token lives in its own file, never in `config.yaml`. The file must have mode `0600`. `LOBSTAH_TELEGRAM_TOKEN_FILE` overrides `telegram.token_file`.
 

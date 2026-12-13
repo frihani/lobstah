@@ -1,5 +1,6 @@
 //! Lobstah: a local task and session manager for Claude Code. The surfaces: CLI, daemon and their helpers.
 
+pub mod agent_files;
 pub mod cli;
 pub mod current;
 pub mod daemon;
