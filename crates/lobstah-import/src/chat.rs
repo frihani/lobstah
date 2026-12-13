@@ -41,6 +41,11 @@ pub struct ChatPlan {
 }
 
 impl ChatPlan {
+    /// The plan of an import that leaves the chat data out: no surface, no cursor, nothing to print.
+    pub fn left_out() -> Self {
+        Self { rows: ChatImport::default(), skipped: 0, silent: true, offset: Err("left out".to_owned()) }
+    }
+
     /// The number of surfaces to write.
     pub fn surfaces(&self) -> usize {
         self.rows.surfaces.len()

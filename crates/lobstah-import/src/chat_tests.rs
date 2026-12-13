@@ -195,3 +195,50 @@ fn a_failed_surface_write_leaves_no_task_table_or_cursor() {
 fn place(chat: i64, thread: i64) -> SurfaceRef {
     SurfaceRef { channel: TG, area: AreaId::from_number(chat), thread: ThreadId::from_number(thread) }
 }
+
+fn run_no_chat(t: &TestDir, mode: Mode, on_invalid: OnInvalid) -> Result<Report, ImportError> {
+    run_with(&opts(t, mode, on_invalid), &Fake(false), Chat::Leave)
+}
+
+#[test]
+fn no_chat_writes_no_surface_and_no_cursor_but_copies_the_raw_tables() {
+    let t = source(&both());
+    let report = run_no_chat(&t, Mode::Apply, OnInvalid::Abort).unwrap();
+    let lines = report.lines();
+    assert!(lines.contains(&"telegram data left out: --no-chat".to_owned()), "{lines:?}");
+    assert!(!lines.iter().any(|l| l.starts_with("telegram surfaces")), "{lines:?}");
+    assert_eq!(rows(&t, "SELECT CAST(count(*) AS TEXT) FROM channel_surfaces"), ["0"]);
+    assert_eq!(store(&t).cursor(&TG).unwrap(), None);
+    assert_eq!(rows(&t, "SELECT CAST(count(*) AS TEXT) FROM import_go_telegram_topics"), ["2"]);
+    assert_eq!(
+        rows(&t, "SELECT key FROM import_go_daemon_state WHERE key = 'telegram_update_offset'"),
+        ["telegram_update_offset"]
+    );
+    assert_eq!(rows(&t, "SELECT CAST(count(*) AS TEXT) FROM tasks"), ["2"]);
+}
+
+#[test]
+fn no_chat_with_a_dry_run_writes_nothing_and_prints_the_line() {
+    let t = source(&both());
+    let lines = run_no_chat(&t, Mode::DryRun, OnInvalid::Abort).unwrap().lines();
+    assert!(lines.contains(&"telegram data left out: --no-chat".to_owned()), "{lines:?}");
+    assert_eq!(lines.last().map(String::as_str), Some("dry run: nothing was written"));
+    assert!(!t.join("state").exists());
+}
+
+#[test]
+fn no_chat_works_with_skip_invalid() {
+    let t = source(&both());
+    let report = run_no_chat(&t, Mode::Apply, OnInvalid::Skip).unwrap();
+    assert!(report.lines().contains(&"telegram data left out: --no-chat".to_owned()));
+    assert_eq!(rows(&t, "SELECT CAST(count(*) AS TEXT) FROM channel_surfaces"), ["0"]);
+}
+
+#[test]
+fn the_default_import_still_carries_surfaces_and_cursor() {
+    let t = source(&both());
+    let report = apply(&t).unwrap();
+    assert!(!report.lines().iter().any(|l| l.contains("left out")), "{:?}", report.lines());
+    assert_eq!(rows(&t, "SELECT CAST(count(*) AS TEXT) FROM channel_surfaces"), ["2"]);
+    assert_eq!(store(&t).cursor(&TG).unwrap().as_deref(), Some("4242"));
+}

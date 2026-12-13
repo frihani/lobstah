@@ -68,7 +68,7 @@ lobstah reopen <task...>                 # back to open, session not restarted
 lobstah delete [<task...>] [--yes] [--json]   # remove rows and session, keep the folder, ask first
 lobstah purge [--yes] [--json]           # delete finished tasks never prompted, ask first
 lobstah keep [<task...>] [--json]        # make the task folder and task.md, print the path
-lobstah import --from <db> [--dry-run] [--skip-invalid]   # copy tasks and history once
+lobstah import --from <db> [--dry-run] [--skip-invalid] [--no-chat]   # copy tasks and history once
 ```
 
 `--force` stops a task while Claude is working. `--current` uses the task of this terminal. Lobstah sets `--resume` itself, so `new` refuses it in the Claude arguments.
@@ -125,7 +125,7 @@ lobstah runtime --task-id <id> --runtime-id <id> -- <claude...>   # run Claude i
 - `esc --restart` also stops and resumes the session, for a session that hangs.
 - `delete` and `purge` keep the task folder. `purge` skips imported tasks and tasks with a folder.
 - `delete --yes` needs a task. Without a terminal and without `--yes`, `delete` and `purge` change nothing.
-- `import` copies into a new `state.db`. It stops when a daemon runs, and it refuses a target that already holds tasks. `--dry-run` writes nothing.
+- `import` copies into a new `state.db`. It stops when a daemon runs, and it refuses a target that already holds tasks. `--dry-run` writes nothing. `--no-chat` leaves out the Telegram topics and the update offset.
 - A daemon start or stop never kills a tmux session.
 - `sync` never kills or creates a session.
 - The daemon writes `claude-settings.json` in the config directory at start.

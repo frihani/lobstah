@@ -31,6 +31,14 @@ pub enum Mode {
     DryRun,
 }
 
+/// Whether the import carries the Telegram rows of the Go file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Chat {
+    Carry,
+    /// Write no surface and no cursor. The raw `import_go_` tables are still copied.
+    Leave,
+}
+
 pub struct Options {
     /// The original database file.
     pub from: PathBuf,
@@ -70,6 +78,7 @@ pub struct Report {
     pub warnings: Vec<String>,
     /// The Telegram surfaces, skipped topic rows and offset. `None` when the Go file has no topic and no offset row.
     pub telegram: Option<TelegramReport>,
+    pub chat: Chat,
 }
 
 /// What the import does with the Telegram rows of the Go file.
@@ -115,7 +124,8 @@ impl Report {
     pub fn lines(&self) -> Vec<String> {
         let rows: usize = self.tables.iter().map(|(_, n)| n).sum();
         let skipped = self.skipped.iter().map(|s| format!("skipped task {s}"));
-        let telegram = self.telegram.iter().flat_map(TelegramReport::lines);
+        let left_out = (self.chat == Chat::Leave).then(|| "telegram data left out: --no-chat".to_owned());
+        let telegram = self.telegram.iter().flat_map(TelegramReport::lines).chain(left_out);
         match self.mode {
             Mode::Apply => skipped
                 .chain([format!("tasks imported: {}", self.tasks), format!("history rows copied: {rows}")])
@@ -190,6 +200,15 @@ fn verify(
 /// Fails with an [`ImportError`] for each refusal, an invalid task without skip, any file or database
 /// error, and a failed verification.
 pub fn run(opts: &Options, probe: &dyn Probe) -> Result<Report, ImportError> {
+    run_with(opts, probe, Chat::Carry)
+}
+
+/// Runs the import like [`run`], with a choice about the Telegram rows.
+///
+/// # Errors
+///
+/// The same as [`run`].
+pub fn run_with(opts: &Options, probe: &dyn Probe, chat_mode: Chat) -> Result<Report, ImportError> {
     source::clear_stale(&opts.state_dir)?;
     let snap = source::read(&opts.from, &opts.state_dir)?;
     match probe.any_session() {
@@ -203,7 +222,10 @@ pub fn run(opts: &Options, probe: &dyn Probe) -> Result<Report, ImportError> {
         check_empty(&SqliteStore::open(&db_path).map_err(store_err)?, &db_path)?;
     }
     let plan = plan::build(&snap, opts.on_invalid)?;
-    let chat = chat::plan(&snap.topics, snap.offset.as_deref(), &plan.tasks);
+    let chat = match chat_mode {
+        Chat::Carry => chat::plan(&snap.topics, snap.offset.as_deref(), &plan.tasks),
+        Chat::Leave => ChatPlan::left_out(),
+    };
     let tables: Vec<(String, usize)> = snap.history.iter().map(|h| (h.name.clone(), h.rows.len())).collect();
     let report = Report {
         mode: opts.mode,
@@ -212,6 +234,7 @@ pub fn run(opts: &Options, probe: &dyn Probe) -> Result<Report, ImportError> {
         skipped: plan.skipped.iter().map(|(id, why)| format!("{id}: {why}")).collect(),
         socket: opts.socket.clone(),
         warnings: plan.tasks.iter().filter_map(warning).collect(),
+        chat: chat_mode,
         telegram: (!chat.silent).then(|| TelegramReport {
             surfaces: chat.surfaces(),
             skipped: chat.skipped,

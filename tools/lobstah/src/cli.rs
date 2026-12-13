@@ -127,6 +127,9 @@ enum Command {
         /// Skip a task that cannot be imported instead of stopping
         #[arg(long)]
         skip_invalid: bool,
+        /// Leave out the Telegram topics and the update offset
+        #[arg(long)]
+        no_chat: bool,
     },
     /// Install the daemon as a launchd agent (macOS) or a systemd user unit (Linux)
     Setup {
@@ -301,8 +304,10 @@ fn execute(
                 output::line(out, &format!("Run `lobstah attach {id}` to join the session."))?;
             }
         }
-        Command::Import { from, dry_run, skip_invalid } => {
-            importer::run(out, &resolve_dirs()?, from, importer::mode(*dry_run), importer::on_invalid(*skip_invalid))?;
+        Command::Import { from, dry_run, skip_invalid, no_chat } => {
+            let (mode, invalid, chat) =
+                (importer::mode(*dry_run), importer::on_invalid(*skip_invalid), importer::chat(*no_chat));
+            importer::run(out, &resolve_dirs()?, from, mode, invalid, chat)?;
         }
         Command::Setup { label, dry_run, remove, non_interactive } => {
             let (action, mode) = (setup_run::action(*remove), setup_run::mode(*dry_run));

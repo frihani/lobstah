@@ -7,7 +7,7 @@ use std::io::{self, Write};
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 
-use lobstah_import::{Mode, OnInvalid, Options};
+use lobstah_import::{Chat, Mode, OnInvalid, Options};
 use lobstah_tmux::TmuxClient;
 use rustix::fs::{FlockOperation, flock};
 use rustix::io::Errno;
@@ -24,6 +24,11 @@ pub fn mode(dry_run: bool) -> Mode {
 /// `--skip-invalid` as a choice.
 pub fn on_invalid(skip: bool) -> OnInvalid {
     if skip { OnInvalid::Skip } else { OnInvalid::Abort }
+}
+
+/// `--no-chat` as a choice.
+pub fn chat(no_chat: bool) -> Chat {
+    if no_chat { Chat::Leave } else { Chat::Carry }
 }
 
 const LOCK_NAME: &str = "daemon.lock";
@@ -91,13 +96,14 @@ pub fn run(
     from: &Path,
     mode: Mode,
     on_invalid: OnInvalid,
+    chat: Chat,
 ) -> Result<(), Box<dyn Error>> {
     let _held = lock_target(&dirs.state)?;
     let _source_lock = check_source_lock(from, &dirs.state)?;
     let socket = Settings::resolve(|n| std::env::var(n).ok()).tmux_socket;
     let tmux = TmuxClient::new("tmux", &socket);
     let opts = Options { from: from.to_path_buf(), state_dir: dirs.state.clone(), socket, mode, on_invalid };
-    let report = lobstah_import::run(&opts, &tmux)?;
+    let report = lobstah_import::run_with(&opts, &tmux, chat)?;
     for line in report.lines() {
         output::line(out, &line)?;
     }
@@ -114,5 +120,7 @@ mod tests {
         assert_eq!(mode(false), Mode::Apply);
         assert_eq!(on_invalid(true), OnInvalid::Skip);
         assert_eq!(on_invalid(false), OnInvalid::Abort);
+        assert_eq!(chat(true), Chat::Leave);
+        assert_eq!(chat(false), Chat::Carry);
     }
 }
