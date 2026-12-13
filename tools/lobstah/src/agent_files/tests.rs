@@ -61,7 +61,7 @@ fn a_name_that_leaves_the_root_reads_as_missing() {
 
 #[cfg(unix)]
 #[test]
-fn a_link_that_points_outside_the_root_reads_as_missing() {
+fn a_link_that_points_outside_the_root_is_followed_as_in_go() {
     let t = TestDir::new();
     write(&t.0, "outside.md", "secret text");
     let root = t.0.join("ws");
@@ -70,8 +70,8 @@ fn a_link_that_points_outside_the_root_reads_as_missing() {
     write(&root, "real.md", "inside");
     std::os::unix::fs::symlink(root.join("real.md"), root.join("IDENTITY.md")).unwrap();
     let got = read_files(&Agent::default(), &root, &days());
-    assert_eq!(names(&got), ["IDENTITY.md"]);
-    assert_eq!(got[0].1, "inside");
+    assert_eq!(names(&got), ["IDENTITY.md", "SOUL.md"]);
+    assert_eq!((got[0].1.as_str(), got[1].1.as_str()), ("inside", "secret text"));
 }
 
 #[test]

@@ -1,7 +1,7 @@
 //! Reads the agent workspace files for the session-start snapshot (SPEC 21). Reading is the only effect.
 //!
-//! A name never leaves the workspace root: a `..` part, an absolute name or a link that points
-//! outside the root reads as a missing file. The text of a file is never printed or logged here.
+//! A name never leaves the workspace root by its own text: a `..` part or an absolute name reads as a
+//! missing file. A link is followed, as in the Go build. The text of a file is never printed or logged here.
 
 use std::fs::File;
 use std::io::Read;
@@ -39,15 +39,14 @@ pub fn workspace_root(config: &Agent, env: Option<&str>, home: Option<&str>, con
 }
 
 /// The text of one file under `root`, at most `limit_bytes` of it. `None` for a missing file, a file
-/// that is not a regular file, or a path that leaves the root.
+/// that is not a regular file, or a name with a `..` or absolute part. Links are followed.
 fn read_one(root: &Path, name: &str, limit_bytes: usize) -> Option<String> {
     let rel = Path::new(name);
     if !rel.components().all(|c| matches!(c, Component::Normal(_))) {
         return None;
     }
-    let base = root.canonicalize().ok()?;
-    let path = base.join(rel).canonicalize().ok()?;
-    if !path.starts_with(&base) || !path.metadata().ok()?.is_file() {
+    let path = root.join(rel);
+    if !path.metadata().ok()?.is_file() {
         return None;
     }
     let mut bytes = Vec::new(); // no-mut: read_to_end fills it

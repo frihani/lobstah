@@ -5,7 +5,7 @@ use std::fs::{self, DirBuilder, File, OpenOptions, Permissions};
 use std::io::{self, BufReader, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -103,8 +103,31 @@ pub struct Info {
     pub socket: String,
 }
 
+/// What the SessionStart output needs, read once at daemon start. A test State has none.
+pub struct StartFacts {
+    pub config: PathBuf,
+    pub tz: Option<String>,
+    pub home: Option<String>,
+    pub identity: Option<String>,
+    pub workspace: Option<String>,
+}
+
+impl StartFacts {
+    /// Reads the four values once. `get` is the environment lookup.
+    pub fn capture(config: &Path, get: impl Fn(&str) -> Option<String>) -> Self {
+        Self {
+            config: config.to_path_buf(),
+            tz: get("TZ"),
+            home: get("HOME"),
+            identity: get(crate::hook_permission::start::IDENTITY_ENV),
+            workspace: get(crate::agent_files::WORKSPACE_ENV),
+        }
+    }
+}
+
 /// Everything a connection handler reads.
 pub struct State {
+    pub(crate) start: Option<StartFacts>,
     tasks: Tasks,
     info: Info,
     search: Option<Search>,
@@ -130,7 +153,13 @@ impl State {
             started_at: timefmt::now_rfc3339(),
             socket: socket.to_string_lossy().into_owned(),
         };
-        Self { tasks, info, search: None, photo: std::sync::OnceLock::new() }
+        Self { tasks, info, search: None, start: None, photo: std::sync::OnceLock::new() }
+    }
+
+    /// Sets the SessionStart facts. Only `run` calls this.
+    #[must_use]
+    pub fn with_start_facts(self, start: StartFacts) -> Self {
+        Self { start: Some(start), ..self }
     }
 
     /// Turns on the search index methods.
@@ -335,7 +364,8 @@ pub fn run(dirs: &Dirs, exe: &Path) -> Result<(), DaemonError> {
     for signal in [SIGTERM, SIGINT] {
         signal_hook::flag::register(signal, Arc::clone(&stop))?;
     }
-    let state = State::new(tasks, &socket);
+    let facts = StartFacts::capture(&dirs.config, |name| std::env::var(name).ok());
+    let state = State::new(tasks, &socket).with_start_facts(facts);
     let state = Arc::new(match search {
         Some(s) => state.with_search(s),
         None => state,

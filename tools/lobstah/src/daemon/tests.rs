@@ -367,3 +367,39 @@ fn the_reminder_view_omits_empty_fields_and_strips_the_wrapper() {
     assert_eq!(rest["reminders"].as_array().unwrap().len(), 1, "{rest}");
     assert_eq!(code(&ask(&s, "reminder.cancel", &json!({"id": id}))), Some(ErrorCode::AlreadyResolved));
 }
+
+/// A folder with a config file that turns the identity on and a workspace with an identity file.
+fn start_folder(dir: &Path) -> PathBuf {
+    let cfg = dir.join("home/.config/lobstah");
+    let ws = dir.join("home/ws");
+    std::fs::create_dir_all(&cfg).unwrap();
+    std::fs::create_dir_all(&ws).unwrap();
+    std::fs::write(cfg.join("config.yaml"), format!("agent:\n  identity: true\n  workspace: {}\n", ws.display()))
+        .unwrap();
+    std::fs::write(ws.join("IDENTITY.md"), "- Name: Pat Test").unwrap();
+    cfg
+}
+
+fn start_reply(s: &State) -> Value {
+    let task = task_of(s, "one");
+    hook(s, &task, "SessionStart").result.unwrap()
+}
+
+#[test]
+fn session_start_has_no_context_without_start_facts() {
+    let dir = TestDir::new();
+    let _folder = start_folder(&dir.0);
+    let s = state_with(&["one"]);
+    assert_eq!(start_reply(&s), json!({"output": {}}));
+}
+
+#[test]
+fn session_start_reads_the_context_from_the_stored_folder() {
+    let dir = TestDir::new();
+    let cfg = start_folder(&dir.0);
+    let facts = StartFacts::capture(&cfg, |name| (name == "TZ").then(String::new));
+    let s = state_with(&["one"]).with_start_facts(facts);
+    let reply = start_reply(&s);
+    let text = reply["output"]["hookSpecificOutput"]["additionalContext"].as_str().unwrap_or_default();
+    assert!(text.contains("Pat Test"), "{reply}");
+}

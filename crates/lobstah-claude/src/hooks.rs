@@ -1,13 +1,14 @@
 //! The `lobstah hook` command: Claude hook events go from stdin to the daemon.
 //!
 //! Hook events are the only source of truth about what Claude does.
-//! The command always exits 0, so a broken daemon never blocks Claude. It prints nothing.
-//! The spec defines no hook output for `SessionStart`, `UserPromptSubmit` and `Stop`.
+//! The command always exits 0, so a broken daemon never blocks Claude.
+//! `SessionStart` and the first `UserPromptSubmit` get hook output from the daemon reply (SPEC 15, 21):
+//! the agent snapshot, the session title and the task folder, as `additionalContext`. `Stop` has none.
 
 use std::ffi::OsString;
 use std::fmt;
 use std::io::Read;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
@@ -130,6 +131,22 @@ fn slim(event: &Value) -> Value {
         }),
         _ => json!({"hook_event_name": name, "session_id": session}),
     }
+}
+
+/// Sends one parsed event and returns the `output` of the daemon reply: the hook JSON to print, or `None`.
+///
+/// # Errors
+///
+/// Fails like [`send_event`].
+pub fn send_event_output(
+    socket: &Path,
+    env: &HookEnv,
+    event: &Value,
+    timeout: Duration,
+) -> Result<Option<Value>, HookError> {
+    let params = json!({"task_id": env.task_id, "runtime_id": env.runtime_id, "event": slim(event)});
+    let reply = call_value(socket.to_path_buf(), METHOD, params, timeout)?;
+    Ok(reply.get("output").filter(|o| o.get("hookSpecificOutput").is_some()).cloned())
 }
 
 /// Sends the event on `stdin` to the daemon.
