@@ -3,7 +3,9 @@
 /// `-v` becomes `--version`. Any other first argument that starts with `-`, except the help and version flags, runs `new`.
 pub(super) fn rewrite(args: &[String]) -> Vec<String> {
     match args.split_first() {
-        Some((first, rest)) if first == "-v" => std::iter::once("--version".to_owned()).chain(rest.iter().cloned()).collect(),
+        Some((first, rest)) if first == "-v" => {
+            std::iter::once("--version".to_owned()).chain(rest.iter().cloned()).collect()
+        }
         Some((first, _)) if first.starts_with('-') && !is_builtin(first) => {
             std::iter::once("new".to_owned()).chain(args.iter().cloned()).collect()
         }

@@ -13,8 +13,8 @@ pub(crate) fn check(id: &str) -> Result<(), Usage> {
 }
 
 /// The `task.create` params with the adopted session id added when there is one.
-pub(crate) fn with_adopt(mut params: Value, adopt: Option<&str>) -> Value {
-    // no-mut: the id is added to the params
+pub(crate) fn with_adopt(base: Value, adopt: Option<&str>) -> Value {
+    let mut params = base; // no-mut: the id is added to the params
     if let Some(id) = adopt {
         params["adopt_session_id"] = json!(id.trim());
     }
