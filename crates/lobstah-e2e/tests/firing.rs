@@ -135,7 +135,10 @@ fn remind(sb: &Sandbox, t: &Task, text: &str, due: &str, recur: &str) -> Value {
 }
 
 fn maintain(sb: &Sandbox, args: &[&str]) -> Output {
-    let all: Vec<&str> = std::iter::once("maintain").chain(args.iter().copied()).collect();
+    let mut all: Vec<&str> = std::iter::once("maintain").chain(args.iter().copied()).collect(); // no-mut: the default phases are appended
+    if !args.contains(&"--phase") {
+        all.extend(["--phase", "reminders", "--phase", "idle-sessions"]);
+    }
     sb.cli(&all).unwrap()
 }
 
@@ -277,7 +280,10 @@ fn f08_two_runs_in_a_row_deliver_once() {
 fn f09_the_phase_flags_and_the_json_output() {
     with_task!(sb, d, t, {
         let _ = &d;
-        assert_eq!(maintain(&sb, &["--phase", "links"]).stdout, "links: not built\n");
+        // The links phase is built now. The line ends with a run time, so only its fixed part is pinned.
+        let links = maintain(&sb, &["--phase", "links"]).stdout;
+        assert!(links.starts_with("links: 0 references across 0 resolvable targets, 0 dangling ("), "{links}");
+        assert_eq!(links.lines().count(), 1, "{links}");
         assert_eq!(maintain(&sb, &["--phase", "reminders"]).stdout, "no reminders due\n");
         assert_eq!(maintain(&sb, &["--phase", "bogus"]).status, Some(1));
         remind(&sb, &t, "j", PAST, "");

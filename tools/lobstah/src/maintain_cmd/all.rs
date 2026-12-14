@@ -93,7 +93,7 @@ pub(super) fn run_all(ctx: &Ctx<'_>, plan: &Plan, out: &mut impl Write) -> Resul
     let started = (ctx.clock_ms)().div_euclid(1000);
     let results: Vec<PhaseResult> = PHASES
         .iter()
-        .filter(|name| plan.only.as_deref().is_none_or(|only| only == **name))
+        .filter(|name| plan.only.is_empty() || plan.only.contains(name))
         .map(|name| timed(ctx, name))
         .collect();
     run_plan_extra(ctx.call, plan, &results, &timefmt::rfc3339(started), out)

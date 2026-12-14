@@ -155,3 +155,29 @@ fn a_full_run_runs_the_four_phases_in_order_before_the_others() {
     let at = |p: &str| text.find(p).unwrap_or(usize::MAX);
     assert!(at("stale:") < at("folders:") && at("folders:") < at("index:") && at("index:") < at("links:"), "{text}");
 }
+
+#[test]
+fn two_phases_run_in_the_standard_order_whatever_the_command_line_says() {
+    let (text, calls, err) = run(&["--phase", "index", "--phase", "stale"], None, ANSWER);
+    assert!(err.is_none());
+    assert_eq!(calls, ["task.list", "search.reindex"]);
+    let (stale, index) = (text.find("stale: "), text.find("index: "));
+    assert!(stale.is_some() && stale < index, "{text}");
+    let (_, calls, _) = run(&["--phase", "idle-sessions", "--phase", "reminders"], None, ANSWER);
+    assert_eq!(calls, ["reminder.fire_due", "reminder.stop_idle"]);
+}
+
+#[test]
+fn a_repeated_phase_runs_once() {
+    let (_, calls, _) = run(&["--phase", "index", "--phase", "index"], None, ANSWER);
+    assert_eq!(calls, ["search.reindex"]);
+}
+
+#[test]
+fn an_unknown_phase_among_valid_ones_fails_before_any_call() {
+    let msg = plan(&cli(&["--phase", "stale", "--phase", "nope", "--phase", "index"]).phases)
+        .err()
+        .map(|e| e.to_string())
+        .unwrap_or_default();
+    assert!(msg.starts_with("maintain: unknown phase \"nope\", want one of "), "{msg}");
+}

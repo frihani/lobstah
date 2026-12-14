@@ -267,7 +267,8 @@ fn the_first_start_wins_over_earlier_and_later_updates() {
     assert!(r.out.stdout.contains("Detected user 7 in chat 22."), "{}", r.out.stdout);
     let config = fs::read_to_string(&r.config).unwrap();
     assert!(config.contains("  user_id: 7\n") && config.contains("  chat_id: 22\n"), "{config}");
-    assert!(!config.contains("33") && !config.contains(": 8\n"));
+    // The sandbox path in the config can hold "33" by chance, so compare whole lines.
+    assert!(!config.lines().any(|l| l == "  chat_id: 33" || l == "  user_id: 8"), "{config}");
 }
 
 #[test]

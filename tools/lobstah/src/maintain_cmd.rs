@@ -1,7 +1,7 @@
 //! `lobstah maintain` (SPEC 68.13). The `stale`, `folders`, `index`, `links`, `reminders` and `idle-sessions` phases are built.
 //! A person runs it: no timer starts it. `bets` is not built.
 //!
-//! `--phase <name>` runs one phase. `--stale-after <days|duration>` sets the idle threshold, 21 days by default.
+//! `--phase <name>` runs one phase. Repeat it to run several: they run in the order of the spec, each once. `--stale-after <days|duration>` sets the idle threshold, 21 days by default.
 //! `--json` prints one line: `{"started_at", "dry_run", "phases": {<name>: <result>}}`. The `stale`, `folders`, `index`
 //! and `links` results are `{"name", "outcome", "duration", "summary", "findings", "error"}` (empty fields left out).
 //! `reminders` and `idle-sessions` keep the daemon result. JSON escapes control characters.
@@ -40,9 +40,9 @@ pub struct MaintainArgs {
     /// Report what would happen and change nothing
     #[arg(long)]
     dry_run: bool,
-    /// Run one phase: stale, folders, index, links, bets, reminders, idle-sessions or topics
+    /// Run a phase (repeatable): stale, folders, index, links, bets, reminders, idle-sessions or topics
     #[arg(long)]
-    phase: Option<String>,
+    phase: Vec<String>,
     /// Print the result as indented JSON
     #[arg(long)]
     json: bool,
@@ -62,8 +62,8 @@ pub struct MaintainCli {
 struct Plan {
     dry_run: bool,
     json: bool,
-    /// The phase named with `--phase`, if any.
-    only: Option<String>,
+    /// The phases named with `--phase`, in the order of the spec and each once. Empty means every phase.
+    only: Vec<&'static str>,
     reminders: bool,
     idle: bool,
     /// The topic sweep (SPEC 28). It prints only when it queued a close, or when `--phase topics` names it.
@@ -71,14 +71,17 @@ struct Plan {
 }
 
 fn plan(args: &MaintainArgs) -> Result<Plan, Failure> {
-    let only = args.phase.as_ref().map(|p| p.trim().to_owned());
-    if let Some(name) = only.as_ref().filter(|n| !PHASES.contains(&n.as_str())) {
-        let shown = clean(name, Highlight::Off);
-        return Err(format!("maintain: unknown phase {shown:?}, want one of {}", PHASES.join(", ")).into());
+    let mut named = Vec::new(); // no-mut: each name is checked, then added
+    for name in args.phase.iter().map(|p| p.trim()) {
+        if !PHASES.contains(&name) {
+            let shown = clean(name, Highlight::Off);
+            return Err(format!("maintain: unknown phase {shown:?}, want one of {}", PHASES.join(", ")).into());
+        }
+        named.push(name);
     }
-    let reminders = only.as_deref().is_none_or(|p| p == "reminders");
-    let idle = only.as_deref().is_none_or(|p| p == "idle-sessions");
-    let topics = only.as_deref().is_none_or(|p| p == "topics");
+    let only: Vec<&'static str> = PHASES.iter().copied().filter(|p| named.contains(p)).collect();
+    let on = |name: &str| only.is_empty() || only.contains(&name);
+    let (reminders, idle, topics) = (on("reminders"), on("idle-sessions"), on("topics"));
     Ok(Plan { dry_run: args.dry_run, json: args.json, only, reminders, idle, topics })
 }
 
@@ -164,7 +167,7 @@ fn run_plan_extra(
     } else {
         None
     };
-    let show_topics = plan.topics && (swept.unwrap_or(0) > 0 || plan.only.is_some());
+    let show_topics = plan.topics && (swept.unwrap_or(0) > 0 || !plan.only.is_empty());
     if plan.json {
         let mut phases = json!({}); // no-mut: the phases that ran are added
         for phase in extra {
@@ -187,7 +190,7 @@ fn run_plan_extra(
     if got.is_none()
         && idle.is_none()
         && !show_topics
-        && let (Some(name), true) = (&plan.only, extra.is_empty())
+        && let (Some(name), true) = (plan.only.first(), extra.is_empty())
     {
         output::line(out, &format!("{name}: not built"))?;
     }
@@ -233,7 +236,7 @@ mod tests {
     use super::*;
 
     fn args(phase: Option<&str>) -> MaintainArgs {
-        MaintainArgs { dry_run: false, phase: phase.map(str::to_owned), json: false }
+        MaintainArgs { dry_run: false, phase: phase.map(str::to_owned).into_iter().collect(), json: false }
     }
 
     fn view(prompt: &str, via: &str) -> Value {
@@ -250,10 +253,7 @@ mod tests {
             (true, false)
         );
         let other = plan(&MaintainArgs { dry_run: true, json: true, ..args(Some("links")) }).unwrap();
-        assert_eq!(
-            (other.reminders, other.only.as_deref(), other.dry_run, other.json),
-            (false, Some("links"), true, true)
-        );
+        assert_eq!((other.reminders, other.only, other.dry_run, other.json), (false, vec!["links"], true, true));
         assert!(plan(&args(Some("nope"))).is_err());
     }
 

@@ -178,7 +178,7 @@ enum Command {
     Reminders(RemindersArgs),
     /// Cancel a pending reminder by its short id or full id
     Unremind(UnremindArgs),
-    /// Run the maintenance phases. `--dry-run`, `--phase <name>`, `--stale-after <days>`, `--json`
+    /// Run the maintenance phases. `--dry-run`, `--phase <name>` (repeatable), `--stale-after <days>`, `--json`
     Maintain(MaintainCli),
     /// Rename a task
     Rename {

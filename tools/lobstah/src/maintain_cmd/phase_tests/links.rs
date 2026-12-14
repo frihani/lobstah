@@ -148,6 +148,8 @@ fn a_symlinked_document_and_a_fifo_named_md_are_not_read() {
     let tasks = TestDir::new();
     put(&tasks.0, "plan/task.md", "[[seen]]");
     std::os::unix::fs::symlink(outside.0.join("secret.md"), tasks.0.join("plan/link.md")).unwrap();
+    // mkfifoat is missing on macOS and a socket path can pass its length limit there.
+    #[cfg(target_os = "linux")]
     rustix::fs::mkfifoat(
         rustix::fs::CWD,
         tasks.0.join("plan/pipe.md"),
