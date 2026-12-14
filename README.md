@@ -188,7 +188,7 @@ When both `~/.lobstah` and the legacy `~/.config/lobstah` exist, `~/.lobstah` wi
 - `lobstah maintain` delivers due reminders, then stops reminder sessions that sit idle. A stopped task stays open.
 - A due reminder waits when its task needs recovery or its last turn failed. `maintain` says so.
 - `maintain` also queues the close of finished Telegram topics.
-- `stale` lists open tasks idle for `--stale-after` (21 days by default; a number is days, or a duration of at least `1h`). It is read-only.
+- `stale` lists open tasks idle for `--stale-after` (21 days by default; a number is days, or a duration of at least `1h`). It is read-only. It uses `updated_at`, because the Rust daemon's task view has no `last_activity_at`.
 - `folders` lists task folders whose `Status:` line is open and whose date is older than that. It reads `workspace.tasks` and changes nothing.
 - `index` rebuilds the search index through the daemon (`search.reindex`). `links` counts `[[target]]` references in the task folders and the agent workspace and lists the top 10 dangling targets. It stores nothing. With `--dry-run`, `index` and `links` do nothing and report `skipped`.
 - A failed phase prints `failed` and the later phases still run. `bets` is not built.

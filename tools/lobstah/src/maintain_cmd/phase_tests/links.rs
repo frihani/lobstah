@@ -140,3 +140,22 @@ fn a_missing_root_or_workspace_gives_an_empty_graph_not_an_error() {
     let got = links(Some(&missing), Some(&missing), false).unwrap();
     assert_eq!(got.summary, "0 references across 0 resolvable targets, 0 dangling");
 }
+
+#[test]
+fn a_symlinked_document_and_a_fifo_named_md_are_not_read() {
+    let outside = TestDir::new();
+    put(&outside.0, "secret.md", "[[leaked-target]]");
+    let tasks = TestDir::new();
+    put(&tasks.0, "plan/task.md", "[[seen]]");
+    std::os::unix::fs::symlink(outside.0.join("secret.md"), tasks.0.join("plan/link.md")).unwrap();
+    rustix::fs::mkfifoat(
+        rustix::fs::CWD,
+        tasks.0.join("plan/pipe.md"),
+        rustix::fs::Mode::RUSR | rustix::fs::Mode::WUSR,
+    )
+    .unwrap();
+    fs::create_dir_all(tasks.0.join("plan/dir.md")).unwrap();
+    let got = links(Some(&tasks.0), None, false).unwrap();
+    let titles: Vec<&str> = got.findings.iter().map(|f| f.title.as_str()).collect();
+    assert_eq!(titles, ["seen"]);
+}

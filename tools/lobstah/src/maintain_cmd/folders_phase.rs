@@ -29,6 +29,9 @@ fn epoch_of(meta: &fs::Metadata) -> i64 {
 
 /// The first lines of a regular file. Anything else, or an unreadable file, gives no lines.
 fn head_lines(path: &Path) -> Vec<String> {
+    if !fs::symlink_metadata(path).is_ok_and(|m| m.is_file()) {
+        return Vec::new();
+    }
     let Ok(file) = File::open(path) else { return Vec::new() };
     if !file.metadata().is_ok_and(|m| m.is_file()) {
         return Vec::new();

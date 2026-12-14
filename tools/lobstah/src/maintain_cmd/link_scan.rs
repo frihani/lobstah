@@ -131,20 +131,21 @@ pub(super) struct Graph {
     pub top: Vec<(String, usize, String)>,
 }
 
+/// The `(file, target)` pairs one document writes.
+pub(super) fn doc_pairs(path: &str, text: &str) -> Vec<(String, String)> {
+    let stripped = strip_code(text);
+    wikilinks(&stripped).into_iter().map(normalise).filter(|t| !t.is_empty()).map(|t| (path.to_owned(), t)).collect()
+}
+
 /// Builds the graph from `(path, text)` documents. One link is one `(file, target)` pair.
+#[cfg(test)]
 pub(super) fn graph(docs: &[(String, String)], known: &BTreeMap<String, String>) -> Graph {
-    let pairs: BTreeSet<(String, String)> = docs
-        .iter()
-        .flat_map(|(path, text)| {
-            let stripped = strip_code(text);
-            wikilinks(&stripped)
-                .into_iter()
-                .map(normalise)
-                .filter(|t| !t.is_empty())
-                .map(|t| (path.clone(), t))
-                .collect::<Vec<_>>()
-        })
-        .collect();
+    let pairs = docs.iter().flat_map(|(path, text)| doc_pairs(path, text)).collect();
+    graph_of(&pairs, known)
+}
+
+/// Builds the graph from the link table alone.
+pub(super) fn graph_of(pairs: &BTreeSet<(String, String)>, known: &BTreeMap<String, String>) -> Graph {
     let dangling: Vec<&(String, String)> = pairs.iter().filter(|(_, t)| !known.contains_key(t)).collect();
     // no-mut: the fold counts files per target and keeps the smallest path
     let by_target = dangling.iter().fold(BTreeMap::<&str, (usize, &str)>::new(), |mut map, (path, target)| {

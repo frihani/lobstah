@@ -2,13 +2,14 @@
 //!
 //! It reads files and counts. The Rust build keeps no `doc_links` table, so it writes nothing.
 
+use std::collections::BTreeSet;
 use std::error::Error;
 use std::fs::{self, File};
 use std::io::{ErrorKind, Read};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use super::age::plural;
-use super::link_scan::{Graph, graph, targets};
+use super::link_scan::{Graph, doc_pairs, graph_of, targets};
 use super::report::Finding;
 use super::stale::Outcome;
 
@@ -29,7 +30,11 @@ fn folder_names(root: &Path) -> Result<Vec<String>, std::io::Error> {
     Ok(names)
 }
 
+/// The text of a regular file. A symlink, FIFO, socket or device is skipped before it is opened.
 fn read_doc(path: &Path) -> Option<String> {
+    if !fs::symlink_metadata(path).ok()?.is_file() {
+        return None;
+    }
     let file = File::open(path).ok()?;
     if !file.metadata().ok()?.is_file() {
         return None;
@@ -39,13 +44,13 @@ fn read_doc(path: &Path) -> Option<String> {
     Some(String::from_utf8_lossy(&bytes).into_owned())
 }
 
-/// The `*.md` documents directly inside `dir`, as `(path, text)`. A missing or unreadable folder gives none.
-fn docs_in(dir: &Path) -> Vec<(String, String)> {
+/// The `*.md` paths directly inside `dir`. A missing or unreadable folder gives none.
+fn doc_paths(dir: &Path) -> Vec<PathBuf> {
     let Ok(entries) = fs::read_dir(dir) else { return Vec::new() };
     entries
         .filter_map(Result::ok)
         .filter(|e| e.file_name().to_string_lossy().ends_with(".md"))
-        .filter_map(|e| read_doc(&e.path()).map(|text| (e.path().to_string_lossy().into_owned(), text)))
+        .map(|e| e.path())
         .collect()
 }
 
@@ -80,10 +85,16 @@ pub(super) fn links(tasks_root: Option<&Path>, agent_root: Option<&Path>, dry_ru
     let folders: Vec<(String, String)> = root
         .map(|r| names.iter().map(|n| (n.clone(), r.join(n).to_string_lossy().into_owned())).collect())
         .unwrap_or_default();
-    let task_docs = folders.iter().flat_map(|(_, path)| docs_in(Path::new(path)));
-    let agent_docs = agent_root.into_iter().flat_map(|a| docs_in(a).into_iter().chain(docs_in(&a.join("memory"))));
-    let docs: Vec<(String, String)> = task_docs.chain(agent_docs).collect();
-    let g = graph(&docs, &targets(&folders));
+    let task_docs = folders.iter().flat_map(|(_, path)| doc_paths(Path::new(path)));
+    let agent_docs = agent_root.into_iter().flat_map(|a| doc_paths(a).into_iter().chain(doc_paths(&a.join("memory"))));
+    // no-mut: filled one document at a time
+    let mut pairs: BTreeSet<(String, String)> = BTreeSet::new();
+    for path in task_docs.chain(agent_docs) {
+        if let Some(text) = read_doc(&path) {
+            pairs.extend(doc_pairs(&path.to_string_lossy(), &text));
+        }
+    }
+    let g = graph_of(&pairs, &targets(&folders));
     let findings = g.top.iter().map(|(t, n, p)| finding(t, *n, p)).collect();
     Ok(Outcome { summary: summary(&g), findings, skipped: false })
 }

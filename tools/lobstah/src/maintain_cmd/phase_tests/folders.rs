@@ -191,3 +191,19 @@ fn the_phase_writes_nothing_and_leaves_every_time_alone() {
     folders(Some(&dir.0), now(), THREE_WEEKS, 0).unwrap();
     assert_eq!(listing(&dir.0), before);
 }
+
+#[test]
+fn a_symlinked_document_and_a_fifo_named_md_are_not_read() {
+    let outside = TestDir::new();
+    fs::write(outside.0.join("secret.md"), "Status: open\nUpdated: 2026-01-01\n").unwrap();
+    let dir = TestDir::new();
+    fs::create_dir_all(dir.0.join("linked")).unwrap();
+    std::os::unix::fs::symlink(outside.0.join("secret.md"), dir.0.join("linked/x.md")).unwrap();
+    fs::create_dir_all(dir.0.join("piped")).unwrap();
+    rustix::fs::mkfifoat(rustix::fs::CWD, dir.0.join("piped/x.md"), rustix::fs::Mode::RUSR | rustix::fs::Mode::WUSR)
+        .unwrap();
+    fs::create_dir_all(dir.0.join("dired/x.md")).unwrap();
+    let got = folders(Some(&dir.0), now(), THREE_WEEKS, 0).unwrap();
+    assert!(got.findings.is_empty());
+    assert_eq!(got.summary, "no open folder of 0 has been idle longer than 3 weeks");
+}

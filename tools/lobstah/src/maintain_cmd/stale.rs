@@ -43,6 +43,7 @@ fn finding(task: &Value, now: i64, updated: i64) -> Finding {
 /// A task with no readable `updated_at` is left out, since its idle time is unknown.
 pub(super) fn stale(list: &Value, now: i64, threshold: i64) -> Outcome {
     let cutoff = now - threshold;
+    // Deviation: uses `updated_at`; the Rust daemon's task view has no `last_activity_at`.
     // no-mut: sorted below
     let mut found: Vec<Finding> = list["tasks"]
         .as_array()
