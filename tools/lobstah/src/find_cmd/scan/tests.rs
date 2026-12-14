@@ -109,3 +109,22 @@ fn the_three_messages() {
     assert_eq!(printed(Some(&dir.0), "   ", 10).unwrap_err(), "find: nothing to search for");
     assert_eq!(printed(Some(&dir.0), "qqq", 10).unwrap(), "nothing matched \"qqq\" in the task tree\n");
 }
+
+#[test]
+fn a_bidi_override_in_the_best_line_does_not_reach_the_output() {
+    let dir = TestDir::new();
+    put(&dir.0, "task/n.md", "zebra \u{202e}evil \u{2066}x\u{2069}\n");
+    let text = printed(Some(&dir.0), "zebra", 10).unwrap();
+    assert!(text.contains("zebra"), "{text}");
+    assert!(!text.chars().any(|c| matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')), "{text:?}");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_fifo_named_md_is_skipped_and_does_not_block() {
+    let dir = TestDir::new();
+    put(&dir.0, "task/n.md", "nothing\n");
+    rustix::fs::mkfifoat(rustix::fs::CWD, dir.0.join("task/x.md"), rustix::fs::Mode::RUSR | rustix::fs::Mode::WUSR)
+        .unwrap();
+    assert!(scan(&dir.0, &terms("zebra"), 10).unwrap().is_empty());
+}

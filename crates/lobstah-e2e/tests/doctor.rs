@@ -164,6 +164,8 @@ fn d01_every_check_passes_with_a_running_daemon() {
     assert_eq!(status(&out, "search index"), "warn", "{}", out.stdout);
     assert!(fix_after(&out, "search index").is_some(), "{}", out.stdout);
     assert_eq!(status(&out, "predictions"), "skip");
+    // Identity is on by default and the workspace is not seeded, so it warns without a fix line.
+    assert_eq!(status(&out, "agent identity"), "warn", "{}", out.stdout);
     assert_eq!(status(&out, "telegram"), "skip");
     assert_eq!(status(&out, "config"), "skip");
     assert!(line(&out, "binary").detail.contains(&r.exe.display().to_string()));
@@ -304,7 +306,8 @@ fn d10_json_is_one_array_that_parses() {
         assert!(i["detail"].is_string(), "{i}");
         assert!(i["fix"].is_null() || i["fix"].is_string(), "{i}");
     }
-    assert_eq!(items[13], json!({"name": "telegram", "status": "skip", "detail": items[13]["detail"], "fix": null}));
+    let at = NAMES.iter().position(|n| *n == "telegram").unwrap();
+    assert_eq!(items[at], json!({"name": "telegram", "status": "skip", "detail": items[at]["detail"], "fix": null}));
 }
 
 #[test]

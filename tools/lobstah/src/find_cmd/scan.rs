@@ -7,6 +7,7 @@ use std::io::{self, Read};
 use std::path::Path;
 
 use crate::picker::markdown::strip_controls;
+use rustix::fs::{CWD, Mode, OFlags, openat};
 
 /// A file larger than this is skipped.
 const MAX_FILE_BYTES: u64 = 1 << 20;
@@ -31,8 +32,14 @@ fn read_regular(path: &Path) -> Option<String> {
     if !meta.file_type().is_file() || meta.len() > MAX_FILE_BYTES {
         return None;
     }
+    let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
+    let file = File::from(openat(CWD, path, flags, Mode::empty()).ok()?);
+    let open = file.metadata().ok()?;
+    if !open.file_type().is_file() || open.len() > MAX_FILE_BYTES {
+        return None;
+    }
     let mut bytes = Vec::new(); // no-mut: read_to_end fills it
-    File::open(path).ok()?.take(MAX_FILE_BYTES + 1).read_to_end(&mut bytes).ok()?;
+    file.take(MAX_FILE_BYTES + 1).read_to_end(&mut bytes).ok()?;
     (u64::try_from(bytes.len()).ok()? <= MAX_FILE_BYTES).then(|| String::from_utf8_lossy(&bytes).into_owned())
 }
 

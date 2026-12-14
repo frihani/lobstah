@@ -273,7 +273,7 @@ fn grep_tree(root: Option<&Path>, query: &str, limit: usize, out: &mut impl Writ
     for f in found {
         output::line(out, &format!("{:<10} {}", "folder", clean(&f.folder, Highlight::Off)))?;
         if !f.line.is_empty() {
-            output::line(out, &format!("{INDENT}{}", f.line))?;
+            output::line(out, &format!("{INDENT}{}", clean(&f.line, Highlight::Off)))?;
         }
         output::line(out, &format!("{INDENT}{}", clean(&root.join(&f.folder).to_string_lossy(), Highlight::Off)))?;
     }
