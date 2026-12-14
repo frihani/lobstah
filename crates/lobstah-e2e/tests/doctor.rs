@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 
 const LABEL: &str = "acc-doctor";
 const MARKER: &str = "SECRET-MARKER-7f3a91";
-const NAMES: [&str; 16] = [
+const NAMES: [&str; 18] = [
     "binary",
     "config dir",
     "state dir",
@@ -28,6 +28,8 @@ const NAMES: [&str; 16] = [
     "service",
     "PATH",
     "config",
+    "identity isolation",
+    "agent identity",
     "telegram",
     "search index",
     "predictions",
@@ -102,8 +104,8 @@ fn lines(out: &Output) -> Vec<Line> {
         .filter(|l| !l.starts_with("     fix: "))
         .map(|l| Line {
             status: l.get(..4).unwrap_or("").trim().to_owned(),
-            name: l.get(5..21).unwrap_or("").trim().to_owned(),
-            detail: l.get(21..).unwrap_or("").trim().to_owned(),
+            name: l.get(5..23).unwrap_or("").trim().to_owned(),
+            detail: l.get(23..).unwrap_or("").trim().to_owned(),
         })
         .collect()
 }
@@ -120,7 +122,7 @@ fn status(out: &Output, name: &str) -> String {
 
 fn fix_after(out: &Output, name: &str) -> Option<String> {
     let all: Vec<&str> = out.stdout.lines().collect();
-    let at = all.iter().position(|l| l.get(5..21).is_some_and(|n| n.trim() == name))?;
+    let at = all.iter().position(|l| l.get(5..23).is_some_and(|n| n.trim() == name))?;
     all.get(at + 1)?.strip_prefix("     fix: ").map(str::to_owned)
 }
 
@@ -154,7 +156,7 @@ fn d01_every_check_passes_with_a_running_daemon() {
     assert_eq!(out.status, Some(0), "{}\n{}", out.stdout, out.stderr);
     let got: Vec<String> = lines(&out).iter().map(|l| l.name.clone()).collect();
     assert_eq!(got, NAMES);
-    for n in NAMES.iter().filter(|n| !["telegram", "config"].contains(*n) && !KNOWLEDGE.contains(*n)) {
+    for n in NAMES.iter().filter(|n| !["telegram", "config", "agent identity"].contains(*n) &&!KNOWLEDGE.contains(*n)) {
         assert_eq!(status(&out, n), "ok", "{n}:\n{}", out.stdout);
     }
     // A new sandbox has no search index yet, so that one check warns and gives the only fix line.

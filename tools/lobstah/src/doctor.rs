@@ -14,6 +14,8 @@ use crate::doctor_facts::{self, Facts, Ping};
 use crate::doctor_telegram;
 use crate::output;
 
+mod identity;
+
 /// How the report is printed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Format {
@@ -63,7 +65,7 @@ pub fn render_text(list: &[Check]) -> String {
     let lines: Vec<String> = list
         .iter()
         .flat_map(|c| {
-            let head = format!("{:<4} {:<16} {}", c.status.word(), c.name, c.detail);
+            let head = format!("{:<4} {:<18} {}", c.status.word(), c.name, c.detail);
             let fix = c.fix.iter().map(|f| format!("     fix: {f}"));
             std::iter::once(head).chain(fix).collect::<Vec<_>>()
         })
@@ -107,6 +109,8 @@ pub fn run(out: &mut impl Write, exe: Option<&Path>, format: Format) -> io::Resu
     let mut list = evaluate(&facts, env!("CARGO_PKG_VERSION")); // no-mut: the Telegram lines replace the placeholder
     let uid = rustix::process::getuid().as_raw();
     list.retain(|c| c.name != "telegram");
+    let at = list.iter().position(|c| c.name == "config").map_or(list.len(), |p| p + 1);
+    list.splice(at..at, identity::checks(&identity::gather(&facts, lookup)));
     list.extend(doctor_telegram::checks(&doctor_telegram::gather(&facts.config, lookup, uid)));
     list.extend(knowledge(&facts));
     match format {
