@@ -4,10 +4,9 @@ use lobstah_core::ids::TaskId;
 use lobstah_tasks::AppError;
 use rusqlite::{Connection, params};
 
-/// Sets or clears the star and bumps `updated_at`, as Go `SetTaskStarred` does.
-pub(super) fn set(conn: &Connection, id: &TaskId, at: Option<&str>, updated_at: &str) -> Result<(), AppError> {
-    let sql = "UPDATE tasks SET starred_at = ?1, updated_at = ?2 WHERE id = ?3";
-    match conn.execute(sql, params![at, updated_at, id.as_str()]) {
+/// Sets or clears the star. It leaves `updated_at` alone: a star is not activity.
+pub(super) fn set(conn: &Connection, id: &TaskId, at: Option<&str>) -> Result<(), AppError> {
+    match conn.execute("UPDATE tasks SET starred_at = ?1 WHERE id = ?2", params![at, id.as_str()]) {
         Ok(0) => Err(AppError::NotFound),
         Ok(_) => Ok(()),
         Err(_) => Err(AppError::Storage),

@@ -246,10 +246,10 @@ impl TaskStore for MemoryStore {
         Ok(all.iter().find(|(t, _)| t == id).map(|(_, p)| p.clone()))
     }
 
-    fn set_starred(&self, id: &TaskId, at: Option<&str>, updated_at: &str) -> Result<(), AppError> {
-        let mut tasks = self.tasks.lock().map_err(|_| AppError::Storage)?; // no-mut: edited in place
-        let task = tasks.iter_mut().find(|t| t.id == *id).ok_or(AppError::NotFound)?;
-        updated_at.clone_into(&mut task.updated_at);
+    fn set_starred(&self, id: &TaskId, at: Option<&str>) -> Result<(), AppError> {
+        if !self.tasks.lock().map_err(|_| AppError::Storage)?.iter().any(|t| t.id == *id) {
+            return Err(AppError::NotFound);
+        }
         let mut all = self.starred.lock().map_err(|_| AppError::Storage)?; // no-mut: edited in place
         all.retain(|(t, _)| t != id);
         all.extend(at.map(|a| (id.clone(), a.to_owned())));

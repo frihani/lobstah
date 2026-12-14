@@ -18,9 +18,9 @@ const TRUE: &str = r#"{"ok":true,"result":true}"#;
 const FAIL: &str = r#"{"ok":false,"error_code":500,"description":"fake failure"}"#;
 const SLOW: &str = r#"{"ok":false,"error_code":429,"description":"Too Many Requests","parameters":{"retry_after":7}}"#;
 const LIMIT: Duration = Duration::from_secs(20);
-const MENU: [&str; 18] = [
-    "tasks", "new", "status", "done", "archive", "reopen", "stop", "esc", "rename", "recover", "restart", "run",
-    "help", "model", "clear", "compact", "context", "cost",
+const MENU: [&str; 20] = [
+    "tasks", "new", "status", "done", "archive", "reopen", "stop", "esc", "rename", "star", "unstar", "recover",
+    "restart", "run", "help", "model", "clear", "compact", "context", "cost",
 ];
 const NEVER: [&str; 8] = ["delete", "purge", "exit", "quit", "login", "logout", "resume", "start"];
 

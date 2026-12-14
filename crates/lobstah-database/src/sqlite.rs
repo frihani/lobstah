@@ -303,8 +303,8 @@ impl TaskStore for SqliteStore {
         pending_title::get(&*self.conn.lock().map_err(|_| AppError::Storage)?, id)
     }
 
-    fn set_starred(&self, id: &TaskId, starred_at: Option<&str>, updated_at: &str) -> Result<(), AppError> {
-        star::set(&*self.conn.lock().map_err(|_| AppError::Storage)?, id, starred_at, updated_at)
+    fn set_starred(&self, id: &TaskId, starred_at: Option<&str>) -> Result<(), AppError> {
+        star::set(&*self.conn.lock().map_err(|_| AppError::Storage)?, id, starred_at)
     }
 
     fn starred_at(&self, id: &TaskId) -> Result<Option<String>, AppError> {

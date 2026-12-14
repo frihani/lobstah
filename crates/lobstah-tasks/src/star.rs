@@ -3,7 +3,7 @@
 use crate::{AppError, TaskRecord, Tasks};
 
 impl Tasks {
-    /// Stars (`on`) or unstars the task that `selector` matches. `now` is the star time and the new `updated_at`.
+    /// Stars (`on`) or unstars the task that `selector` matches. `now` is the star time. `updated_at` does not change.
     /// Starring a starred task replaces the time, as Go `SetTaskStarred` does.
     ///
     /// # Errors
@@ -12,8 +12,8 @@ impl Tasks {
     pub fn set_starred(&self, selector: &str, on: bool, now: &str) -> Result<TaskRecord, AppError> {
         let _changing = self.guard()?;
         let task = self.get_task(selector)?;
-        self.store.set_starred(&task.id, on.then_some(now), now)?;
-        Ok(TaskRecord { updated_at: now.to_owned(), ..task })
+        self.store.set_starred(&task.id, on.then_some(now))?;
+        Ok(task)
     }
 
     /// The time the task was starred, or `None`.

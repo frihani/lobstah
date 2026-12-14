@@ -205,10 +205,10 @@ impl TaskStore for Mem {
         Ok(seen)
     }
 
-    fn set_starred(&self, id: &TaskId, starred_at: Option<&str>, at: &str) -> Result<(), AppError> {
-        let mut rows = self.rows.lock().map_err(|_| AppError::Storage)?; // no-mut: edited in place
-        let row = rows.iter_mut().find(|t| t.id == *id).ok_or(AppError::NotFound)?;
-        at.clone_into(&mut row.updated_at);
+    fn set_starred(&self, id: &TaskId, starred_at: Option<&str>) -> Result<(), AppError> {
+        if !self.rows.lock().map_err(|_| AppError::Storage)?.iter().any(|t| t.id == *id) {
+            return Err(AppError::NotFound);
+        }
         let mut all = self.starred.lock().map_err(|_| AppError::Storage)?; // no-mut: edited in place
         all.retain(|(t, _)| t != id);
         all.extend(starred_at.map(|s| (id.clone(), s.to_owned())));
