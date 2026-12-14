@@ -76,6 +76,9 @@ enum Command {
         /// Include done and archived tasks
         #[arg(long)]
         all: bool,
+        /// List done and archived tasks only. `--all` wins when both are set
+        #[arg(long)]
+        done: bool,
     },
     /// Mark a task done and stop its session
     Done(Lifecycle),

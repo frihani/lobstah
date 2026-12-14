@@ -5,6 +5,7 @@ use std::os::unix::fs::MetadataExt;
 
 mod bet;
 mod history;
+mod list;
 mod prompt;
 mod related;
 

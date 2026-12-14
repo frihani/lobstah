@@ -48,8 +48,8 @@ pub(super) fn execute(
             return new_task::run(hook_env, &req, term, out);
         }
         Command::Lead(args) => return lead_cmd::run(args, hook_env, term, out),
-        Command::List { json, all } => {
-            let result = call("task.list", &json!({"all": all}))?;
+        Command::List { json, all, done } => {
+            let result = call("task.list", &json!({"all": all, "done": done}))?;
             print_tasks(out, &result["tasks"], *json)?;
         }
         Command::Done(args) => current::run(Verb::Done, args, hook_env, term.stdin, (stdin, out))?,
