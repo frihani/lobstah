@@ -38,9 +38,15 @@ pub trait ActivityStore: Send + Sync {
 }
 
 /// The store ports a task store adds to the task rows. It exists so `TaskStore` names one supertrait.
-pub trait StoreParts: crate::reminders::ReminderStore + crate::inputs::InputStore + ActivityStore {}
+pub trait StoreParts:
+    crate::reminders::ReminderStore + crate::inputs::InputStore + ActivityStore + crate::bets::BetStore
+{
+}
 
-impl<T: crate::reminders::ReminderStore + crate::inputs::InputStore + ActivityStore> StoreParts for T {}
+impl<T: crate::reminders::ReminderStore + crate::inputs::InputStore + ActivityStore + crate::bets::BetStore> StoreParts
+    for T
+{
+}
 
 /// Activity times in memory, for the stores used in tests.
 #[derive(Default)]

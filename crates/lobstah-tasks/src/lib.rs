@@ -2,6 +2,9 @@
 
 mod adopt;
 mod attach;
+mod bets;
+mod bets_cases;
+mod bets_memory;
 mod channel_store;
 mod commands;
 mod create;
@@ -38,6 +41,9 @@ mod tasks;
 mod tests;
 mod turns;
 
+pub use bets::{BetError, BetItem, BetRow, BetStore, Change, ForecastRow};
+pub use bets_cases::{BetList, NewBet};
+pub use bets_memory::MemoryBets;
 pub use channel_store::{
     CardRow, ChannelCards, ChannelInteractionEnds, ChannelInteractions, ChannelOutbox, ChannelState, ChannelStore,
     ChannelSurfaces, Enqueued, IconDue, InteractionRow, NewInteraction, NewRows, OutboxRow, RowCard, SurfaceRow,

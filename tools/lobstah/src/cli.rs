@@ -13,6 +13,7 @@ use std::process::ExitCode;
 use clap::error::ErrorKind;
 use clap::{CommandFactory, Parser, Subcommand};
 
+use crate::bet_cmd::BetWords;
 use crate::current::Lifecycle;
 use crate::delete_cmd::DeleteArgs;
 use crate::esc_cmd::EscArgs;
@@ -178,6 +179,16 @@ enum Command {
     Reminders(RemindersArgs),
     /// Cancel a pending reminder by its short id or full id
     Unremind(UnremindArgs),
+    /// Record a prediction: `--domain`, `--confidence`, `--by`, `--resolves`, `--task`, then the claim
+    Bet(BetWords),
+    /// Revise the confidence of an open prediction: `<id> --confidence <pct> <reason>`
+    Update(BetWords),
+    /// Record how a prediction turned out: `<id> --yes|--no [note]`
+    Settle(BetWords),
+    /// Take back a prediction that was never a real judgment: `<id> [reason]`
+    Withdraw(BetWords),
+    /// List predictions and the score. `--all` adds settled ones
+    Bets(BetWords),
     /// Run the maintenance phases. `--dry-run`, `--phase <name>` (repeatable), `--stale-after <days>`, `--json`
     Maintain(MaintainCli),
     /// Rename a task

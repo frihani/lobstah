@@ -292,4 +292,6 @@ pub(super) const MIGRATIONS: &[&str] = &[
     super::migration25::SQL,
     // The session title Claude reported, kept until the task is done or archived. NULL means none.
     "ALTER TABLE tasks ADD COLUMN pending_title TEXT;",
+    // The predictions: `bets` and `bet_forecasts`, as the Go original ends with them.
+    super::migration27::SQL,
 ];

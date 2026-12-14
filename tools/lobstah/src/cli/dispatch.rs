@@ -6,6 +6,7 @@ use std::process::ExitCode;
 use serde_json::{Value, json};
 
 use super::{Command, Failure, Verb, exec_attach};
+use crate::bet_cmd;
 use crate::current;
 use crate::daemon::{self, DaemonError};
 use crate::delete_cmd;
@@ -115,6 +116,11 @@ pub(super) fn execute(
         Command::Remind(args) => remind_cmd::run_remind(args, hook_env, out)?,
         Command::Reminders(args) => remind_cmd::run_list(args, hook_env, out)?,
         Command::Unremind(args) => remind_cmd::run_unremind(args, hook_env, out)?,
+        Command::Bet(args) => bet_cmd::run_bet(args, hook_env, out)?,
+        Command::Update(args) => bet_cmd::run_update(args, hook_env, out)?,
+        Command::Settle(args) => bet_cmd::run_settle(args, hook_env, out)?,
+        Command::Withdraw(args) => bet_cmd::run_withdraw(args, hook_env, out)?,
+        Command::Bets(args) => bet_cmd::run_bets(args, hook_env, out)?,
         Command::Rename { task, title } => {
             let done = call("task.rename", &json!({"selector": task, "title": title.join(" ")}))?;
             output::line(out, &format!("Renamed: {}", done["title"].as_str().unwrap_or("")))?;

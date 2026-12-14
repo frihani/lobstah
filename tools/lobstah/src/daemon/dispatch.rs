@@ -2,6 +2,7 @@
 
 use super::*;
 
+mod bet;
 mod create;
 mod delete;
 mod history;
@@ -345,6 +346,7 @@ fn dispatch(state: &State, request: &Request) -> Response {
         "reminder.cancel" => cancel_response(tasks, id, params),
         "reminder.fire_due" => fire_due_response(tasks, id, params),
         "reminder.stop_idle" => stop_idle_response(tasks, id, params),
+        method if method.starts_with("bet.") => bet::respond(tasks, id, method, params),
         "telegram.sweep" => sweep_response(tasks, id),
         "search.reindex" => reindex_response(state, id),
         "search.query" => query_response(state, id, params),

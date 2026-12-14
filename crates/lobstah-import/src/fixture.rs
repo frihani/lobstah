@@ -29,6 +29,15 @@ CREATE TABLE telegram_topics (task_id TEXT PRIMARY KEY, chat_id INTEGER, thread_
 CREATE TABLE daemon_state (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL);
 ";
 
+/// The Go prediction tables as 0016, 0017 and 0018 leave them, without the CHECK lines so a test can plant a bad row.
+pub const GO_BETS_SCHEMA: &str = "
+CREATE TABLE bets (id TEXT PRIMARY KEY, claim TEXT NOT NULL, domain TEXT NOT NULL, confidence REAL NOT NULL,
+  task_id TEXT REFERENCES tasks(id), opened_at TEXT NOT NULL, due_at TEXT, resolved_at TEXT, outcome INTEGER, note TEXT,
+  withdrawn_at TEXT, resolves TEXT NOT NULL DEFAULT '');
+CREATE TABLE bet_forecasts (id INTEGER PRIMARY KEY, bet_id TEXT NOT NULL REFERENCES bets(id) ON DELETE CASCADE,
+  confidence REAL NOT NULL, stated_at TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '');
+";
+
 pub struct TestDir(pub PathBuf);
 
 impl TestDir {

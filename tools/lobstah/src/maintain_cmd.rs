@@ -1,5 +1,5 @@
-//! `lobstah maintain` (SPEC 68.13). The `stale`, `folders`, `index`, `links`, `reminders` and `idle-sessions` phases are built.
-//! A person runs it: no timer starts it. `bets` is not built.
+//! `lobstah maintain` (SPEC 68.13). The `stale`, `folders`, `index`, `links`, `bets`, `reminders` and `idle-sessions` phases are built.
+//! A person runs it: no timer starts it.
 //!
 //! `--phase <name>` runs one phase. Repeat it to run several: they run in the order of the spec, each once. `--stale-after <days|duration>` sets the idle threshold, 21 days by default.
 //! `--json` prints one line: `{"started_at", "dry_run", "phases": {<name>: <result>}}`. The `stale`, `folders`, `index`
@@ -30,6 +30,9 @@ mod stale;
 use report::PhaseResult;
 
 type Failure = Box<dyn Error>;
+
+#[path = "maintain_cmd_bets.rs"]
+mod bets;
 
 /// The phases in the order of the spec.
 const PHASES: [&str; 8] = ["stale", "folders", "index", "links", "bets", "reminders", "idle-sessions", "topics"];
@@ -158,6 +161,7 @@ fn run_plan_extra(
     let ask = |on: bool, method: &str| -> Result<Option<Value>, Failure> {
         if on { Ok(Some(call(method, &json!({"dry_run": plan.dry_run})).map_err(safe_error)?)) } else { Ok(None) }
     };
+    let bets = bets::phase_if(plan.only.is_empty() || plan.only.contains(&"bets"), call, bets::now_secs())?;
     let got = ask(plan.reminders, "reminder.fire_due")?;
     let idle = ask(plan.idle, "reminder.stop_idle")?;
     // A dry run writes nothing, so it does not call the sweep.
@@ -178,6 +182,9 @@ fn run_plan_extra(
                 phases[name] = found.clone();
             }
         }
+        if let Some(found) = &bets {
+            phases["bets"] = found.json.clone();
+        }
         if show_topics {
             phases["topics"] = swept.map_or_else(|| json!({"skipped": true}), |n| json!({"queued": n}));
         }
@@ -189,10 +196,14 @@ fn run_plan_extra(
     }
     if got.is_none()
         && idle.is_none()
+        && bets.is_none()
         && !show_topics
         && let (Some(name), true) = (plan.only.first(), extra.is_empty())
     {
         output::line(out, &format!("{name}: not built"))?;
+    }
+    if let Some(found) = bets {
+        found.lines.iter().try_for_each(|l| output::line(out, l))?;
     }
     if let Some(got) = got {
         reminder_lines(&got, plan.dry_run).iter().try_for_each(|l| output::line(out, l))?;
@@ -298,11 +309,12 @@ mod tests {
         };
         let mut out = Vec::new(); // no-mut: set below
         run_plan(&call, &plan(&MaintainArgs { dry_run: true, ..args(None) }).unwrap(), &mut out).unwrap();
-        let want = "no reminders due\nskipped\nno idle reminder sessions\nskipped\n";
+        let want = "no predictions recorded\nno reminders due\nskipped\nno idle reminder sessions\nskipped\n";
         assert_eq!(String::from_utf8(out).unwrap(), want);
         assert_eq!(
             *calls.borrow(),
             [
+                ("bet.list".to_owned(), json!({"all": false})),
                 ("reminder.fire_due".to_owned(), json!({"dry_run": true})),
                 ("reminder.stop_idle".to_owned(), json!({"dry_run": true}))
             ]
@@ -310,11 +322,11 @@ mod tests {
         let mut out = Vec::new(); // no-mut: set below
         run_plan(&call, &plan(&args(Some("idle-sessions"))).unwrap(), &mut out).unwrap();
         assert_eq!(String::from_utf8(out).unwrap(), "no idle reminder sessions\n");
-        assert_eq!(calls.borrow().len(), 3);
+        assert_eq!(calls.borrow().len(), 4);
         let mut out = Vec::new(); // no-mut: set below
         run_plan(&call, &plan(&args(Some("links"))).unwrap(), &mut out).unwrap();
         assert_eq!(String::from_utf8(out).unwrap(), "links: not built\n");
-        assert_eq!(calls.borrow().len(), 3);
+        assert_eq!(calls.borrow().len(), 4);
     }
 
     #[test]

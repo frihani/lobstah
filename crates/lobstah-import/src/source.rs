@@ -7,7 +7,7 @@ use std::io::ErrorKind;
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 
-use lobstah_database::{HISTORY_TABLES, HistoryTable};
+use lobstah_database::{BetImport, HISTORY_TABLES, HistoryTable};
 use rusqlite::types::Value;
 use rusqlite::{Connection, Row};
 
@@ -33,6 +33,8 @@ pub struct Snapshot {
     pub history: Vec<HistoryTable>,
     /// Task id and the Go `pending_title`, for each task that has one. Empty when the source has no such column.
     pub pending_titles: Vec<(String, String)>,
+    /// The Go predictions. Empty when the source has no `bets` table.
+    pub bets: BetImport,
 }
 
 /// The scratch directory. Dropping it deletes it, on every path out of the read.
@@ -234,6 +236,7 @@ fn query(conn: &Connection) -> rusqlite::Result<Option<Snapshot>> {
         offset,
         history,
         pending_titles: pending_titles(conn)?,
+        bets: crate::bets::read(conn)?,
     }))
 }
 

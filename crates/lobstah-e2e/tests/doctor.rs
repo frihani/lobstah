@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 
 const LABEL: &str = "acc-doctor";
 const MARKER: &str = "SECRET-MARKER-7f3a91";
-const NAMES: [&str; 14] = [
+const NAMES: [&str; 16] = [
     "binary",
     "config dir",
     "state dir",
@@ -29,7 +29,11 @@ const NAMES: [&str; 14] = [
     "PATH",
     "config",
     "telegram",
+    "search index",
+    "predictions",
 ];
+/// The Knowledge checks never fail. They need the daemon and a down daemon gives one skip line for both.
+const KNOWLEDGE: [&str; 2] = ["search index", "predictions"];
 
 struct Rig {
     sb: Sandbox,
@@ -150,16 +154,20 @@ fn d01_every_check_passes_with_a_running_daemon() {
     assert_eq!(out.status, Some(0), "{}\n{}", out.stdout, out.stderr);
     let got: Vec<String> = lines(&out).iter().map(|l| l.name.clone()).collect();
     assert_eq!(got, NAMES);
-    for n in NAMES.iter().filter(|n| !["telegram", "config"].contains(*n)) {
+    for n in NAMES.iter().filter(|n| !["telegram", "config"].contains(*n) && !KNOWLEDGE.contains(*n)) {
         assert_eq!(status(&out, n), "ok", "{n}:\n{}", out.stdout);
     }
+    // A new sandbox has no search index yet, so that one check warns and gives the only fix line.
+    assert_eq!(status(&out, "search index"), "warn", "{}", out.stdout);
+    assert!(fix_after(&out, "search index").is_some(), "{}", out.stdout);
+    assert_eq!(status(&out, "predictions"), "skip");
     assert_eq!(status(&out, "telegram"), "skip");
     assert_eq!(status(&out, "config"), "skip");
     assert!(line(&out, "binary").detail.contains(&r.exe.display().to_string()));
     assert!(line(&out, "config dir").detail.contains("LOBSTAH_CONFIG_DIR"), "{}", out.stdout);
     assert!(line(&out, "state dir").detail.contains("LOBSTAH_STATE_DIR"), "{}", out.stdout);
     assert!(line(&out, "daemon").detail.contains(&r.sb.socket().display().to_string()));
-    assert!(!out.stdout.contains("fix:"), "{}", out.stdout);
+    assert_eq!(out.stdout.matches("fix:").count(), 1, "{}", out.stdout);
 }
 
 #[test]
@@ -171,7 +179,8 @@ fn d02_a_down_daemon_fails_with_the_fix_and_the_rest_still_run() {
     assert_eq!(status(&out, "daemon"), "fail");
     assert_eq!(fix_after(&out, "daemon").as_deref(), Some("run `lobstah setup`"));
     assert_eq!(status(&out, "database"), "skip");
-    assert_eq!(lines(&out).len(), NAMES.len(), "{}", out.stdout);
+    assert_eq!(lines(&out).len(), NAMES.len() - 1, "{}", out.stdout);
+    assert_eq!(status(&out, "search index"), "skip");
     assert_eq!(status(&out, "tmux"), "ok");
     assert_eq!(status(&out, "claude"), "ok");
     assert_eq!(status(&out, "tmux server"), "ok");
