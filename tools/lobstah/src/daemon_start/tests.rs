@@ -232,8 +232,13 @@ fn only_the_go_commands_start_a_daemon() {
         assert!(!wants_daemon(&args(&[no]), true), "{no}");
     }
     assert!(wants_daemon(&args(&["--help", "list"]), false));
-    assert!(wants_daemon(&[], true));
-    assert!(!wants_daemon(&[], false));
+    for interactive in [true, false] {
+        assert!(!wants_daemon(&[], interactive), "bare, terminal={interactive}");
+        for none in [&["help"][..], &["version"], &["--version"], &["-V"], &["--help"], &["-h"]] {
+            assert!(!wants_daemon(&args(none), interactive), "{none:?}");
+        }
+        assert!(wants_daemon(&args(&["list"]), interactive));
+    }
 }
 
 #[test]
