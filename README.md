@@ -96,7 +96,7 @@ lobstah find [-n|--limit <n>] [--reindex] [--json] <words...>   # search finishe
 lobstah remind <task> [--at <time>] [--every <rule>] [--keep-open] <prompt...>   # record a reminder
 lobstah reminders [--all] [--json]       # list reminders. --all adds fired reminders
 lobstah unremind <id>                    # cancel a pending reminder
-lobstah maintain [--dry-run] [--phase <name>] [--json]   # deliver due reminders
+lobstah maintain [--dry-run] [--phase <name>] [--stale-after <days|1h+>] [--json]   # run the maintenance phases
 ```
 
 ### Setup and service
@@ -191,6 +191,10 @@ When both `~/.lobstah` and the legacy `~/.config/lobstah` exist, `~/.lobstah` wi
 - `lobstah maintain` delivers due reminders, then stops reminder sessions that sit idle. A stopped task stays open.
 - A due reminder waits when its task needs recovery or its last turn failed. `maintain` says so.
 - `maintain` also queues the close of finished Telegram topics.
+- `stale` lists open tasks idle for `--stale-after` (21 days by default; a number is days, or a duration of at least `1h`). It is read-only. It uses `updated_at`, because the Rust daemon's task view has no `last_activity_at`.
+- `folders` lists task folders whose `Status:` line is open and whose date is older than that. It reads `workspace.tasks` and changes nothing.
+- `index` rebuilds the search index through the daemon (`search.reindex`). `links` counts `[[target]]` references in the task folders and the agent workspace and lists the top 10 dangling targets. It stores nothing. With `--dry-run`, `index` and `links` do nothing and report `skipped`.
+- A failed phase prints `failed` and the later phases still run. `bets` is not built.
 - `--phase` takes `reminders`, `idle-sessions` or `topics`. Any other phase name prints `<name>: not built`.
 
 Times are UTC. No timer runs `maintain`. Run it by hand or from your own timer.
