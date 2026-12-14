@@ -69,6 +69,7 @@ fn view(tasks: &Tasks, task: &TaskRecord, paths: &[(TaskId, String)]) -> Value {
     if let Ok(pending @ 1..) = tasks.pending_inputs(task) {
         out["pending_inputs"] = json!(pending);
     }
+    out["starred_at"] = json!(tasks.starred_at(task).ok().flatten());
     out
 }
 

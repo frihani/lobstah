@@ -16,6 +16,7 @@ mod recover;
 mod reminders;
 mod replies;
 mod send;
+mod star;
 mod start_once;
 mod sync;
 mod turns;
@@ -64,6 +65,7 @@ struct Mem {
     fail_add_reply: bool,
     fail_set_pending: bool,
     pending: Arc<Mutex<Vec<(TaskId, String)>>>,
+    starred: Arc<Mutex<Vec<(TaskId, String)>>>,
     fail_insert: bool,
     fail_task_paths: bool,
     fail_set_task_path: bool,
@@ -201,6 +203,21 @@ impl TaskStore for Mem {
             }
         }
         Ok(seen)
+    }
+
+    fn set_starred(&self, id: &TaskId, starred_at: Option<&str>) -> Result<(), AppError> {
+        if !self.rows.lock().map_err(|_| AppError::Storage)?.iter().any(|t| t.id == *id) {
+            return Err(AppError::NotFound);
+        }
+        let mut all = self.starred.lock().map_err(|_| AppError::Storage)?; // no-mut: edited in place
+        all.retain(|(t, _)| t != id);
+        all.extend(starred_at.map(|s| (id.clone(), s.to_owned())));
+        Ok(())
+    }
+
+    fn starred_at(&self, id: &TaskId) -> Result<Option<String>, AppError> {
+        let all = self.starred.lock().map_err(|_| AppError::Storage)?;
+        Ok(all.iter().find(|(t, _)| t == id).map(|(_, s)| s.clone()))
     }
 
     fn set_title(&self, id: &TaskId, title: &str, at: &str) -> Result<(), AppError> {

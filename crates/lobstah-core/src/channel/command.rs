@@ -13,6 +13,8 @@ pub enum Name {
     Stop,
     Esc,
     Rename,
+    Star,
+    Unstar,
     Run,
     Recover,
     Restart,
@@ -52,7 +54,7 @@ pub fn passes_to_claude(text: &str, bot_username: Option<&str>) -> bool {
     !(name.eq_ignore_ascii_case("delete") || name.eq_ignore_ascii_case("purge"))
 }
 
-pub(crate) const NAMES: [(&str, Name); 13] = [
+pub(crate) const NAMES: [(&str, Name); 15] = [
     ("tasks", Name::Tasks),
     ("new", Name::New),
     ("help", Name::Help),
@@ -63,6 +65,8 @@ pub(crate) const NAMES: [(&str, Name); 13] = [
     ("stop", Name::Stop),
     ("esc", Name::Esc),
     ("rename", Name::Rename),
+    ("star", Name::Star),
+    ("unstar", Name::Unstar),
     ("run", Name::Run),
     ("recover", Name::Recover),
     ("restart", Name::Restart),
@@ -107,7 +111,7 @@ mod tests {
     fn the_table() {
         let long = "x".repeat(4096);
         let long_line = format!("/rename {long}");
-        let cases: [(&str, Command<'_>); 24] = [
+        let cases: [(&str, Command<'_>); 28] = [
             ("hello", Command::NotACommand),
             (" /done", Command::NotACommand),
             ("", Command::NotACommand),
@@ -123,6 +127,10 @@ mod tests {
             ("/rename \u{1f99e} crab", Command::Known(Name::Rename, "\u{1f99e} crab")),
             ("/rename\nline two", Command::Known(Name::Rename, "line two")),
             (&long_line, Command::Known(Name::Rename, &long)),
+            ("/star", Command::Known(Name::Star, "")),
+            ("/star@lobstahbot", Command::Known(Name::Star, "")),
+            ("/unstar now", Command::Known(Name::Unstar, "now")),
+            ("/star@otherbot", Command::OtherBot),
             ("/run ls", Command::Known(Name::Run, "ls")),
             ("/delete", Command::Unknown),
             ("/purge", Command::Unknown),

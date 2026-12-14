@@ -28,6 +28,9 @@ fn every_command_in_every_place_kind_calls_its_use_case_and_answers() {
         (Name::Esc, "", task(&["esc:t1"], format!("reply:{INTERRUPTED}"))),
         (Name::Rename, "", own(RENAME_USAGE)),
         (Name::Rename, "New", task(&["rename:t1:New"], format!("reply:{RENAMED}"))),
+        (Name::Star, "", task(&["set_starred:t1:true"], format!("reply:{STARRED}"))),
+        (Name::Star, "extra words", task(&["set_starred:t1:true"], format!("reply:{STARRED}"))),
+        (Name::Unstar, "", task(&["set_starred:t1:false"], format!("reply:{UNSTARRED}"))),
         (Name::Run, "", seq(&["top_level", "task_at", "task_at", "offer_run:t1"])),
         (Name::Run, "ls", refuse(NO_SHELL)),
         (Name::Restart, "", task(&["restart_task:t1"], format!("reply:{RESTARTING}"))),
@@ -51,6 +54,8 @@ fn every_command_in_every_place_kind_calls_its_use_case_and_answers() {
         (Name::Stop, "", top(&["reply:TASK_ONLY"])),
         (Name::Esc, "", top(&["reply:TASK_ONLY"])),
         (Name::Rename, "New", top(&["reply:TASK_ONLY"])),
+        (Name::Star, "", top(&["reply:TASK_ONLY"])),
+        (Name::Unstar, "", top(&["reply:TASK_ONLY"])),
         (Name::Run, "", top(&["reply:TASK_ONLY"])),
         (Name::Restart, "", top(&["reply:TASK_ONLY"])),
     ];
@@ -71,6 +76,8 @@ fn every_command_in_every_place_kind_calls_its_use_case_and_answers() {
         (Name::Stop, "", nobody(&["reply:TASK_ONLY"])),
         (Name::Esc, "", nobody(&["reply:TASK_ONLY"])),
         (Name::Rename, "New", nobody(&["reply:TASK_ONLY"])),
+        (Name::Star, "", nobody(&["reply:TASK_ONLY"])),
+        (Name::Unstar, "", nobody(&["reply:TASK_ONLY"])),
         (Name::Run, "", nobody(&["reply:TASK_ONLY"])),
         (Name::Restart, "", nobody(&["reply:TASK_ONLY"])),
     ];
@@ -114,6 +121,8 @@ fn a_command_runs_only_in_the_place_kind_that_owns_it() {
         Name::Stop,
         Name::Esc,
         Name::Rename,
+        Name::Star,
+        Name::Unstar,
         Name::Run,
         Name::Restart,
     ];
@@ -160,4 +169,22 @@ fn stop_and_esc_use_their_own_cases_and_no_other_stop_path() {
     fake.esc = Err(AppError::RecoveryRequired);
     let got = fake.run(Name::Esc, "");
     assert_eq!(got, seq(&["top_level", "task_at", "task_at", "esc:t1", &format!("reply:{RECOVER}")]));
+}
+
+#[test]
+fn star_and_unstar_make_one_call_and_never_stop_archive_or_delete() {
+    for (name, call, ok) in
+        [(Name::Star, "set_starred:t1:true", STARRED), (Name::Unstar, "set_starred:t1:false", UNSTARRED)]
+    {
+        let got = Fake::new(false, &[Look::Task, Look::Task]).run(name, "");
+        assert_eq!(got, seq(&["top_level", "task_at", "task_at", call, &format!("reply:{ok}")]), "{name:?}");
+    }
+}
+
+#[test]
+fn a_star_that_fails_says_so_and_a_failed_unstar_too() {
+    for (name, want) in [(Name::Star, STAR_FAILED), (Name::Unstar, UNSTAR_FAILED)] {
+        let fake = Fake { star: Err(AppError::Storage), ..Fake::new(false, &[Look::Task, Look::Task]) };
+        assert_eq!(fake.run(name, "").last().map(String::as_str), Some(format!("reply:{want}").as_str()), "{name:?}");
+    }
 }

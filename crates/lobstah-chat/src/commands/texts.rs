@@ -10,6 +10,10 @@ pub const NEW_USAGE: &str = "Usage: /new followed by the first prompt.";
 pub const RENAME_USAGE: &str = "Usage: /rename followed by the new title.";
 pub const RENAMED: &str = "Task renamed.";
 pub const RENAME_REFUSED: &str = "That title is not accepted. Nothing changed.";
+pub const STARRED: &str = "Starred. The icon stays on \u{2B50}\u{FE0F} until you /unstar.";
+pub const UNSTARRED: &str = "Unstarred.";
+pub const STAR_FAILED: &str = "Could not star. Nothing changed.";
+pub const UNSTAR_FAILED: &str = "Could not unstar. Nothing changed.";
 pub const DONE: &str = "Task marked done.";
 pub const ALREADY_DONE: &str = "This task is already done.";
 pub const WORKING: &str = "Claude is working. Send /esc first. Nothing changed.";
@@ -29,12 +33,16 @@ pub const RECOVER: &str = "Work in this task was interrupted. Run lobstah recove
 
 /// Every neutral fixed line, for the tests.
 #[cfg(test)]
-pub(crate) const ALL: [&str; 21] = [
+pub(crate) const ALL: [&str; 25] = [
     NO_SHELL,
     NEW_USAGE,
     RENAME_USAGE,
     RENAMED,
     RENAME_REFUSED,
+    STARRED,
+    UNSTARRED,
+    STAR_FAILED,
+    UNSTAR_FAILED,
     DONE,
     ALREADY_DONE,
     WORKING,

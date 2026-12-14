@@ -267,6 +267,12 @@ pub trait TaskStore: Send + Sync + crate::idle::StoreParts {
     /// Fails with [`AppError::NotFound`] or [`AppError::Storage`].
     fn pending_title(&self, id: &TaskId) -> Result<Option<String>, AppError>;
 
+    /// Sets `starred_at` (`None` clears it) and leaves `updated_at` alone. Fails with [`AppError::NotFound`] or [`AppError::Storage`].
+    fn set_starred(&self, id: &TaskId, starred_at: Option<&str>) -> Result<(), AppError>;
+
+    /// The time the task was starred, or `None`. Fails with [`AppError::NotFound`] or [`AppError::Storage`].
+    fn starred_at(&self, id: &TaskId) -> Result<Option<String>, AppError>;
+
     /// Opens a turn with the prompt. In one write, a turn still in progress is closed `INTERRUPTED` first.
     /// Fails with [`AppError::Storage`] and changes nothing.
     fn open_turn(&self, id: &TaskId, prompt: &str, now: &str) -> Result<(), AppError>;

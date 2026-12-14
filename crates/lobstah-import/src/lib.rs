@@ -250,7 +250,7 @@ pub fn run_with(opts: &Options, probe: &dyn Probe, chat_mode: Chat) -> Result<Re
         tables: tables.clone(),
         skipped: plan.skipped.iter().map(|(id, why)| format!("{id}: {why}")).collect(),
         socket: opts.socket.clone(),
-        warnings: plan.tasks.iter().filter_map(warning).collect(),
+        warnings: plan.tasks.iter().filter_map(warning).chain(stars::carry(&plan.tasks, &snap.starred).1).collect(),
         chat: chat_mode,
         telegram: (!chat.silent).then(|| TelegramReport {
             surfaces: chat.surfaces(),
@@ -269,7 +269,11 @@ pub fn run_with(opts: &Options, probe: &dyn Probe, chat_mode: Chat) -> Result<Re
     let store = SqliteStore::open(&db_path).map_err(store_err)?;
     check_empty(&store, &db_path)?;
     let titles = pending_titles(&plan.tasks, &snap.pending_titles);
-    match store.import_all_full(&plan.tasks, &snap.history, &chat.rows, &titles, &bet_rows).map_err(store_err)? {
+    let stars = stars::carry(&plan.tasks, &snap.starred).0;
+    match store
+        .import_all_full(&plan.tasks, &snap.history, &chat.rows, &titles, &bet_rows, &stars)
+        .map_err(store_err)?
+    {
         Imported::Done => {}
         Imported::NotEmpty { tasks, .. } if tasks > 0 => {
             return Err(ImportError::HasTasks { count: tasks, path: db_path });
@@ -291,5 +295,6 @@ fn pending_titles(tasks: &[TaskRecord], found: &[(String, String)]) -> Vec<(Task
 mod bets_tests;
 #[cfg(test)]
 mod chat_tests;
+mod stars;
 #[cfg(test)]
 mod tests;

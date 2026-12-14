@@ -294,4 +294,6 @@ pub(super) const MIGRATIONS: &[&str] = &[
     "ALTER TABLE tasks ADD COLUMN pending_title TEXT;",
     // The predictions: `bets` and `bet_forecasts`, as the Go original ends with them.
     super::migration27::SQL,
+    // The star a person pinned on a task. RFC 3339 text. NULL means not starred.
+    "ALTER TABLE tasks ADD COLUMN starred_at TEXT;",
 ];

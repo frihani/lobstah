@@ -303,6 +303,14 @@ impl TaskStore for SqliteStore {
         pending_title::get(&*self.conn.lock().map_err(|_| AppError::Storage)?, id)
     }
 
+    fn set_starred(&self, id: &TaskId, starred_at: Option<&str>) -> Result<(), AppError> {
+        star::set(&*self.conn.lock().map_err(|_| AppError::Storage)?, id, starred_at)
+    }
+
+    fn starred_at(&self, id: &TaskId) -> Result<Option<String>, AppError> {
+        star::get(&*self.conn.lock().map_err(|_| AppError::Storage)?, id)
+    }
+
     fn adopt_candidates(&self) -> Result<Vec<(TaskId, String)>, AppError> {
         adopt::candidates(&*self.conn.lock().map_err(|_| AppError::Storage)?)
     }
@@ -362,6 +370,7 @@ mod remove;
 mod rows;
 mod search;
 mod search_db;
+mod star;
 mod turns;
 mod write_tx;
 pub use channel_outbox::OUTBOX_CAP_PER_TASK;

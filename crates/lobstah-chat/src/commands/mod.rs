@@ -27,7 +27,7 @@ use restart::{Restart, restart_reply};
 pub use texts::{
     ALREADY_ARCHIVED, ALREADY_DONE, ALREADY_OPEN, ARCHIVED_NOW, DONE, ESC_FAILED, ESC_IDLE, FAILED, INTERRUPTED,
     IS_ARCHIVED, NEW_USAGE, NO_OPEN_TASKS, NO_SHELL, NOT_RUNNING_STOP, RECOVER, RENAME_REFUSED, RENAME_USAGE, RENAMED,
-    REOPENED, STOPPED, WORKING, lifecycle_error, list_title,
+    REOPENED, STAR_FAILED, STARRED, STOPPED, UNSTAR_FAILED, UNSTARRED, WORKING, lifecycle_error, list_title,
 };
 use texts::{LIST_MAX, esc_line, task_line};
 
@@ -90,6 +90,11 @@ pub trait Cases {
     /// # Errors
     /// Fails as the use case fails. `InvalidInput` is a title the use case refuses.
     fn rename(&self, task: &str, title: &str) -> Result<(), AppError>;
+    /// Pins (`on`) or clears the star of the task. It works in any lifecycle and changes nothing else.
+    ///
+    /// # Errors
+    /// Fails as the use case fails.
+    fn set_starred(&self, task: &str, on: bool) -> Result<(), AppError>;
     /// Starts the session of the task if none runs. `Ok(true)` when this call started one.
     ///
     /// # Errors
@@ -197,6 +202,8 @@ impl Dispatch<'_> {
                 Err(AppError::InvalidInput(_)) => RENAME_REFUSED.to_owned(),
                 Err(_) => FAILED.to_owned(),
             },
+            Name::Star => if cases.set_starred(&id, true).is_ok() { STARRED } else { STAR_FAILED }.to_owned(),
+            Name::Unstar => if cases.set_starred(&id, false).is_ok() { UNSTARRED } else { UNSTAR_FAILED }.to_owned(),
             _ => return,
         };
         self.flows.reply(at, &line);

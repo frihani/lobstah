@@ -15,7 +15,7 @@ use crate::telegram_handler::{GENERAL, Handler, NO_TASK, To};
 pub const UNKNOWN: &str = "Unknown command. Send /help in General for the list.";
 pub const TOPIC_ONLY: &str = "That command works in a task topic only.";
 pub const GENERAL_ONLY: &str = "That command works in General only.";
-pub const HELP: &str = "General: /tasks, /new <prompt>, /recover, /help. Task topic: /status, /done, /archive, /reopen, /stop, /esc, /rename <title>, /run, /recover, /restart.";
+pub const HELP: &str = "General: /tasks, /new <prompt>, /recover, /help. Task topic: /status, /done, /archive, /reopen, /stop, /esc, /rename <title>, /star, /unstar, /run, /recover, /restart.";
 /// The log line when the task lookup of a place fails.
 pub const LOOKUP_FAILED: &str = "the topic lookup failed";
 
@@ -74,6 +74,10 @@ impl Cases for Handler {
 
     fn rename(&self, task: &str, title: &str) -> Result<(), AppError> {
         self.state.tasks().rename_task(task, title).map(|_| ())
+    }
+
+    fn set_starred(&self, task: &str, on: bool) -> Result<(), AppError> {
+        self.state.tasks().set_starred(task, on, &crate::timefmt::now_rfc3339()).map(|_| ())
     }
 
     fn restart_task(&self, task: &str) -> Result<bool, AppError> {

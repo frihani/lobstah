@@ -7,6 +7,7 @@ mod bet;
 mod history;
 mod prompt;
 mod related;
+mod star;
 
 fn state_with(titles: &[&str]) -> State {
     let tasks = Tasks::new(

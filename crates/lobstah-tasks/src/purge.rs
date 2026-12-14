@@ -53,6 +53,10 @@ impl Tasks {
         if !self.never_kept_or_imported(&task.id) {
             return Ok(false);
         }
+        // A starred task is pinned by a person: never purged. A read error counts as starred.
+        if !matches!(self.store.starred_at(&task.id), Ok(None)) {
+            return Ok(false);
+        }
         let sign = !self.store.first_prompt(&task.id)?.is_empty()
             || !self.store.replies(&task.id)?.is_empty()
             || !self.store.turns(&task.id)?.is_empty();

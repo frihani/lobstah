@@ -12,7 +12,7 @@ const fn item(name: &'static str, text: &'static str) -> Item {
 }
 
 /// Commands the dispatcher handles (`command.rs`). Texts are Go's where the command exists in Go.
-pub const LOBSTAH: [Item; 13] = [
+pub const LOBSTAH: [Item; 15] = [
     item("tasks", "List open tasks"),
     item("new", "Start a new task"),
     item("status", "Show this task's state"),
@@ -22,6 +22,8 @@ pub const LOBSTAH: [Item; 13] = [
     item("stop", "Stop Claude but keep this task open"),
     item("esc", "Interrupt Claude's current turn"),
     item("rename", "Rename this task"),
+    item("star", "Pin this task's topic icon a star"),
+    item("unstar", "Clear this task's starred icon"),
     item("recover", "Review interrupted work"),
     item("restart", "Bring Claude back up for this task"),
     item("run", "Run a bash command, or pick one Claude suggested"),
@@ -38,8 +40,7 @@ pub const CLAUDE: [Item; 5] = [
 ];
 
 /// Names that must never be in the menu: Go-only commands, danger commands and Claude commands that end or switch the session.
-pub const NEVER: [&str; 10] =
-    ["delete", "purge", "star", "unstar", "exit", "quit", "login", "logout", "resume", "start"];
+pub const NEVER: [&str; 8] = ["delete", "purge", "exit", "quit", "login", "logout", "resume", "start"];
 
 #[cfg(test)]
 mod tests {

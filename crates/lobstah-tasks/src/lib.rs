@@ -34,6 +34,7 @@ mod recover;
 mod reminders;
 mod search;
 mod send;
+mod star;
 mod sweep;
 mod sync;
 mod tasks;

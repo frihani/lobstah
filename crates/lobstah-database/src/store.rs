@@ -23,6 +23,7 @@ pub struct MemoryStore {
     replies: Mutex<Vec<(TaskId, String)>>,
     prompts: Mutex<Vec<(TaskId, String)>>,
     pending: Mutex<Vec<(TaskId, String)>>,
+    starred: Mutex<Vec<(TaskId, String)>>,
     adopted: Mutex<Vec<TaskId>>,
     turns: MemoryTurns,
     reminders: MemoryReminders,
@@ -243,6 +244,24 @@ impl TaskStore for MemoryStore {
     fn pending_title(&self, id: &TaskId) -> Result<Option<String>, AppError> {
         let all = self.pending.lock().map_err(|_| AppError::Storage)?;
         Ok(all.iter().find(|(t, _)| t == id).map(|(_, p)| p.clone()))
+    }
+
+    fn set_starred(&self, id: &TaskId, at: Option<&str>) -> Result<(), AppError> {
+        if !self.tasks.lock().map_err(|_| AppError::Storage)?.iter().any(|t| t.id == *id) {
+            return Err(AppError::NotFound);
+        }
+        let mut all = self.starred.lock().map_err(|_| AppError::Storage)?; // no-mut: edited in place
+        all.retain(|(t, _)| t != id);
+        all.extend(at.map(|a| (id.clone(), a.to_owned())));
+        Ok(())
+    }
+
+    fn starred_at(&self, id: &TaskId) -> Result<Option<String>, AppError> {
+        if !self.tasks.lock().map_err(|_| AppError::Storage)?.iter().any(|t| t.id == *id) {
+            return Err(AppError::NotFound);
+        }
+        let all = self.starred.lock().map_err(|_| AppError::Storage)?;
+        Ok(all.iter().find(|(t, _)| t == id).map(|(_, a)| a.clone()))
     }
 
     fn first_prompt(&self, id: &TaskId) -> Result<String, AppError> {

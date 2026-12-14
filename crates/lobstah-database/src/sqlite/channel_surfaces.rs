@@ -2,7 +2,7 @@
 
 use super::SqliteStore;
 use super::channel_cols as cols;
-use lobstah_core::channel::icon::{Icon, icon_for};
+use lobstah_core::channel::icon::{Icon, icon_for_task};
 use lobstah_core::channel::ids::ChannelName;
 use lobstah_core::channel::surface::SurfaceRef;
 use lobstah_core::state::Turn;
@@ -17,9 +17,9 @@ fn storage<T>(r: rusqlite::Result<T>) -> Result<T, AppError> {
 /// The SQL form of `icon_for`. Test `the_icon_sql_and_the_core_rule_agree` keeps them equal.
 fn wanted_icon_sql() -> String {
     format!(
-        "CASE t.lifecycle WHEN '{done}' THEN {d} WHEN '{arch}' THEN {d}
+        "CASE WHEN t.starred_at IS NOT NULL THEN {star} ELSE CASE t.lifecycle WHEN '{done}' THEN {d} WHEN '{arch}' THEN {d}
            WHEN '{open}' THEN CASE t.turn WHEN '{q}' THEN {n} WHEN '{p}' THEN {n} WHEN '{e}' THEN {e_c}
-             WHEN '{w}' THEN {w_c} WHEN '{wait}' THEN {def} WHEN '{new}' THEN {def} END END",
+             WHEN '{w}' THEN {w_c} WHEN '{wait}' THEN {def} WHEN '{new}' THEN {def} END END END",
         done = Lifecycle::Done.as_str(),
         arch = Lifecycle::Archived.as_str(),
         open = Lifecycle::Open.as_str(),
@@ -34,6 +34,7 @@ fn wanted_icon_sql() -> String {
         e_c = Icon::Error.code(),
         w_c = Icon::Working.code(),
         def = Icon::Default.code(),
+        star = Icon::Star.code(),
     )
 }
 
@@ -170,7 +171,7 @@ impl ChannelSurfaces for SqliteStore {
     fn icons_due(&self, channel: &ChannelName, limit: usize) -> Result<Vec<IconDue>, AppError> {
         let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
         let sql = format!(
-            "SELECT tt.task_id, tt.area_ref, tt.thread_ref, t.lifecycle, t.turn, tt.icon
+            "SELECT tt.task_id, tt.area_ref, tt.thread_ref, t.lifecycle, t.turn, tt.icon, t.starred_at IS NOT NULL
              FROM tasks t JOIN channel_surfaces tt ON tt.task_id = t.id
              WHERE tt.channel = ?2 AND tt.closed = 0 AND tt.icon <> ({}) ORDER BY t.id LIMIT ?1",
             wanted_icon_sql()
@@ -179,13 +180,13 @@ impl ChannelSurfaces for SqliteStore {
         let max = i64::try_from(limit).unwrap_or(i64::MAX);
         let rows = storage(stmt.query_map(params![max, channel.as_str()], |r| {
             let (task, at) = (r.get::<_, String>(0)?, cols::surface(r, channel, 1)?);
-            Ok((task, at, r.get::<_, String>(3)?, r.get::<_, String>(4)?, r.get::<_, i64>(5)?))
+            Ok((task, at, r.get::<_, String>(3)?, r.get::<_, String>(4)?, r.get::<_, i64>(5)?, r.get::<_, bool>(6)?))
         }))?;
         let mut due = Vec::new(); // no-mut: filled row by row
         for row in rows {
-            let (task_id, surface, life, turn, stored) = storage(row)?;
+            let (task_id, surface, life, turn, stored, starred) = storage(row)?;
             let (Some(l), Some(t)) = (Lifecycle::parse(&life), Turn::parse(&turn)) else { continue };
-            let want = icon_for(l, t);
+            let want = icon_for_task(starred, l, t);
             if want.code() != stored {
                 due.push(IconDue { task_id, surface, icon: want, unknown: stored == 0 });
             }
