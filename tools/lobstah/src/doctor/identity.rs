@@ -75,7 +75,8 @@ pub fn checks(i: &Input) -> Vec<Check> {
         let tail = ". Move detail into memory/ or archive/, which are read on demand.";
         out.push(make(BUDGET, Status::Warn, format!("shortened: {}{tail}", cut.join(", "))));
     }
-    let missing: Vec<&str> = i.snapshot.files.iter().filter(|f| !f.truncated && f.missing).map(|f| f.name.as_str()).collect();
+    let missing: Vec<&str> =
+        i.snapshot.files.iter().filter(|f| !f.truncated && f.missing).map(|f| f.name.as_str()).collect();
     if !missing.is_empty() {
         out.push(make(FILES, Status::Warn, format!("not present: {}", missing.join(", "))));
     }
@@ -83,6 +84,7 @@ pub fn checks(i: &Input) -> Vec<Check> {
 }
 
 fn persona_files(tasks_root: Option<&Path>) -> Vec<String> {
+    // no-mut: sorted in place below
     let mut found: Vec<String> = tasks_root
         .into_iter()
         .flat_map(|root| PERSONA_FILES.iter().map(move |n| root.join(n)))

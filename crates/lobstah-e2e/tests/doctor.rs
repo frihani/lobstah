@@ -156,7 +156,8 @@ fn d01_every_check_passes_with_a_running_daemon() {
     assert_eq!(out.status, Some(0), "{}\n{}", out.stdout, out.stderr);
     let got: Vec<String> = lines(&out).iter().map(|l| l.name.clone()).collect();
     assert_eq!(got, NAMES);
-    for n in NAMES.iter().filter(|n| !["telegram", "config", "agent identity"].contains(*n) &&!KNOWLEDGE.contains(*n)) {
+    for n in NAMES.iter().filter(|n| !["telegram", "config", "agent identity"].contains(*n) && !KNOWLEDGE.contains(*n))
+    {
         assert_eq!(status(&out, n), "ok", "{n}:\n{}", out.stdout);
     }
     // A new sandbox has no search index yet, so that one check warns and gives the only fix line.

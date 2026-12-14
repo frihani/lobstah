@@ -24,7 +24,10 @@ fn put(root: &Path, name: &str, text: &str) {
 fn identity_off_gives_one_skip_and_no_isolation_check() {
     let list = checks(&input(false));
     assert_eq!(names(&list), ["agent identity"]);
-    assert_eq!(row(&list, "agent identity"), (Status::Skip, "off; managed sessions get task tracking and no persona".to_owned()));
+    assert_eq!(
+        row(&list, "agent identity"),
+        (Status::Skip, "off; managed sessions get task tracking and no persona".to_owned())
+    );
 }
 
 #[test]
@@ -83,7 +86,10 @@ fn persona_files_in_the_task_folder_warn_with_their_paths() {
     let list = checks(&Input { found: found.clone(), ..input(true) });
     let (status, detail) = row(&list, "identity isolation");
     assert_eq!(status, Status::Warn);
-    assert!(detail.contains(&format!("\n      {}\n      {}\n      Move them under /w.", found[0], found[1])), "{detail}");
+    assert!(
+        detail.contains(&format!("\n      {}\n      {}\n      Move them under /w.", found[0], found[1])),
+        "{detail}"
+    );
     assert!(!detail.contains(SECRET));
 }
 

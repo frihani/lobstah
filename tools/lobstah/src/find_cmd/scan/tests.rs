@@ -41,7 +41,8 @@ fn folders_sort_by_hits_then_name_and_empty_ones_drop() {
 fn the_output_has_the_folder_the_line_and_the_path() {
     let dir = tree();
     let got = printed(Some(&dir.0), "Retry TIMEOUT", 1).unwrap();
-    let want = format!("folder     b-both\n           Retry TIMEOUT here\n           {}\n", dir.0.join("b-both").display());
+    let want =
+        format!("folder     b-both\n           Retry TIMEOUT here\n           {}\n", dir.0.join("b-both").display());
     assert_eq!(got, want);
 }
 

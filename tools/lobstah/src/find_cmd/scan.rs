@@ -55,6 +55,7 @@ fn best_line(text: &str, terms: &[String]) -> (String, usize) {
 
 fn markdown_names(dir: &Path) -> Vec<String> {
     let Ok(entries) = fs::read_dir(dir) else { return Vec::new() };
+    // no-mut: sorted in place below
     let mut names: Vec<String> = entries
         .filter_map(Result::ok)
         .map(|e| e.file_name().to_string_lossy().into_owned())
@@ -79,6 +80,7 @@ fn score(root: &Path, folder: &str, terms: &[String]) -> Found {
 ///
 /// Fails when `root` cannot be listed.
 pub(super) fn scan(root: &Path, terms: &[String], limit: usize) -> io::Result<Vec<Found>> {
+    // no-mut: sorted in place below
     let mut names: Vec<String> = fs::read_dir(root)?
         .filter_map(Result::ok)
         .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
@@ -87,7 +89,7 @@ pub(super) fn scan(root: &Path, terms: &[String], limit: usize) -> io::Result<Ve
         .collect(); // no-mut: sorted below
     names.sort();
     let mut found: Vec<Found> = names.iter().map(|n| score(root, n, terms)).filter(|f| f.hits > 0).collect(); // no-mut: sorted below
-    found.sort_by(|a, b| b.hits.cmp(&a.hits));
+    found.sort_by_key(|f| std::cmp::Reverse(f.hits));
     found.truncate(limit);
     Ok(found)
 }
