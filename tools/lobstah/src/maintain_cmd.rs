@@ -18,6 +18,9 @@ use crate::output;
 
 type Failure = Box<dyn Error>;
 
+#[path = "maintain_cmd_bets.rs"]
+mod bets;
+
 /// The phases in the order of the spec.
 const PHASES: [&str; 8] = ["stale", "folders", "index", "links", "bets", "reminders", "idle-sessions", "topics"];
 
@@ -125,6 +128,7 @@ fn run_plan(
     let ask = |on: bool, method: &str| -> Result<Option<Value>, Failure> {
         if on { Ok(Some(call(method, &json!({"dry_run": plan.dry_run})).map_err(safe_error)?)) } else { Ok(None) }
     };
+    let bets = bets::phase_if(plan.only.as_deref(), call, bets::now_secs())?;
     let got = ask(plan.reminders, "reminder.fire_due")?;
     let idle = ask(plan.idle, "reminder.stop_idle")?;
     // A dry run writes nothing, so it does not call the sweep.
@@ -142,17 +146,23 @@ fn run_plan(
                 phases[name] = found.clone();
             }
         }
+        if let Some(found) = &bets {
+            phases["bets"] = found.json.clone();
+        }
         if show_topics {
             phases["topics"] = swept.map_or_else(|| json!({"skipped": true}), |n| json!({"queued": n}));
         }
         let all = json!({"dry_run": plan.dry_run, "phases": phases});
         return Ok(output::line(out, &serde_json::to_string_pretty(&all)?)?);
     }
-    if got.is_none() && idle.is_none() && !show_topics {
+    if got.is_none() && idle.is_none() && bets.is_none() && !show_topics {
         if let Some(name) = &plan.only {
             output::line(out, &format!("{name}: not built"))?;
         }
         return Ok(());
+    }
+    if let Some(found) = bets {
+        found.lines.iter().try_for_each(|l| output::line(out, l))?;
     }
     if let Some(got) = got {
         reminder_lines(&got, plan.dry_run).iter().try_for_each(|l| output::line(out, l))?;
@@ -246,11 +256,12 @@ mod tests {
         };
         let mut out = Vec::new(); // no-mut: set below
         run_plan(&call, &plan(&MaintainArgs { dry_run: true, ..args(None) }).unwrap(), &mut out).unwrap();
-        let want = "no reminders due\nskipped\nno idle reminder sessions\nskipped\n";
+        let want = "no predictions recorded\nno reminders due\nskipped\nno idle reminder sessions\nskipped\n";
         assert_eq!(String::from_utf8(out).unwrap(), want);
         assert_eq!(
             *calls.borrow(),
             [
+                ("bet.list".to_owned(), json!({"all": false})),
                 ("reminder.fire_due".to_owned(), json!({"dry_run": true})),
                 ("reminder.stop_idle".to_owned(), json!({"dry_run": true}))
             ]
@@ -258,11 +269,11 @@ mod tests {
         let mut out = Vec::new(); // no-mut: set below
         run_plan(&call, &plan(&args(Some("idle-sessions"))).unwrap(), &mut out).unwrap();
         assert_eq!(String::from_utf8(out).unwrap(), "no idle reminder sessions\n");
-        assert_eq!(calls.borrow().len(), 3);
+        assert_eq!(calls.borrow().len(), 4);
         let mut out = Vec::new(); // no-mut: set below
         run_plan(&call, &plan(&args(Some("links"))).unwrap(), &mut out).unwrap();
         assert_eq!(String::from_utf8(out).unwrap(), "links: not built\n");
-        assert_eq!(calls.borrow().len(), 3);
+        assert_eq!(calls.borrow().len(), 4);
     }
 
     #[test]
