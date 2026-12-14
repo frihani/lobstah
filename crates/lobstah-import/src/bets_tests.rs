@@ -98,8 +98,7 @@ fn a_bet_on_a_skipped_task_keeps_its_data_and_loses_the_link() {
 #[test]
 fn a_forecast_without_a_bet_is_counted_and_reported() {
     let t = TestDir::new();
-    let stray =
-        "INSERT INTO bet_forecasts (bet_id, confidence, stated_at) VALUES ('nope', 0.5, '2026-12-01T00:00:00Z');";
+    let stray = "PRAGMA foreign_keys = OFF; INSERT INTO bet_forecasts (bet_id, confidence, stated_at) VALUES ('nope', 0.5, '2026-12-01T00:00:00Z');";
     go_db(&t.join("go.db"), &format!("{}{stray}", bets_sql()));
     let report = run(&opts(&t, Mode::Apply, OnInvalid::Abort), &Fake).unwrap();
     assert!(report.lines().contains(&"bet forecasts skipped (no such bet): 1".to_owned()));
