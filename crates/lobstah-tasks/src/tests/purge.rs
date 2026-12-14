@@ -67,6 +67,22 @@ fn a_stored_prompt_or_reply_keeps_the_task_out() {
 }
 
 #[test]
+fn a_starred_task_is_never_listed_or_purged() {
+    let (mem, _, app) = three();
+    for i in 0..3 {
+        finish(&mem, i, Lifecycle::Done);
+    }
+    let starred = id(&mem, 1);
+    app.set_starred("b", true, "2031-01-01T00:00:00Z").unwrap();
+    let found = app.purge_candidates().unwrap();
+    assert_eq!(found.iter().map(|t| t.slug.as_str()).collect::<Vec<_>>(), ["a", "c"]);
+    let out = app.purge_tasks(&[starred.clone()]).unwrap();
+    assert_eq!((out.deleted.len(), out.skipped), (0, vec![starred]));
+    app.set_starred("b", false, "2031-01-02T00:00:00Z").unwrap();
+    assert_eq!(app.purge_candidates().unwrap().len(), 3);
+}
+
+#[test]
 fn a_confirmed_call_deletes_only_the_ids_that_are_still_eligible() {
     let (mem, tmux, app) = three();
     finish(&mem, 0, Lifecycle::Done);
