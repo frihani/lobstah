@@ -21,6 +21,7 @@ pub struct MemoryStore {
     paths: Mutex<Vec<(TaskId, String)>>,
     replies: Mutex<Vec<(TaskId, String)>>,
     prompts: Mutex<Vec<(TaskId, String)>>,
+    pending: Mutex<Vec<(TaskId, String)>>,
     adopted: Mutex<Vec<TaskId>>,
     turns: MemoryTurns,
     reminders: MemoryReminders,
@@ -226,6 +227,20 @@ impl TaskStore for MemoryStore {
             all.push((id.clone(), prompt.to_owned()));
         }
         Ok(())
+    }
+
+    fn set_pending_title(&self, id: &TaskId, title: &str) -> Result<(), AppError> {
+        let mut all = self.pending.lock().map_err(|_| AppError::Storage)?; // no-mut: edited in place
+        all.retain(|(t, _)| t != id);
+        if !title.is_empty() {
+            all.push((id.clone(), title.to_owned()));
+        }
+        Ok(())
+    }
+
+    fn pending_title(&self, id: &TaskId) -> Result<Option<String>, AppError> {
+        let all = self.pending.lock().map_err(|_| AppError::Storage)?;
+        Ok(all.iter().find(|(t, _)| t == id).map(|(_, p)| p.clone()))
     }
 
     fn first_prompt(&self, id: &TaskId) -> Result<String, AppError> {

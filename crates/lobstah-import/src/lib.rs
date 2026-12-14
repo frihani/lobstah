@@ -13,6 +13,7 @@ use std::fs::DirBuilder;
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 
+use lobstah_core::ids::TaskId;
 use lobstah_database::{Imported, SqliteStore};
 use lobstah_tasks::{AppError, ChannelState, ChannelSurfaces, TaskRecord, TaskStore};
 use lobstah_tmux::TmuxClient;
@@ -251,7 +252,8 @@ pub fn run_with(opts: &Options, probe: &dyn Probe, chat_mode: Chat) -> Result<Re
         .map_err(|e| ImportError::Io(e.to_string()))?;
     let store = SqliteStore::open(&db_path).map_err(store_err)?;
     check_empty(&store, &db_path)?;
-    match store.import_all_with_chat(&plan.tasks, &snap.history, &chat.rows).map_err(store_err)? {
+    let titles = pending_titles(&plan.tasks, &snap.pending_titles);
+    match store.import_all_with_titles(&plan.tasks, &snap.history, &chat.rows, &titles).map_err(store_err)? {
         Imported::Done => {}
         Imported::NotEmpty { tasks, .. } if tasks > 0 => {
             return Err(ImportError::HasTasks { count: tasks, path: db_path });
@@ -262,6 +264,11 @@ pub fn run_with(opts: &Options, probe: &dyn Probe, chat_mode: Chat) -> Result<Re
     }
     verify(&store, &plan, &chat, &tables, &db_path)?;
     Ok(report)
+}
+
+fn pending_titles(tasks: &[TaskRecord], found: &[(String, String)]) -> Vec<(TaskId, String)> {
+    let title = |task: &TaskRecord| found.iter().find(|(id, _)| id == task.id.as_str()).map(|(_, t)| t.clone());
+    tasks.iter().filter_map(|task| title(task).map(|t| (task.id.clone(), t))).collect()
 }
 
 #[cfg(test)]

@@ -290,4 +290,6 @@ pub(super) const MIGRATIONS: &[&str] = &[
     ALTER TABLE channel_state_n RENAME TO channel_state;",
     // Interaction ids as text, the `cleared` column, the `slack` source, `channel_seen` (CHANNEL_PLAN slice S2b).
     super::migration25::SQL,
+    // The session title Claude reported, kept until the task is done or archived. NULL means none.
+    "ALTER TABLE tasks ADD COLUMN pending_title TEXT;",
 ];

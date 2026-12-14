@@ -23,8 +23,13 @@ fn a_task_that_is_not_working_is_idle_and_gets_no_key() {
 }
 
 fn event(app: &Tasks, mem: &Mem, name: &str) {
-    let e =
-        HookEvent { name: name.to_owned(), session_id: Some(task(mem).claude_session_id), prompt: None, reply: None };
+    let e = HookEvent {
+        name: name.to_owned(),
+        session_id: Some(task(mem).claude_session_id),
+        prompt: None,
+        reply: None,
+        ..HookEvent::default()
+    };
     app.hook_event(Some(&task(mem).id), None, &e).unwrap();
 }
 

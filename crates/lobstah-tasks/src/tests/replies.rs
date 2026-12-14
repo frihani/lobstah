@@ -14,6 +14,7 @@ fn stop(app: &Tasks, mem: &Mem, index: usize, session_of: usize, reply: Option<&
         session_id: Some(row(mem, session_of).claude_session_id),
         prompt: None,
         reply: reply.map(str::to_owned),
+        ..HookEvent::default()
     };
     app.hook_event(Some(&r.id), None, &event)
 }
@@ -33,6 +34,7 @@ fn a_stop_from_the_own_session_stores_the_reply_and_it_is_offered() {
         session_id: Some(r.claude_session_id),
         prompt: Some("Fix it.".to_owned()),
         reply: None,
+        ..HookEvent::default()
     };
     app.hook_event(Some(&r.id), None, &ask).unwrap();
     assert_eq!(row(&mem, 0).turn, Turn::Working);
@@ -56,6 +58,7 @@ fn another_session_an_empty_reply_and_other_events_store_nothing() {
         session_id: Some(r.claude_session_id),
         prompt: None,
         reply: Some("! x".to_owned()),
+        ..HookEvent::default()
     };
     app.hook_event(Some(&r.id), None, &start).unwrap();
     assert!(mem.replies.lock().unwrap().is_empty());
@@ -104,6 +107,7 @@ fn a_failed_reply_write_does_not_stop_the_turn_change() {
         session_id: Some(r.claude_session_id),
         prompt: Some("Fix it.".to_owned()),
         reply: None,
+        ..HookEvent::default()
     };
     app.hook_event(Some(&r.id), None, &ask).unwrap();
     stop(&app, &mem, 0, 0, Some("! make")).unwrap();
@@ -118,6 +122,7 @@ fn the_debug_text_of_an_event_holds_no_reply_or_prompt() {
         session_id: None,
         prompt: Some("SECRET-PROMPT".to_owned()),
         reply: Some("SECRET-REPLY".to_owned()),
+        ..HookEvent::default()
     };
     let shown = format!("{event:?}");
     assert!(!shown.contains("SECRET") && shown.contains("reply_bytes: Some(12)"), "{shown}");

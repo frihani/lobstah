@@ -110,7 +110,7 @@ pub(super) fn unknown_runtime() -> RuntimeId {
 }
 
 pub(super) fn event(name: &str, session: Option<&ClaudeSessionId>) -> HookEvent {
-    HookEvent { name: name.to_owned(), session_id: session.cloned(), prompt: None, reply: None }
+    HookEvent { name: name.to_owned(), session_id: session.cloned(), prompt: None, reply: None, ..HookEvent::default() }
 }
 
 pub(super) fn session_of(mem: &Mem, index: usize) -> ClaudeSessionId {
@@ -262,6 +262,7 @@ fn prompt_event(app: &Tasks, mem: &Mem, index: usize, prompt: Option<&str>) -> R
         session_id: Some(r.claude_session_id.clone()),
         prompt: prompt.map(str::to_owned),
         reply: None,
+        ..HookEvent::default()
     };
     app.hook_event(Some(&r.id), r.runtime_id.as_ref(), &event)
 }
@@ -325,6 +326,7 @@ fn a_prompt_from_another_session_does_not_name_the_task() {
         session_id: Some(row(&mem, 1).claude_session_id),
         prompt: Some("Fix the login bug. Then more.".to_owned()),
         reply: None,
+        ..HookEvent::default()
     };
     app.hook_event(Some(&r.id), None, &event).unwrap();
     assert_eq!(row(&mem, 0).title, r.title);

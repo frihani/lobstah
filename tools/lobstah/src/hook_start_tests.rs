@@ -151,6 +151,11 @@ fn the_task_folder_hand_off_text_matches_go() {
 
 fn tzif(offset: i32, transitions: &[(i64, u8)], types: &[i32]) -> Vec<u8> {
     let _ = offset;
+    tzif_with(transitions, types, None)
+}
+
+/// A TZif file with an optional footer between two newline bytes.
+fn tzif_with(transitions: &[(i64, u8)], types: &[i32], footer: Option<&[u8]>) -> Vec<u8> {
     let head = |t: usize, ty: usize| -> Vec<u8> {
         let mut h = b"TZif2".to_vec(); // no-mut: built in place
         h.extend([0u8; 15]);
@@ -166,6 +171,11 @@ fn tzif(offset: i32, transitions: &[(i64, u8)], types: &[i32]) -> Vec<u8> {
     out.extend(transitions.iter().map(|(_, k)| *k));
     out.extend(types.iter().flat_map(|o| o.to_be_bytes().into_iter().chain([0, 0])));
     out.extend(*b"UTC\0");
+    if let Some(f) = footer {
+        out.push(b'\n');
+        out.extend(f);
+        out.push(b'\n');
+    }
     out
 }
 
@@ -182,4 +192,156 @@ fn the_zone_offset_comes_from_the_transition_in_force() {
     assert_eq!(zone::offset_at(Some(""), read, 1500), 0);
     assert_eq!(zone::offset_at(Some("../x"), read, 1500), 0);
     assert_eq!(zone::offset_at(None, |_: &Path| None, 1500), 0);
+}
+
+/// A slim file: one listed transition long ago, then only the footer.
+fn slim(footer: &[u8]) -> Vec<u8> {
+    tzif_with(&[(1000, 0)], &[0], Some(footer))
+}
+
+fn at(footer: &[u8], t: i64) -> Option<i64> {
+    zone::offset_in(&slim(footer), t)
+}
+
+// Unix times, from 2026-01-01 = 1_767_225_600 (20_454 days * 86_400) plus day-of-year * 86_400 plus the hour:
+// 2026-03-08 07:00 UTC = 1_767_225_600 + 66 * 86_400 + 7 * 3600 = 1_772_953_200 (checked with `date -u -d @`).
+const NY_START: i64 = 1_772_953_200;
+// 2026-11-01 06:00 UTC = 1_767_225_600 + 304 * 86_400 + 6 * 3600.
+const NY_END: i64 = 1_793_512_800;
+// 2026-07-01 00:00 UTC, 2026-12-12 00:00 UTC, 2026-01-15 00:00 UTC, 2026-07-15 00:00 UTC.
+const JUL_1: i64 = 1_782_864_000;
+const DEC_12: i64 = 1_797_033_600;
+const JAN_15: i64 = 1_768_435_200;
+const JUL_15: i64 = 1_784_073_600;
+// 2026-03-01 07:00 UTC (Jn 60, n 59) and 2026-03-29 07:00, 2026-10-25 06:00 UTC (last Sundays).
+const MAR_1: i64 = 1_772_348_400;
+const MAR_29: i64 = 1_774_767_600;
+const OCT_25: i64 = 1_792_908_000;
+
+#[test]
+fn a_slim_file_reads_the_footer_after_the_last_transition() {
+    let ny = b"EST5EDT,M3.2.0,M11.1.0";
+    assert_eq!(at(ny, NY_START - 1), Some(-18_000));
+    assert_eq!(at(ny, NY_START), Some(-14_400));
+    assert_eq!(at(ny, NY_END - 1), Some(-14_400));
+    assert_eq!(at(ny, NY_END), Some(-18_000));
+    assert_eq!(at(ny, JUL_1), Some(-14_400));
+    assert_eq!(at(ny, DEC_12), Some(-18_000));
+}
+
+#[test]
+fn the_southern_hemisphere_and_odd_rules_read_the_footer() {
+    let au = b"AEST-10AEDT,M10.1.0,M4.1.0/3";
+    assert_eq!(at(au, JAN_15), Some(39_600));
+    assert_eq!(at(au, JUL_15), Some(36_000));
+    let gl = b"<-02>2<-01>,M3.5.0/-1,M10.5.0/0";
+    assert_eq!(at(gl, JUL_1), Some(-3600));
+    assert_eq!(at(gl, DEC_12), Some(-7200));
+    assert_eq!(at(b"<+03>-3", JUL_1), Some(10_800));
+    assert_eq!(at(b"JST-9", JUL_1), Some(32_400));
+    assert_eq!(at(b"<+0530>-5:30", JUL_1), Some(19_800));
+}
+
+#[test]
+fn the_day_of_year_forms_read_the_footer() {
+    for ny in [&b"EST5EDT,J60,J305"[..], &b"EST5EDT,59,304"[..]] {
+        assert_eq!(at(ny, MAR_1 - 1), Some(-18_000));
+        assert_eq!(at(ny, MAR_1), Some(-14_400));
+        assert_eq!(at(ny, NY_END - 1), Some(-14_400));
+        assert_eq!(at(ny, NY_END), Some(-18_000));
+    }
+}
+
+#[test]
+fn week_five_is_the_last_weekday_of_a_month_with_four_or_five() {
+    // March 2026 has five Sundays (the 29th is the last); October 2026 has four (the 25th).
+    let last = b"EST5EDT,M3.5.0,M10.5.0";
+    assert_eq!(at(last, MAR_29 - 1), Some(-18_000));
+    assert_eq!(at(last, MAR_29), Some(-14_400));
+    assert_eq!(at(last, OCT_25 - 1), Some(-14_400));
+    assert_eq!(at(last, OCT_25), Some(-18_000));
+}
+
+#[test]
+fn a_time_before_the_last_transition_uses_the_listed_data() {
+    let file = tzif_with(&[(1000, 1), (2_000_000_000, 0)], &[-18_000, -14_400], Some(b"EST5EDT,M3.2.0,M11.1.0"));
+    assert_eq!(zone::offset_in(&file, 1500), Some(-14_400));
+    assert_eq!(zone::offset_in(&file, NY_START), Some(-14_400));
+    assert_eq!(zone::offset_in(&file, 2_000_000_000), Some(-14_400));
+    assert_eq!(zone::offset_in(&file, 2_020_000_000), Some(-18_000));
+    let none = tzif_with(&[], &[0], Some(b"JST-9"));
+    assert_eq!(zone::offset_in(&none, JUL_1), Some(32_400));
+}
+
+#[test]
+fn a_bad_footer_gives_the_last_listed_type_and_never_panics() {
+    let long = "A".repeat(100_000);
+    let bad: [&[u8]; 9] = [
+        b"",
+        b",",
+        b"M13.1.0",
+        b"EST5EDT,M3.2.0",
+        b"EST5EDT,M3.2.0,",
+        b"EST5EDT",
+        long.as_bytes(),
+        b"\xff\xfe\xfd5EDT,M3.2.0,M11.1.0",
+        b"EST5EDT,M3.6.0,M11.1.7",
+    ];
+    for footer in bad {
+        assert_eq!(at(footer, JUL_1), Some(0), "{footer:?}");
+    }
+    let file = slim(b"EST5EDT,M3.2.0,M11.1.0");
+    for n in 0..file.len() {
+        let _ = zone::offset_in(file.get(..n).unwrap(), JUL_1);
+    }
+    assert_eq!(at(b"EST5EDT,M3.2.0,M11.1.0", i64::MAX), Some(0));
+    assert_eq!(at(b"EST5EDT,M3.2.0,M11.1.0", i64::MIN), Some(0));
+    assert_eq!(at(b"GMT0BST,M3.5.0/1,M10.5.0", i64::MIN), Some(0));
+    assert_eq!(at(b"GMT0BST,M3.5.0/1,M10.5.0", i64::MAX), Some(0));
+    assert_eq!(at(b"CET-1CEST,M3.5.0,M10.5.0/3", i64::MIN), Some(0));
+    assert_eq!(at(b"CET-1CEST,M3.5.0,M10.5.0/3", i64::MAX), Some(0));
+}
+
+#[test]
+fn a_file_with_no_transition_and_an_extreme_time_never_panics() {
+    let footers: [&[u8]; 3] = [b"GMT0BST,M3.5.0/1,M10.5.0", b"EST5EDT,M3.2.0,M11.1.0", b"CET-1CEST,M3.5.0,M10.5.0/3"];
+    for footer in footers {
+        let file = tzif_with(&[], &[0], Some(footer));
+        for t in [i64::MIN, i64::MIN + 1, i64::MAX] {
+            assert_eq!(zone::offset_in(&file, t), Some(0), "{footer:?} {t}");
+        }
+    }
+    let uk = tzif_with(&[], &[0], Some(b"GMT0BST,M3.5.0/1,M10.5.0"));
+    assert_eq!(zone::offset_in(&uk, 1_784_116_800), Some(3600));
+    assert_eq!(zone::offset_in(&uk, 1_768_478_400), Some(0));
+}
+
+#[test]
+fn the_first_prompt_has_the_title_the_folder_sentence_and_the_block_after_a_blank_line() {
+    let out = first_prompt("Fix it", "/t/fix-it", Some("BLOCK")).unwrap();
+    let sentence = "This session is Lobstah task \"Fix it\". Its task folder is /t/fix-it. Put durable notes and artifacts for this task there.";
+    assert_eq!(
+        out,
+        json!({"hookSpecificOutput": {
+            "hookEventName": "UserPromptSubmit",
+            "additionalContext": format!("{sentence}\n\nBLOCK"),
+            "sessionTitle": "Fix it"
+        }})
+    );
+}
+
+#[test]
+fn the_block_stands_alone_when_the_folder_sentence_is_empty_and_is_optional() {
+    let out = first_prompt("Fix it", "", Some("BLOCK")).unwrap();
+    assert_eq!(out["hookSpecificOutput"]["additionalContext"], "BLOCK");
+    let none = first_prompt("Fix it", "", None).unwrap();
+    assert!(none["hookSpecificOutput"].get("additionalContext").is_none());
+}
+
+#[test]
+fn an_unpromoted_first_prompt_keeps_the_pointers_block_and_names_no_title() {
+    let out = first_output("Untitled task 000001", "/t/x", Some("BLOCK")).unwrap();
+    let h = &out["hookSpecificOutput"];
+    assert_eq!((h["additionalContext"].as_str(), h.get("sessionTitle")), (Some("BLOCK"), None));
+    assert_eq!(first_output("Untitled task 000001", "/t/x", None), None);
 }

@@ -10,7 +10,7 @@ use crate::errors::AppError;
 use crate::ports::Clock;
 use lobstah_core::search::{self, Hit, IndexRow, RawHit};
 use std::collections::{HashMap, HashSet};
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard};
 
 /// One document on disk, from a metadata-only listing.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -161,6 +161,13 @@ pub trait SearchStore: Send + Sync {
     ///
     /// Fails with [`StoreFail::Syntax`] for a query the engine rejects.
     fn find(&self, expr: &str, rows: usize) -> Result<Vec<Found>, StoreFail>;
+
+    /// How many index rows (any kind) match `term` as one quoted phrase: its document frequency.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`StoreFail::Storage`] when the count cannot run.
+    fn term_rows(&self, term: &str) -> Result<u64, StoreFail>;
 }
 
 /// Why a search call failed.
@@ -299,6 +306,31 @@ impl Search {
         if self.store.state()?.rows == 0 { self.rebuild_locked(&now).map(|_| ()) } else { self.delta_locked(&now) }
     }
 
+    /// The gate, taken without waiting. A held gate means a refresh is running and holds the store too.
+    fn idle(&self) -> Result<MutexGuard<'_, Option<i64>>, SearchError> {
+        self.gate.try_lock().map_err(|_| SearchError::Internal)
+    }
+
+    /// The document frequency of one term, with no refresh and no wait for a running one. A failed lookup is an error, so the caller can skip the term.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`SearchError::Internal`] on any store failure, or when a refresh is running.
+    pub fn term_rows(&self, term: &str) -> Result<u64, SearchError> {
+        let _idle = self.idle()?;
+        self.store.term_rows(term).map_err(|_| SearchError::Internal)
+    }
+
+    /// The row count of the index, with no refresh and no wait for a running one.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`SearchError::Internal`] on any store failure, or when a refresh is running.
+    pub fn index_rows(&self) -> Result<u64, SearchError> {
+        let _idle = self.idle()?;
+        self.store.state().map(|s| s.rows).map_err(|_| SearchError::Internal)
+    }
+
     /// Refreshes, then runs the query. A refresh failure goes to `sync_error`, and the query still runs.
     ///
     /// # Errors
@@ -310,6 +342,24 @@ impl Search {
             return Err(SearchError::Invalid("no query".to_owned()));
         }
         let sync_error = self.refresh().err().map(|e| sync_text(&e).to_owned()).unwrap_or_default();
+        self.read(query, limit, highlight, sync_error)
+    }
+
+    /// As `query`, but it reads the index as it is. It never refreshes and never waits for a running refresh.
+    ///
+    /// # Errors
+    ///
+    /// As `query`, and [`SearchError::Internal`] when a refresh is running.
+    pub fn query_cached(&self, text: &str, limit: usize, highlight: bool) -> Result<Queried, SearchError> {
+        let query = text.trim();
+        if query.is_empty() {
+            return Err(SearchError::Invalid("no query".to_owned()));
+        }
+        let _idle = self.idle()?;
+        self.read(query, limit, highlight, String::new())
+    }
+
+    fn read(&self, query: &str, limit: usize, highlight: bool, sync_error: String) -> Result<Queried, SearchError> {
         let state = self.store.state().map_err(|_| SearchError::Internal)?;
         // no-mut: the fields fill in below
         let mut out =
@@ -340,3 +390,7 @@ impl Search {
         Ok(out)
     }
 }
+
+#[cfg(test)]
+#[path = "search_busy_tests.rs"]
+mod busy_tests;

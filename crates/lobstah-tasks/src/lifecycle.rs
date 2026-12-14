@@ -148,13 +148,12 @@ impl Tasks {
         } else {
             self.mark_file(&task, true, &now);
         }
+        let finished = TaskRecord { lifecycle: to, runtime: Runtime::None, turn, updated_at: now, ..task };
+        let finished = self.apply_pending_title(finished);
         // Best effort: the state is saved, and the session may already be gone.
-        let _ = self.tmux.kill_session(&task.tmux_session);
-        self.notifier.surface_changed(&task.id, &task.title, phase_of(to));
-        Ok(Moved {
-            task: TaskRecord { lifecycle: to, runtime: Runtime::None, turn, updated_at: now, ..task },
-            changed: true,
-        })
+        let _ = self.tmux.kill_session(&finished.tmux_session);
+        self.notifier.surface_changed(&finished.id, &finished.title, phase_of(to));
+        Ok(Moved { task: finished, changed: true })
     }
 
     /// Without `confirm`, returns the task and changes nothing. With it, kills the task's

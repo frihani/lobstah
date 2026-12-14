@@ -2,6 +2,7 @@
 
 use super::*;
 
+mod create;
 mod delete;
 mod interaction;
 mod photo;
@@ -10,6 +11,7 @@ mod reminders;
 mod search;
 mod send;
 mod sync;
+use create::create_task_response;
 use delete::{DeleteParams, delete_response};
 use interaction::{OpenParams, OutcomeParams, open_response, outcome_response};
 use photo::photo_response;
@@ -193,7 +195,11 @@ fn hook_event_of(event: &Value) -> Result<HookEvent, AppError> {
             let prompt = prompt.map(|p| lobstah_core::derive::bounded(p, lobstah_tasks::TURN_TEXT_MAX).to_owned());
             let reply = event.get("last_assistant_message").and_then(Value::as_str).filter(|_| name == "Stop");
             let reply = reply.map(|r| lobstah_core::bang::bounded_reply(r).to_owned());
-            Ok(HookEvent { name: name.to_owned(), session_id: ClaudeSessionId::parse(session).ok(), prompt, reply })
+            let start = |key: &str| event.get(key).and_then(Value::as_str).filter(|_| name == "SessionStart");
+            let (source, session_title) =
+                (start("source").map(str::to_owned), start("session_title").map(str::to_owned));
+            let session_id = ClaudeSessionId::parse(session).ok();
+            Ok(HookEvent { name: name.to_owned(), session_id, prompt, reply, source, session_title })
         }
         _ => Err(AppError::InvalidInput("the event has no hook_event_name")),
     }
@@ -234,16 +240,6 @@ struct ListParams {
     all: bool,
 }
 
-// `initial_prompt` is accepted and ignored until the prompt-injection slice.
-#[derive(Deserialize)]
-struct CreateParams {
-    #[serde(default)]
-    origin: String,
-    cwd: String,
-    #[serde(default)]
-    launch_args: Vec<String>,
-}
-
 /// Parses params, then runs `f`. A missing params value counts as an empty object.
 fn with<T: DeserializeOwned>(id: &str, params: &Value, f: impl FnOnce(T) -> Result<Value, AppError>) -> Response {
     let params = if params.is_null() { json!({}) } else { params.clone() };
@@ -260,13 +256,7 @@ fn dispatch(state: &State, request: &Request) -> Response {
     let (id, params, tasks) = (request.id.as_str(), &request.params, &state.tasks);
     match request.method.as_str() {
         "daemon.ping" => Response::ok(id, serde_json::to_value(&state.info).unwrap_or(Value::Null)),
-        "task.create" => with(id, params, |p: CreateParams| {
-            let input = NewTask { origin: p.origin, cwd: p.cwd, launch_args: p.launch_args };
-            let made = tasks.create_task(&input)?;
-            Ok(
-                json!({"task_id": made.task_id.as_str(), "runtime_id": made.runtime_id.as_str(), "tmux_session": made.tmux_session.as_str()}),
-            )
-        }),
+        "task.create" => create_task_response(tasks, id, params),
         "task.list" => with(id, params, |p: ListParams| {
             let list = tasks.list_tasks(p.all)?;
             Ok(json!({"tasks": views(tasks, &list)?}))
@@ -382,7 +372,14 @@ fn dispatch(state: &State, request: &Request) -> Response {
                 tasks.hook_event(ids.0, ids.1, &hook_event_of(&p.event)?)?;
             }
             let facts = state.start.as_ref();
-            let output = crate::hook_permission::start::output(tasks, facts, ids, &p.event, before.as_ref());
+            let output = crate::hook_permission::start::output(
+                tasks,
+                facts,
+                state.search.as_ref(),
+                ids,
+                &p.event,
+                before.as_ref(),
+            );
             Ok(json!({"output": output.unwrap_or_else(|| json!({}))}))
         }),
         other => Response::fail(id, ErrorCode::UnknownMethod, &format!("unknown method: {other}")),

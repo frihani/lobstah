@@ -14,6 +14,7 @@ fn hook(app: &Tasks, mem: &Mem, name: &str, prompt: Option<&str>, reply: Option<
         session_id: Some(t.claude_session_id.clone()),
         prompt: prompt.map(str::to_owned),
         reply: reply.map(str::to_owned),
+        ..HookEvent::default()
     };
     app.hook_event(Some(&t.id), None, &event)
 }

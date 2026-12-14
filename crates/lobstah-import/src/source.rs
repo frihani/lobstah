@@ -31,6 +31,8 @@ pub struct Snapshot {
     /// The text of the Go `telegram_update_offset` row, when it exists.
     pub offset: Option<String>,
     pub history: Vec<HistoryTable>,
+    /// Task id and the Go `pending_title`, for each task that has one. Empty when the source has no such column.
+    pub pending_titles: Vec<(String, String)>,
 }
 
 /// The scratch directory. Dropping it deletes it, on every path out of the read.
@@ -231,7 +233,19 @@ fn query(conn: &Connection) -> rusqlite::Result<Option<Snapshot>> {
         topics,
         offset,
         history,
+        pending_titles: pending_titles(conn)?,
     }))
+}
+
+fn pending_titles(conn: &Connection) -> rusqlite::Result<Vec<(String, String)>> {
+    let mut cols = conn.prepare("SELECT name FROM pragma_table_info('tasks')")?; // no-mut: query_map needs &mut Statement
+    let names = cols.query_map([], |r| r.get::<_, String>(0))?.collect::<Result<Vec<_>, _>>()?;
+    if !names.iter().any(|c| c == "pending_title") {
+        return Ok(Vec::new());
+    }
+    let sql = "SELECT id, pending_title FROM tasks WHERE pending_title IS NOT NULL AND pending_title != '' ORDER BY id";
+    let mut stmt = conn.prepare(sql)?; // no-mut: query_map needs &mut Statement
+    stmt.query_map([], |r| Ok((text(r, 0)?, text(r, 1)?)))?.collect()
 }
 
 fn open_copy(scratch: &Scratch, files: &[Option<Vec<u8>>; 3]) -> Result<Connection, ImportError> {

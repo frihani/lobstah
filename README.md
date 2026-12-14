@@ -60,6 +60,7 @@ An unknown command or flag exits 2. Any other failure prints `lobstah: <message>
 ```sh
 lobstah                                  # on a terminal, start a task here. Otherwise print help
 lobstah new [--no-attach] [--cwd <dir>] [--json] [-- <claude args>]   # start a task and attach
+lobstah lead [claude flags] "<prompt>"   # new with --model fable --agent lead and a queued first prompt, needs lead.md
 lobstah list [--json] [--all]            # --all adds done and archived tasks
 lobstah rename <task> <title...>
 lobstah done <task...> [--current] [--force]      # mark done, stop its session
@@ -68,6 +69,7 @@ lobstah reopen <task...>                 # back to open, session not restarted
 lobstah delete [<task...>] [--yes] [--json]   # remove rows and session, keep the folder, ask first
 lobstah purge [--yes] [--json]           # delete finished tasks never prompted, ask first
 lobstah keep [<task...>] [--json]        # make the task folder and task.md, print the path
+lobstah learn -t <type> [-c 1-10] [-s <source>] [--task <task>] <text...>   # append one entry to memory/YYYY-MM-DD.md in the agent workspace
 lobstah import --from <db> [--dry-run] [--skip-invalid] [--no-chat]   # copy tasks and history once
 ```
 
@@ -101,7 +103,7 @@ lobstah maintain [--dry-run] [--phase <name>] [--json]   # deliver due reminders
 
 ```sh
 lobstah daemon [--detached]              # run the daemon in the foreground
-lobstah setup [--label <name>] [--dry-run] [--remove] [--non-interactive]
+lobstah setup [--label <name>] [--dry-run] [--remove] [--non-interactive]   # also seeds AGENTS.md, IDENTITY.md, SOUL.md and USER.md in the agent workspace, never over an existing file
 lobstah doctor [--json]                  # check this machine, read only
 lobstah version
 lobstah help [<command>]
@@ -167,7 +169,7 @@ The daemon reads `config.yaml` in the config directory. A missing file means all
 | `agent.identity` | `true` | Turn the session-start snapshot on. |
 | `agent.long_term_memory` | `true` | Include `MEMORY.md`. |
 | `agent.daily_memory_days` | `2` | Days of `memory/YYYY-MM-DD.md`, today first. `0` means none. Not negative. |
-| `agent.related_work` | `true` | Kept, nothing reads it yet. |
+| `agent.related_work` | `true` | Add a block of matching earlier task folders to the prompt hook. Send nothing when off. |
 | `agent.bootstrap_max_chars` | `20000` | Most characters from one file. At least 1 when `identity` is on. |
 | `agent.user_max_chars` | `4000` | Most characters from `USER.md`. At least 1 when `identity` is on. |
 | `agent.bootstrap_total_max_chars` | `60000` | Most characters from all files. At least `bootstrap_max_chars` when `identity` is on. |

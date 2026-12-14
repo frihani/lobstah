@@ -125,6 +125,16 @@ pub(super) fn fail(e: &rusqlite::Error) -> StoreFail {
     }
 }
 
+/// Document frequency, as Go `TermDocFreq`: every row that matches the term as one quoted phrase.
+/// A double quote inside the term is doubled, so the phrase cannot end early. Go does not escape, and its terms hold none.
+fn term_rows(conn: &Connection, term: &str) -> Result<u64, StoreFail> {
+    let phrase = format!("\"{}\"", term.replace('"', "\"\""));
+    let n: i64 = conn
+        .query_row("SELECT count(*) FROM search_index WHERE search_index MATCH ?1", params![phrase], |r| r.get(0))
+        .map_err(|e| fail(&e))?;
+    Ok(u64::try_from(n).unwrap_or(0))
+}
+
 impl TurnSource for SqliteStore {
     fn finished_ids(&self) -> Result<Vec<i64>, AppError> {
         let conn = self.conn.lock().map_err(storage)?;
@@ -198,5 +208,10 @@ impl SearchStore for SearchDb {
     fn find(&self, expr: &str, rows: usize) -> Result<Vec<Found>, StoreFail> {
         let conn = self.conn.lock().map_err(|_| StoreFail::Storage)?;
         find(&conn, expr, rows)
+    }
+
+    fn term_rows(&self, term: &str) -> Result<u64, StoreFail> {
+        let conn = self.conn.lock().map_err(|_| StoreFail::Storage)?;
+        term_rows(&conn, term)
     }
 }

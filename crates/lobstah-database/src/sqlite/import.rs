@@ -1,11 +1,13 @@
 //! The one-time import: task rows and verbatim copies of seven Go tables, in one transaction.
 
 use lobstah_core::channel::ids::ChannelName;
+use lobstah_core::ids::TaskId;
 use lobstah_tasks::{AppError, SurfaceRow, TaskRecord};
 use rusqlite::types::Value;
 use rusqlite::{Connection, Transaction, TransactionBehavior};
 
 use super::SqliteStore;
+use super::pending_title;
 use super::rows::insert_row;
 
 /// The Go tables that are copied, and the only table names the import accepts.
@@ -135,6 +137,22 @@ impl SqliteStore {
         tables: &[HistoryTable],
         chat: &ChatImport,
     ) -> Result<Imported, AppError> {
+        self.import_all_with_titles(tasks, tables, chat, &[])
+    }
+
+    /// `import_all_with_chat`, and in the same transaction the `pending_title` of each `titles` entry (empty
+    /// stores NULL). A title whose task is not in `tasks` fails the whole write.
+    ///
+    /// # Errors
+    ///
+    /// As `import_all_with_chat`, and any SQLite error on a title write.
+    pub fn import_all_with_titles(
+        &self,
+        tasks: &[TaskRecord],
+        tables: &[HistoryTable],
+        chat: &ChatImport,
+        titles: &[(TaskId, String)],
+    ) -> Result<Imported, AppError> {
         let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
         let tx = Transaction::new_unchecked(&conn, TransactionBehavior::Immediate).map_err(|_| AppError::Storage)?;
         let (have_tasks, have_tables) = counts(&tx)?;
@@ -143,6 +161,9 @@ impl SqliteStore {
         }
         for t in tasks {
             insert_row(&tx, t, false).map_err(|_| AppError::Storage)?;
+        }
+        for (id, title) in titles {
+            pending_title::set(&tx, id, title)?;
         }
         for table in tables {
             tx.execute_batch(&create_sql(table)?).map_err(|_| AppError::Storage)?;
@@ -213,5 +234,63 @@ mod tests {
     fn sql_uses_the_prefixed_name() {
         assert_eq!(create_sql(&table("turns", "id")).unwrap(), "CREATE TABLE import_go_turns (\"id\" TEXT)");
         assert_eq!(insert_sql(&table("turns", "id")).unwrap(), "INSERT INTO import_go_turns (\"id\") VALUES (?1)");
+    }
+
+    fn open_store(name: &str) -> (SqliteStore, std::path::PathBuf) {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/test-tmp").join(name);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("state.db");
+        let _ = std::fs::remove_file(&path);
+        (SqliteStore::open(&path).unwrap(), dir)
+    }
+
+    fn record(n: u8) -> TaskRecord {
+        use lobstah_core::ids::{ClaudeSessionId, RuntimeId, SessionName};
+        use lobstah_core::state::{Recovery, Runtime, Turn};
+        use lobstah_core::task::Lifecycle;
+        let id = TaskId::from_bytes([n; 16]);
+        TaskRecord {
+            short_id: id.short_id(),
+            tmux_session: SessionName::parse(&format!("lb-{}", id.short_id())).unwrap(),
+            id,
+            title: "t".to_owned(),
+            slug: "s".to_owned(),
+            origin: "desktop".to_owned(),
+            cwd: "/w".to_owned(),
+            lifecycle: Lifecycle::Open,
+            runtime: Runtime::Starting,
+            turn: Turn::New,
+            runtime_id: Some(RuntimeId::from_bytes([n; 16])),
+            recovery: Recovery::None,
+            claude_started: false,
+            launch_args: Vec::new(),
+            claude_session_id: ClaudeSessionId::from_bytes([n; 16]),
+            created_at: "2030-01-01T00:00:00Z".to_owned(),
+            updated_at: "2030-01-01T00:00:00Z".to_owned(),
+            completed_at: None,
+        }
+    }
+
+    #[test]
+    fn the_import_call_writes_the_pending_title() {
+        use lobstah_tasks::TaskStore;
+        let (store, dir) = open_store("import-titles-ok");
+        let (a, b) = (record(1), record(2));
+        let titles = [(a.id.clone(), "Better".to_owned()), (b.id.clone(), String::new())];
+        let done = store.import_all_with_titles(&[a.clone(), b.clone()], &[], &ChatImport::default(), &titles);
+        assert_eq!(done.unwrap(), Imported::Done);
+        assert_eq!(store.pending_title(&a.id).unwrap().as_deref(), Some("Better"));
+        assert_eq!(store.pending_title(&b.id).unwrap(), None);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_failed_title_write_leaves_no_task_rows() {
+        let (store, dir) = open_store("import-titles-fail");
+        let a = record(1);
+        let titles = [(a.id.clone(), "Ok".to_owned()), (TaskId::from_bytes([9; 16]), "Stray".to_owned())];
+        assert!(store.import_all_with_titles(&[a], &[], &ChatImport::default(), &titles).is_err());
+        assert_eq!(store.import_state().unwrap(), (0, 0));
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

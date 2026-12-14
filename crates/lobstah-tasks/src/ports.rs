@@ -253,6 +253,20 @@ pub trait TaskStore: Send + Sync + crate::idle::StoreParts {
     /// Fails with [`AppError::NotFound`] or [`AppError::Storage`].
     fn first_prompt(&self, id: &TaskId) -> Result<String, AppError>;
 
+    /// Stores the session title to apply when the task is done or archived. Empty text clears it.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`AppError::NotFound`] or [`AppError::Storage`].
+    fn set_pending_title(&self, id: &TaskId, title: &str) -> Result<(), AppError>;
+
+    /// The stored pending title, or `None`.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`AppError::NotFound`] or [`AppError::Storage`].
+    fn pending_title(&self, id: &TaskId) -> Result<Option<String>, AppError>;
+
     /// Opens a turn with the prompt. In one write, a turn still in progress is closed `INTERRUPTED` first.
     /// Fails with [`AppError::Storage`] and changes nothing.
     fn open_turn(&self, id: &TaskId, prompt: &str, now: &str) -> Result<(), AppError>;
@@ -373,28 +387,4 @@ pub enum Force {
     Yes,
 }
 
-/// The parts of a Claude hook event that the use case reads.
-#[derive(Clone, Default, PartialEq, Eq)]
-pub struct HookEvent {
-    /// The `hook_event_name` field.
-    pub name: String,
-    /// The `session_id` field, `None` when it is absent or not a UUID.
-    pub session_id: Option<ClaudeSessionId>,
-    /// The prompt text of a `UserPromptSubmit`, already bounded. Never stored or logged.
-    pub prompt: Option<String>,
-    /// The last reply of a `Stop`, already bounded. Stored for the run offer. Never logged or listed.
-    pub reply: Option<String>,
-}
-
-/// The text fields show only their size, so a log or an error message never holds a prompt or a reply.
-impl std::fmt::Debug for HookEvent {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let size = |t: &Option<String>| t.as_ref().map(String::len);
-        f.debug_struct("HookEvent")
-            .field("name", &self.name)
-            .field("session_id", &self.session_id)
-            .field("prompt_bytes", &size(&self.prompt))
-            .field("reply_bytes", &size(&self.reply))
-            .finish()
-    }
-}
+pub use crate::hook_event::HookEvent;

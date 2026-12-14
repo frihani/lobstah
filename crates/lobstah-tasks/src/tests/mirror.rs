@@ -35,6 +35,7 @@ fn send_as(app: &Tasks, mem: &Mem, (at, session_of): (usize, usize), name: &str,
         session_id: Some(row(mem, session_of).claude_session_id),
         prompt: None,
         reply: reply.map(str::to_owned),
+        ..HookEvent::default()
     };
     app.hook_event(Some(&row(mem, at).id), None, &event).unwrap();
 }
@@ -46,6 +47,7 @@ fn send(app: &Tasks, mem: &Mem, name: &str, prompt: Option<&str>, reply: Option<
         session_id: Some(r.claude_session_id),
         prompt: prompt.map(str::to_owned),
         reply: reply.map(str::to_owned),
+        ..HookEvent::default()
     };
     app.hook_event(Some(&r.id), None, &event).unwrap();
 }

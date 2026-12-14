@@ -176,3 +176,26 @@ fn the_dry_run_warns_about_a_hash_and_a_missing_cwd() {
     );
     assert!(report.lines().iter().any(|l| l.starts_with("warning: task ")));
 }
+
+fn pending_of(t: &TestDir, id: &str) -> Option<String> {
+    let c = Connection::open(t.join("state").join("state.db")).unwrap();
+    c.query_row("SELECT pending_title FROM tasks WHERE id = ?1", [id], |r| r.get(0)).unwrap()
+}
+
+#[test]
+fn a_go_pending_title_is_carried_and_an_empty_one_becomes_null() {
+    let t = source(&format!(
+        "UPDATE tasks SET pending_title = 'Better' WHERE id = '{T1}'; UPDATE tasks SET pending_title = '' WHERE id = '{T2}';"
+    ));
+    apply(&t).unwrap();
+    assert_eq!(pending_of(&t, T1).as_deref(), Some("Better"));
+    assert_eq!(pending_of(&t, T2), None);
+}
+
+#[test]
+fn a_source_without_the_pending_title_column_imports_as_null() {
+    let t = source("ALTER TABLE tasks DROP COLUMN pending_title;");
+    apply(&t).unwrap();
+    assert_eq!((pending_of(&t, T1), pending_of(&t, T2)), (None, None));
+    assert_eq!(count(&t, "tasks"), 2);
+}

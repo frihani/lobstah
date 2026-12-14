@@ -103,6 +103,9 @@ fn bounded(text: &str, max: usize) -> &str {
     text.get(..end).unwrap_or_default()
 }
 
+/// Most bytes of the `source` or `session_title` of a `SessionStart` sent to the daemon.
+pub const TITLE_MAX: usize = 1024;
+
 /// Most bytes of a reply sent to the daemon.
 pub const REPLY_MAX: usize = 65536;
 
@@ -121,6 +124,15 @@ fn slim(event: &Value) -> Value {
         });
     }
     match (name.as_str(), text("prompt"), text("last_assistant_message")) {
+        (Some("SessionStart"), ..) => {
+            let mut start = json!({"hook_event_name": name, "session_id": session}); // no-mut: fields are added when present
+            for key in ["source", "session_title"] {
+                if let (Some(value), Some(map)) = (text(key), start.as_object_mut()) {
+                    map.insert(key.to_owned(), json!(bounded(value, TITLE_MAX)));
+                }
+            }
+            start
+        }
         (Some("UserPromptSubmit"), Some(text), _) => {
             json!({"hook_event_name": name, "session_id": session, "prompt": bounded(text, PROMPT_MAX)})
         }
@@ -251,6 +263,17 @@ mod tests {
         assert_eq!(request["params"]["task_id"], "t1");
         assert_eq!(request["params"]["runtime_id"], "r1");
         assert_eq!(request["params"]["event"], serde_json::from_str::<Value>(EVENT).unwrap());
+    }
+
+    #[test]
+    fn a_session_start_carries_its_source_and_title_only() {
+        let event = json!({"hook_event_name": "SessionStart", "session_id": "s", "source": "resume", "session_title": "T", "cwd": "/x"});
+        assert_eq!(
+            slim(&event),
+            json!({"hook_event_name": "SessionStart", "session_id": "s", "source": "resume", "session_title": "T"})
+        );
+        let bare = json!({"hook_event_name": "SessionStart", "session_id": "s"});
+        assert_eq!(slim(&bare), bare);
     }
 
     #[test]

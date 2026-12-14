@@ -202,10 +202,25 @@ impl Tasks {
         }
         let _changing = self.guard()?;
         let task = self.get_task(selector)?;
+        self.rename_locked(&task, &title)
+    }
+
+    /// The rename step: the stored title, the folder and the topic follow. The caller holds the lock.
+    pub(crate) fn rename_locked(&self, task: &TaskRecord, title: &str) -> Result<TaskRecord, AppError> {
+        let renamed = self.retitle_locked(task, title)?;
+        self.notifier.surface_changed(&task.id, &renamed.title, phase_of(task.lifecycle));
+        Ok(renamed)
+    }
+
+    /// As `rename_locked`, with no topic notice: the caller notifies once. The caller holds the lock.
+    pub(crate) fn retitle_locked(&self, task: &TaskRecord, title: &str) -> Result<TaskRecord, AppError> {
+        let title = naming::clean_title(title);
+        if title.is_empty() {
+            return Err(AppError::InvalidInput("the title is empty"));
+        }
         let now = self.clock.now();
         self.store.set_title(&task.id, &title, &now)?;
-        self.rename_folder_of(&task, &title);
-        self.notifier.surface_changed(&task.id, &title, phase_of(task.lifecycle));
-        Ok(TaskRecord { title, updated_at: now, ..task })
+        self.rename_folder_of(task, &title);
+        Ok(TaskRecord { title, updated_at: now, ..task.clone() })
     }
 }

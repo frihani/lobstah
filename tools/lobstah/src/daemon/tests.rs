@@ -3,6 +3,9 @@ use crate::testdir::TestDir;
 use lobstah_database::MemoryStore;
 use std::os::unix::fs::MetadataExt;
 
+mod prompt;
+mod related;
+
 fn state_with(titles: &[&str]) -> State {
     let tasks = Tasks::new(
         Box::new(MemoryStore::default()),
@@ -157,12 +160,13 @@ fn create_returns_the_ids_and_the_session_name() {
 }
 
 #[test]
-fn an_initial_prompt_field_is_accepted_and_ignored() {
+fn an_initial_prompt_field_is_accepted_and_queued() {
     let s = state_with(&[]);
     let r = ask(&s, "task.create", &json!({"origin": "x", "cwd": "/w/p", "initial_prompt": "hi", "extra": 1}));
     assert!(r.error.is_none());
     let listed = ask(&s, "task.list", &json!({})).result.unwrap();
     assert_eq!(listed["tasks"].as_array().unwrap().len(), 1);
+    assert_eq!(prompt::pending(&s, r.result.as_ref().unwrap()["task_id"].as_str().unwrap()), 1);
     assert!(listed["tasks"][0].get("initial_prompt").is_none());
 }
 

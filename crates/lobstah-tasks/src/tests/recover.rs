@@ -189,6 +189,7 @@ fn recovering_ends_when_claude_reports_session_start() {
         session_id: Some(row(&mem, 0).claude_session_id),
         prompt: None,
         reply: None,
+        ..HookEvent::default()
     };
     app.hook_event(Some(&row(&mem, 0).id), None, &event).unwrap();
     let after = row(&mem, 0);
@@ -201,6 +202,7 @@ fn send(mem: &Mem, app: &Tasks, name: &str) {
         session_id: Some(row(mem, 0).claude_session_id),
         prompt: Some("go".to_owned()),
         reply: None,
+        ..HookEvent::default()
     };
     app.hook_event(Some(&row(mem, 0).id), None, &event).unwrap();
 }

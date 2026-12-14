@@ -9,11 +9,13 @@ mod idle;
 mod input;
 mod lifecycle;
 mod moves;
+mod pending_title;
 mod purge;
 mod recover;
 mod reminders;
 mod replies;
 mod send;
+mod start_once;
 mod sync;
 mod turns;
 use crate::*;
@@ -58,6 +60,8 @@ struct Mem {
     fail_next: Arc<std::sync::atomic::AtomicBool>,
     fail_turns: bool,
     fail_add_reply: bool,
+    fail_set_pending: bool,
+    pending: Arc<Mutex<Vec<(TaskId, String)>>>,
     fail_insert: bool,
     fail_task_paths: bool,
     fail_set_task_path: bool,
@@ -326,6 +330,23 @@ impl TaskStore for Mem {
     fn set_first_prompt(&self, id: &TaskId, prompt: &str) -> Result<(), AppError> {
         self.prompts.lock().map_err(|_| AppError::Storage)?.push((id.clone(), prompt.to_owned()));
         Ok(())
+    }
+
+    fn set_pending_title(&self, id: &TaskId, title: &str) -> Result<(), AppError> {
+        if self.fail_set_pending {
+            return Err(AppError::Storage);
+        }
+        let mut all = self.pending.lock().map_err(|_| AppError::Storage)?; // no-mut: edited in place
+        all.retain(|(t, _)| t != id);
+        if !title.is_empty() {
+            all.push((id.clone(), title.to_owned()));
+        }
+        Ok(())
+    }
+
+    fn pending_title(&self, id: &TaskId) -> Result<Option<String>, AppError> {
+        let all = self.pending.lock().map_err(|_| AppError::Storage)?;
+        Ok(all.iter().find(|(t, _)| t == id).map(|(_, p)| p.clone()))
     }
 
     fn first_prompt(&self, id: &TaskId) -> Result<String, AppError> {

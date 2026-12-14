@@ -127,10 +127,30 @@ fn created_line(task: &Value) -> String {
 
 /// Creates the task, prints it, and attaches when asked and possible. It returns only when nothing was attached.
 pub fn run(env: &HookEnv, req: &Request<'_>, term: Terminal, out: &mut impl Write) -> Result<ExitCode, Failure> {
+    run_with_prompt(env, req, "", term, out)
+}
+
+/// The `task.create` params. `initial_prompt` is set only for a prompt that is not blank.
+fn create_params(cwd: &str, claude: &[String], prompt: &str) -> Value {
+    let mut params = json!({"origin": "desktop", "cwd": cwd, "launch_args": claude}); // no-mut: the prompt is added when set
+    if !prompt.trim().is_empty() {
+        params["initial_prompt"] = json!(prompt);
+    }
+    params
+}
+
+/// As `run`, with a first prompt that the daemon queues. A blank prompt sends none.
+pub fn run_with_prompt(
+    env: &HookEnv,
+    req: &Request<'_>,
+    prompt: &str,
+    term: Terminal,
+    out: &mut impl Write,
+) -> Result<ExitCode, Failure> {
     check_not_nested(env)?;
     check_claude(req.claude)?;
     let cwd = resolve_cwd(req.cwd)?;
-    let params = json!({"origin": "desktop", "cwd": cwd, "launch_args": req.claude});
+    let params = create_params(&cwd, req.claude, prompt);
     let made = call("task.create", &params).map_err(explain)?;
     let id = made["task_id"].as_str().unwrap_or_default();
     let got = call("task.get", &json!({"selector": id}))
@@ -243,6 +263,17 @@ mod tests {
         assert!(resolve_cwd(Some(&file)).unwrap_err().to_string().contains("not a directory"));
         assert!(resolve_cwd(Some(&dir.0.join("missing"))).unwrap_err().to_string().contains("not usable"));
         assert!(resolve_cwd(None).unwrap().starts_with('/'));
+    }
+
+    #[test]
+    fn the_create_params_carry_a_prompt_only_when_it_is_not_blank() {
+        let args = strings(&["--model", "x"]);
+        let plain = json!({"origin": "desktop", "cwd": "/w", "launch_args": ["--model", "x"]});
+        assert_eq!(create_params("/w", &args, ""), plain);
+        assert_eq!(create_params("/w", &args, " \n"), plain);
+        let with = create_params("/w", &args, "do x");
+        assert_eq!(with["initial_prompt"], "do x");
+        assert_eq!(with["launch_args"], plain["launch_args"]);
     }
 
     #[test]

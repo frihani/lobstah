@@ -38,6 +38,7 @@ fn hook(app: &Tasks, mem: &Mem, name: &str, prompt: Option<&str>, reply: Option<
         session_id: Some(r.claude_session_id),
         prompt: prompt.map(str::to_owned),
         reply: reply.map(str::to_owned),
+        ..HookEvent::default()
     };
     app.hook_event(Some(&r.id), None, &event).unwrap();
 }

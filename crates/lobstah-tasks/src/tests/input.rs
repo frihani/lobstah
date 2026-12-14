@@ -9,6 +9,7 @@ pub(super) fn event(name: &str, mem: &Mem, prompt: Option<&str>, reply: Option<&
         session_id: Some(row(mem, 0).claude_session_id),
         prompt: prompt.map(str::to_owned),
         reply: reply.map(str::to_owned),
+        ..HookEvent::default()
     }
 }
 

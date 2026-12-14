@@ -18,6 +18,7 @@ fn prompt(app: &Tasks, mem: &Mem, index: usize, text: &str) -> Result<(), AppErr
         session_id: Some(r.claude_session_id.clone()),
         prompt: Some(text.to_owned()),
         reply: None,
+        ..HookEvent::default()
     };
     app.hook_event(Some(&r.id), r.runtime_id.as_ref(), &event)
 }
@@ -34,8 +35,13 @@ fn assert_named_and_working(mem: &Mem) {
 
 fn started(mem: &Mem, app: &Tasks) {
     let r = row(mem, 0);
-    let event =
-        HookEvent { name: "SessionStart".to_owned(), session_id: Some(r.claude_session_id), prompt: None, reply: None };
+    let event = HookEvent {
+        name: "SessionStart".to_owned(),
+        session_id: Some(r.claude_session_id),
+        prompt: None,
+        reply: None,
+        ..HookEvent::default()
+    };
     app.hook_event(Some(&r.id), None, &event).unwrap();
 }
 

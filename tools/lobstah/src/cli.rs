@@ -20,6 +20,8 @@ use crate::esc_cmd::{self, EscArgs};
 use crate::find_cmd::{self, FindArgs};
 use crate::importer;
 use crate::keep_cmd::{self, KeepArgs};
+use crate::lead_cmd::{self, LeadArgs};
+use crate::learn_cmd::{self, LearnArgs};
 use crate::maintain_cmd::{self, MaintainArgs};
 use crate::new_task::{self, Attach, Request, Terminal};
 use crate::output;
@@ -68,6 +70,8 @@ enum Command {
         #[arg(last = true)]
         claude: Vec<String>,
     },
+    /// Start a task led by Fable with a queued first prompt. Needs a lead.md agent file
+    Lead(LeadArgs),
     /// List tasks
     List {
         /// Print JSON
@@ -154,6 +158,8 @@ enum Command {
     },
     /// Type a command into a task's Claude pane as `! command`, or list the offered ones
     Run(RunArgs),
+    /// Record one typed entry in the daily memory file of the agent workspace
+    Learn(LearnArgs),
     /// Make the task folder and its task.md, and print the folder path
     Keep(KeepArgs),
     /// Send an image file to the Telegram topic of this task. Works inside a Lobstah terminal only
@@ -269,6 +275,7 @@ fn execute(
             let req = Request { cwd: cwd.as_deref(), claude, attach: Attach::from_flag(*no_attach), json: *json };
             return new_task::run(hook_env, &req, term, out);
         }
+        Command::Lead(args) => return lead_cmd::run(args, hook_env, term, out),
         Command::List { json, all } => {
             let result = call("task.list", &json!({"all": all}))?;
             print_tasks(out, &result["tasks"], *json)?;
@@ -318,6 +325,7 @@ fn execute(
         }
         Command::Run(args) => run_cmd::run(args, hook_env, stdin, out, &mut std::io::stderr())?,
         Command::Keep(args) => keep_cmd::run(args, hook_env, out)?,
+        Command::Learn(args) => learn_cmd::run(args, out)?,
         Command::SendPhoto(args) => send_photo_cmd::run(args, hook_env, out)?,
         Command::Stop(args) => stop_cmd::run(args, hook_env, out)?,
         Command::Delete(args) => {

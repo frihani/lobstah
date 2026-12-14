@@ -9,11 +9,11 @@ use std::path::Path;
 use lobstah_core::agent::{self, Request, Session};
 use lobstah_core::config::{self, Agent};
 use lobstah_core::ids::{ClaudeSessionId, RuntimeId, TaskId};
-use lobstah_tasks::{TaskRecord, Tasks};
+use lobstah_tasks::{Search, TaskRecord, Tasks};
 use serde_json::{Map, Value, json};
 
 use crate::daemon::StartFacts;
-use crate::{agent_files, folders, timefmt};
+use crate::{agent_files, folders, hook_pointers, timefmt};
 
 #[path = "hook_zone.rs"]
 mod zone;
@@ -48,6 +48,12 @@ pub fn identity_on(config: &Agent, env: Option<&str>) -> bool {
 /// Local day stamps `YYYY-MM-DD`, today first. `local_secs` is the UTC clock plus the zone offset.
 pub fn local_days(local_secs: i64, count: i64) -> Vec<String> {
     (0..count.clamp(0, MAX_DAYS)).map(|i| timefmt::rfc3339(local_secs - i * DAY).chars().take(10).collect()).collect()
+}
+
+/// The local clock in seconds: UTC now plus the zone offset of `tz` (the `TZ` value).
+pub(crate) fn local_now(tz: Option<&str>) -> i64 {
+    let now = timefmt::epoch_secs(&timefmt::now_rfc3339()).unwrap_or(0);
+    now + zone::offset_at(tz, |p| std::fs::read(p).ok(), now)
 }
 
 /// What `session_start` needs from outside. Tests pass their own values.
@@ -194,26 +200,52 @@ fn start_output(tasks: &Tasks, facts: Option<&StartFacts>, task: &TaskRecord) ->
     session_start(&setup, &cfg, (&task.title, &task.origin), folder.as_deref().unwrap_or_default())
 }
 
+/// The first prompt: the promotion output, with the block after `\n\n` (or alone when there is no folder text).
+fn first_prompt(title: &str, folder: &str, block: Option<&str>) -> Option<Value> {
+    let promoted = promotion(title, folder)?;
+    let fields = &promoted["hookSpecificOutput"];
+    let context = [fields["additionalContext"].as_str().unwrap_or_default(), block.unwrap_or_default()];
+    let joined = context.iter().filter(|c| !c.is_empty()).copied().collect::<Vec<_>>().join("\n\n");
+    hook_output("UserPromptSubmit", &joined, title)
+}
+
+/// The related-work block for a prompt event. The flag comes from the stored config folder.
+fn related(search: Option<&Search>, facts: Option<&StartFacts>, event: &Value, folder: &str) -> Option<String> {
+    let enabled = read_config(&facts?.config)?.related_work;
+    hook_pointers::resolve_now(event_text(event, "prompt"), folder, search, enabled)
+}
+
 /// The hook output for an event that was already applied. `before` is from [`placeholder_before`].
-/// `None` is no output. Claude then starts with no extra context.
+/// `None` is no output. Claude then starts with no extra context. `search` feeds the related-work block.
 pub fn output(
     tasks: &Tasks,
     facts: Option<&StartFacts>,
+    search: Option<&Search>,
     ids: (Option<&TaskId>, Option<&RuntimeId>),
     event: &Value,
     before: Option<&TaskRecord>,
 ) -> Option<Value> {
     let name = event_text(event, "hook_event_name");
-    if name != "SessionStart" && before.is_none() {
+    if name != "SessionStart" && name != "UserPromptSubmit" {
         return None;
     }
     let task = find(tasks, ids.0, ids.1).filter(|t| own_session(event, t))?;
     if name == "SessionStart" {
         return start_output(tasks, facts, &task);
     }
-    if task.title.starts_with(UNTITLED) {
-        return None;
+    let folder = tasks.task_paths().ok().and_then(|all| all.into_iter().find(|(id, _)| *id == task.id)).map(|(_, p)| p);
+    let folder = folder.unwrap_or_default();
+    let block = related(search, facts, event, &folder);
+    if before.is_none() {
+        return hook_output("UserPromptSubmit", block.as_deref().unwrap_or_default(), "");
     }
-    let folder = tasks.task_paths().ok()?.into_iter().find(|(id, _)| *id == task.id).map(|(_, p)| p);
-    promotion(&task.title, folder.as_deref().unwrap_or_default())
+    first_output(&task.title, &folder, block.as_deref())
+}
+
+/// The output of a first prompt. A placeholder title gives only the related-work block, as a later prompt does.
+fn first_output(title: &str, folder: &str, block: Option<&str>) -> Option<Value> {
+    if title.starts_with(UNTITLED) {
+        return hook_output("UserPromptSubmit", block.unwrap_or_default(), "");
+    }
+    first_prompt(title, folder, block)
 }

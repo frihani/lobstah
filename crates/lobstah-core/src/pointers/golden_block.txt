@@ -1,0 +1,8 @@
+## Earlier work that matches this
+Task folders whose text matches what you were just asked. Nobody has read
+them yet, and they may be irrelevant. Open one only if it looks useful.
+
+- Title one
+  /t/one/doc.md
+- Title two
+  /t/two/doc.md

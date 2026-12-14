@@ -147,10 +147,11 @@ pub fn command(
     if action == Action::Install && mode == Mode::Apply {
         crate::setup_telegram::gate(out, stdin, non_interactive, find_tools(&inputs.path_var).map(drop))?;
     }
-    match action {
-        Action::Install => install(out, &inputs, flag_label, mode, &ProcessRunner),
-        Action::Remove => remove(out, &inputs, flag_label, mode, &ProcessRunner),
+    if action == Action::Install {
+        let seed = crate::setup_seed::step;
+        return crate::setup_seed::around(out, mode, seed, |o| install(o, &inputs, flag_label, mode, &ProcessRunner));
     }
+    remove(out, &inputs, flag_label, mode, &ProcessRunner)
 }
 
 #[cfg(test)]

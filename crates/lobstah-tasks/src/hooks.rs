@@ -142,6 +142,9 @@ impl Tasks {
         if matches && event.name == "Stop" {
             self.close_turn_record(task, Some(event.reply.as_deref().unwrap_or_default()), &self.clock.now());
         }
+        if matches && event.name == "SessionStart" {
+            self.cache_session_title(task, event);
+        }
         let now_states = States { runtime: task.runtime, turn: task.turn };
         let kind = HookKind::from_name(&event.name);
         match apply_hook(kind, now_states, matches).map(|next| after_session_start(kind, now_states, next)) {

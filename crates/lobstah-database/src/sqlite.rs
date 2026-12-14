@@ -295,6 +295,14 @@ impl TaskStore for SqliteStore {
         }
     }
 
+    fn set_pending_title(&self, id: &TaskId, title: &str) -> Result<(), AppError> {
+        pending_title::set(&*self.conn.lock().map_err(|_| AppError::Storage)?, id, title)
+    }
+
+    fn pending_title(&self, id: &TaskId) -> Result<Option<String>, AppError> {
+        pending_title::get(&*self.conn.lock().map_err(|_| AppError::Storage)?, id)
+    }
+
     fn adopt_candidates(&self) -> Result<Vec<(TaskId, String)>, AppError> {
         adopt::candidates(&*self.conn.lock().map_err(|_| AppError::Storage)?)
     }
@@ -346,6 +354,7 @@ mod interactions_end;
 mod migration25;
 mod migrations;
 mod owner;
+mod pending_title;
 mod reminders;
 mod remove;
 mod rows;

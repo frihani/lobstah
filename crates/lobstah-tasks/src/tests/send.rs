@@ -7,6 +7,7 @@ fn event(name: &str, session: usize, mem: &Mem, reply: Option<&str>) -> HookEven
         session_id: Some(row(mem, session).claude_session_id),
         prompt: (name == "UserPromptSubmit").then(|| "go".to_owned()),
         reply: reply.map(str::to_owned),
+        ..HookEvent::default()
     }
 }
 
