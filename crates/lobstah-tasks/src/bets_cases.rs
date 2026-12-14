@@ -146,7 +146,8 @@ impl Tasks {
     ///
     /// Fails with the store error.
     pub fn list_bets(&self, all: bool) -> Result<BetList, BetError> {
-        let items = self.store.list_bets(all)?.into_iter().map(|row| self.item_of(row)).collect::<Result<Vec<_>, _>>()?;
+        let items =
+            self.store.list_bets(all)?.into_iter().map(|row| self.item_of(row)).collect::<Result<Vec<_>, _>>()?;
         let scored: Vec<BetItem> = if all { items.clone() } else { self.every_bet()? };
         let scored: Vec<Scored> = scored.iter().filter_map(scored_of).collect();
         Ok(BetList { items, calibrations: bet::calibrations(&scored) })

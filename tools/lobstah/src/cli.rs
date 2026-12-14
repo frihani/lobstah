@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 
 use lobstah_core::ids::SessionName;
 
+use crate::bet_cmd::{self, BetWords};
 use crate::current::{self, Lifecycle};
 use crate::daemon::{self, DaemonError, Settings};
 use crate::delete_cmd::{self, DeleteArgs};
@@ -182,6 +183,16 @@ enum Command {
     Reminders(RemindersArgs),
     /// Cancel a pending reminder by its short id or full id
     Unremind(UnremindArgs),
+    /// Record a prediction: `--domain`, `--confidence`, `--by`, `--resolves`, `--task`, then the claim
+    Bet(BetWords),
+    /// Revise the confidence of an open prediction: `<id> --confidence <pct> <reason>`
+    Update(BetWords),
+    /// Record how a prediction turned out: `<id> --yes|--no [note]`
+    Settle(BetWords),
+    /// Take back a prediction that was never a real judgment: `<id> [reason]`
+    Withdraw(BetWords),
+    /// List predictions and the score. `--all` adds settled ones
+    Bets(BetWords),
     /// Run the maintenance phases. Only `reminders` is built. `--dry-run`, `--phase <name>`, `--json`
     Maintain(MaintainArgs),
     /// Rename a task
@@ -341,6 +352,11 @@ fn execute(
         Command::Remind(args) => remind_cmd::run_remind(args, hook_env, out)?,
         Command::Reminders(args) => remind_cmd::run_list(args, hook_env, out)?,
         Command::Unremind(args) => remind_cmd::run_unremind(args, hook_env, out)?,
+        Command::Bet(args) => bet_cmd::run_bet(args, hook_env, out)?,
+        Command::Update(args) => bet_cmd::run_update(args, hook_env, out)?,
+        Command::Settle(args) => bet_cmd::run_settle(args, hook_env, out)?,
+        Command::Withdraw(args) => bet_cmd::run_withdraw(args, hook_env, out)?,
+        Command::Bets(args) => bet_cmd::run_bets(args, hook_env, out)?,
         Command::Rename { task, title } => {
             let done = call("task.rename", &json!({"selector": task, "title": title.join(" ")}))?;
             output::line(out, &format!("Renamed: {}", done["title"].as_str().unwrap_or("")))?;

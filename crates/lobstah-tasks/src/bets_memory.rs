@@ -44,7 +44,8 @@ impl BetStore for MemoryBets {
             return Err(AppError::Storage);
         }
         rows.bets.push(bet.clone());
-        let opening = ForecastRow { confidence: bet.confidence, stated_at: bet.opened_at.clone(), reason: String::new() };
+        let opening =
+            ForecastRow { confidence: bet.confidence, stated_at: bet.opened_at.clone(), reason: String::new() };
         rows.forecasts.push((bet.id.clone(), opening));
         Ok(())
     }

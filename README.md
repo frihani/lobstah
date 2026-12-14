@@ -96,6 +96,11 @@ lobstah find [-n|--limit <n>] [--reindex] [--json] <words...>   # search finishe
 lobstah remind <task> [--at <time>] [--every <rule>] [--keep-open] <prompt...>   # record a reminder
 lobstah reminders [--all] [--json]       # list reminders. --all adds fired reminders
 lobstah unremind <id>                    # cancel a pending reminder
+lobstah bet -d <architecture|effort|risk> -c <pct> [--by <date>] [--resolves <rule>] [--task <task>] <claim...>   # record a prediction
+lobstah update <id> -c <pct> <reason...> # revise an open prediction
+lobstah settle <id> --yes|--no [note...] # record how a prediction turned out (once only)
+lobstah withdraw <id> [reason...]        # take back a prediction that was never a real judgment
+lobstah bets [--all]                     # list open predictions and the score; --all adds settled ones
 lobstah maintain [--dry-run] [--phase <name>] [--json]   # deliver due reminders
 ```
 

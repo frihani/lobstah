@@ -6,8 +6,8 @@ use lobstah_core::ids::TaskId;
 use lobstah_core::state::{Runtime, Turn};
 use lobstah_core::task::Lifecycle;
 use lobstah_tasks::{
-    AppError, InputStore, MarkerRow, MemoryActivity, MemoryBets, MemoryInputs, MemoryReminders, MemoryTurns, QueuedInput,
-    RuntimeInfo, TaskRecord, TaskStore, TurnRow,
+    AppError, InputStore, MarkerRow, MemoryActivity, MemoryBets, MemoryInputs, MemoryReminders, MemoryTurns,
+    QueuedInput, RuntimeInfo, TaskRecord, TaskStore, TurnRow,
 };
 
 mod activity;

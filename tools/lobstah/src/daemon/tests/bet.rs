@@ -11,7 +11,10 @@ fn open(s: &State, claim: &str, confidence: f64) -> Value {
 fn open_returns_the_view_with_the_opening_forecast() {
     let s = state_with(&["one"]);
     let bet = open(&s, "  it   breaks ", 0.7);
-    assert_eq!((bet["claim"].as_str(), bet["domain"].as_str(), bet["resolves"].as_str()), (Some("it breaks"), Some("risk"), Some("the log")));
+    assert_eq!(
+        (bet["claim"].as_str(), bet["domain"].as_str(), bet["resolves"].as_str()),
+        (Some("it breaks"), Some("risk"), Some("the log"))
+    );
     assert_eq!(bet["forecasts"].as_array().map(Vec::len), Some(1));
     assert!(bet.get("outcome").is_none());
 }
@@ -19,7 +22,11 @@ fn open_returns_the_view_with_the_opening_forecast() {
 #[test]
 fn bad_input_maps_to_invalid_request() {
     let s = state_with(&[]);
-    for params in [json!({"claim": "", "domain": "risk", "confidence": 0.5}), json!({"claim": "x", "domain": "luck", "confidence": 0.5}), json!({"claim": "x", "domain": "risk", "confidence": 1.0})] {
+    for params in [
+        json!({"claim": "", "domain": "risk", "confidence": 0.5}),
+        json!({"claim": "x", "domain": "luck", "confidence": 0.5}),
+        json!({"claim": "x", "domain": "risk", "confidence": 1.0}),
+    ] {
         assert_eq!(code(&ask(&s, "bet.open", &params)), Some(ErrorCode::InvalidRequest));
     }
 }

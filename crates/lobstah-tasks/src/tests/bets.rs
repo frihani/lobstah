@@ -79,7 +79,10 @@ fn open_refuses_a_bad_claim_domain_and_confidence_with_the_texts_of_go() {
     assert_eq!(err(&"x".repeat(501), "risk", 0.5), "a claim over 500 characters is too vague to settle later");
     assert_eq!(err("x", "vibes", 0.5), "unknown domain \"vibes\", want one of architecture, effort, risk");
     let certain = "confidence must sit between 0 and 1; certainty is not a prediction";
-    assert_eq!((err("x", "risk", 0.0), err("x", "risk", 1.0), err("x", "risk", -0.5)), (certain.into(), certain.into(), certain.into()));
+    assert_eq!(
+        (err("x", "risk", 0.0), err("x", "risk", 1.0), err("x", "risk", -0.5)),
+        (certain.into(), certain.into(), certain.into())
+    );
     assert!(app.list_bets(true).unwrap().items.is_empty(), "nothing was written");
 }
 
@@ -117,7 +120,10 @@ fn update_needs_a_reason_and_moves_the_standing_confidence() {
     let moved = app.update_bet(&id, 0.7, " late  index change ").unwrap();
     assert_eq!(moved.row.confidence, 0.7);
     assert_eq!(moved.forecasts.len(), 2);
-    assert_eq!((moved.forecasts[1].reason.as_str(), moved.forecasts[1].stated_at.as_str()), ("late index change", "2026-09-03T00:00:00Z"));
+    assert_eq!(
+        (moved.forecasts[1].reason.as_str(), moved.forecasts[1].stated_at.as_str()),
+        ("late index change", "2026-09-03T00:00:00Z")
+    );
 }
 
 #[test]
@@ -127,7 +133,10 @@ fn update_of_a_settled_withdrawn_or_unknown_bet_fails_with_the_sentinel_text() {
     let gone = app.open_bet(&new("b", "risk", 0.5)).unwrap().row.id;
     app.settle_bet(&done, true, "").unwrap();
     app.withdraw_bet(&gone, "typo").unwrap();
-    assert_eq!(message(app.update_bet(&done, 0.9, "r").unwrap_err()), format!("db: that bet is already settled: {done}"));
+    assert_eq!(
+        message(app.update_bet(&done, 0.9, "r").unwrap_err()),
+        format!("db: that bet is already settled: {done}")
+    );
     assert_eq!(message(app.update_bet(&gone, 0.9, "r").unwrap_err()), format!("db: that bet was withdrawn: {gone}"));
     assert_eq!(message(app.update_bet("nope", 0.9, "r").unwrap_err()), "db: no such bet: nope");
 }
@@ -156,7 +165,10 @@ fn withdraw_of_a_settled_bet_fails_and_a_withdrawn_bet_is_not_listed_scored_or_s
     let junk = app.open_bet(&new("junk", "risk", 0.9)).unwrap().row.id;
     app.settle_bet(&real, true, "").unwrap();
     let tail = ", so it counts; withdrawal is for predictions that were never real judgments";
-    assert_eq!(message(app.withdraw_bet(&real, "second thoughts").unwrap_err()), format!("db: that bet is already settled: {real}{tail}"));
+    assert_eq!(
+        message(app.withdraw_bet(&real, "second thoughts").unwrap_err()),
+        format!("db: that bet is already settled: {real}{tail}")
+    );
     app.withdraw_bet(&junk, "was a test").unwrap();
     assert_eq!(message(app.withdraw_bet(&junk, "").unwrap_err()), format!("db: that bet was withdrawn: {junk}"));
     assert_eq!(message(app.settle_bet(&junk, true, "").unwrap_err()), format!("db: that bet was withdrawn: {junk}"));
