@@ -49,6 +49,7 @@ fn an_idle_connection_does_not_count() {
     let inflight = Inflight::default();
     let (a, _b) = std::os::unix::net::UnixStream::pair().expect("pair");
     let reader = std::thread::spawn(move || {
+        // no-mut: read needs &mut buffer
         let mut buf = [0_u8; 1];
         let _ = std::io::Read::read(&mut &a, &mut buf);
     });

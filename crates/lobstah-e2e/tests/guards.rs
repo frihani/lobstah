@@ -54,7 +54,7 @@ fn env_values_do_not_copy_the_caller() {
 #[test]
 fn every_path_is_inside_the_sandbox() {
     let sb = sandbox();
-    let skip = ["LOBSTAH_TELEGRAM_ENABLED", "LOBSTAH_TMUX_SOCKET", "LOBSTAH_TELEGRAM_API_BASE"];
+    let skip = ["LOBSTAH_TELEGRAM_ENABLED", "LOBSTAH_TMUX_SOCKET", "LOBSTAH_TELEGRAM_API_BASE", "LOBSTAH_NO_AUTOSTART"];
     for (k, v) in sb.env().iter().filter(|(k, _)| !skip.contains(&k.as_str())) {
         assert!(Path::new(v).starts_with(sb.root()), "{k}={v}");
     }

@@ -50,7 +50,11 @@ pub fn run(args: &DaemonArgs, hook_env: &HookEnv, out: &mut impl Write) -> Resul
     }
     if args.background_child {
         // The terminal may hang up after the start. The daemon keeps running.
-        signal_hook::flag::register(signal_hook::consts::SIGHUP, Arc::new(AtomicBool::new(false)))?;
+        daemon_start::child_setup(
+            || rustix::process::setsid().map(drop).map_err(std::io::Error::from),
+            || signal_hook::flag::register(signal_hook::consts::SIGHUP, Arc::new(AtomicBool::new(false))).map(drop),
+            |line| daemon::log_sink()(line),
+        )?;
     }
     match daemon::run(&dirs, exe) {
         Err(DaemonError::AlreadyRunning) if args.detached || args.background_child => Ok(ExitCode::SUCCESS),

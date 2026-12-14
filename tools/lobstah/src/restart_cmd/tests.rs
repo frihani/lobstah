@@ -163,3 +163,13 @@ fn a_refused_signal_names_the_pid_and_starts_nothing() {
     assert_eq!(run(&f).0, Err("signal the daemon (pid 7): boom".to_owned()));
     assert!(!f.calls().contains(&"spawn".to_owned()));
 }
+
+#[test]
+fn pid_1_and_our_own_pid_are_refused_before_any_signal() {
+    for pid in [0, 1, std::process::id()] {
+        let f = Fake::new(Some(info("1.0", pid, "t1")), info("1.0", 9, "t2"));
+        let (r, _) = run(&f);
+        assert!(r.is_err_and(|e| e.contains("Nothing was signalled")), "pid {pid}");
+        assert!(!f.calls().iter().any(|c| c.starts_with("term")), "pid {pid}");
+    }
+}

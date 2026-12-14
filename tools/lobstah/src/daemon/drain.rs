@@ -49,6 +49,7 @@ impl Inflight {
 
 impl Drop for Guard {
     fn drop(&mut self) {
+        // no-mut: the guard of the count is changed in place
         let mut n = self.0.lock();
         *n = n.saturating_sub(1);
         if *n == 0 {

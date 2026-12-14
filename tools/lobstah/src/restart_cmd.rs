@@ -71,6 +71,13 @@ pub fn restart(c: &impl Control, out: &mut impl Write) -> Result<(), Box<dyn Err
         output::line(out, "no daemon is running, nothing to restart")?;
         return Ok(());
     };
+    if before.pid <= 1 || before.pid == std::process::id() {
+        return Err(fail(format!(
+            "the daemon reports pid {}, which is not a daemon. Nothing was signalled",
+            before.pid
+        ))
+        .into());
+    }
     match c.terminate(before.pid) {
         Signalled::Sent | Signalled::Gone => {}
         Signalled::Denied => {

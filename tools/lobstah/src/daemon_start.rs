@@ -8,7 +8,6 @@ use std::fmt;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::os::unix::fs::OpenOptionsExt;
-use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
@@ -174,7 +173,7 @@ pub fn wants_daemon(args: &[String], interactive: bool) -> bool {
     }
 }
 
-/// Starts a daemon before a command that needs one. Skips a terminal with its own socket, and `OFF_ENV`.
+/// Starts a daemon before a command that needs one. Skips `OFF_ENV` and a `LOBSTAH_SOCKET` that is not the default socket.
 ///
 /// # Errors
 ///
@@ -186,12 +185,15 @@ pub fn ensure_for(
     err: &mut impl Write,
 ) -> Result<(), Box<dyn Error>> {
     let off = std::env::var_os(OFF_ENV).is_some_and(|v| !v.is_empty());
-    if off || hook_env.socket.is_some() || !wants_daemon(args, interactive) {
+    if off || !wants_daemon(args, interactive) {
         return Ok(());
     }
     // `main` always resolves the program path. Unit tests do not, so they never reach the spawn.
     let Some(exe) = hook_env.exe.as_deref() else { return Ok(()) };
     let dirs = Dirs::resolve(|name| std::env::var_os(name), |path| path.is_dir())?;
+    if other_socket(hook_env.socket.as_deref(), &dirs.socket()?) {
+        return Ok(());
+    }
     ensure(&ProcessHost::new(&dirs, exe)?, err)
 }
 
@@ -268,9 +270,8 @@ pub fn open_log(dir: &Path) -> io::Result<fs::File> {
 
 /// Runs `<exe> daemon --background-child` with no stdin and both outputs in the log.
 ///
-/// The child has its own process group (`process_group(0)`), so a Ctrl-C or a hang-up sent to the
-/// terminal's group does not reach it. It is not a new session: that needs `setsid`, which needs
-/// `unsafe` in `pre_exec`. The child also ignores SIGHUP.
+/// The child makes itself a new session first (see [`child_setup`]), so a Ctrl-C or a hang-up sent
+/// to the terminal does not reach it. It also ignores SIGHUP.
 ///
 /// # Errors
 ///
@@ -282,9 +283,32 @@ pub fn spawn_detached(exe: &Path, logs: &Path) -> io::Result<()> {
         .stdin(Stdio::null())
         .stdout(Stdio::from(log.try_clone()?))
         .stderr(Stdio::from(log))
-        .process_group(0)
         .spawn()
         .map(drop)
+}
+
+/// First steps of the `--background-child` process. A new session comes first, before anything else.
+///
+/// A failed `new_session` logs one line and the daemon continues.
+///
+/// # Errors
+///
+/// Fails when `ignore_hup` fails.
+pub fn child_setup(
+    new_session: impl FnOnce() -> io::Result<()>,
+    ignore_hup: impl FnOnce() -> io::Result<()>,
+    log: impl FnOnce(&str),
+) -> io::Result<()> {
+    if let Err(e) = new_session() {
+        log(&format!("lobstah: could not start a new session: {e}"));
+    }
+    ignore_hup()
+}
+
+/// True when `LOBSTAH_SOCKET` names a socket other than this user's default one.
+#[must_use]
+pub fn other_socket(env_socket: Option<&Path>, default: &Path) -> bool {
+    env_socket.is_some_and(|s| s != default)
 }
 
 #[cfg(test)]

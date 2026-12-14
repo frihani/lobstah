@@ -235,3 +235,47 @@ fn only_the_go_commands_start_a_daemon() {
     assert!(wants_daemon(&[], true));
     assert!(!wants_daemon(&[], false));
 }
+
+#[test]
+fn the_new_session_step_runs_first_and_a_failure_is_tolerated() {
+    let order = RefCell::new(Vec::<String>::new());
+    let r = child_setup(
+        || {
+            order.borrow_mut().push("setsid".to_owned());
+            Err(io::Error::other("EPERM"))
+        },
+        || {
+            order.borrow_mut().push("hup".to_owned());
+            Ok(())
+        },
+        |line| order.borrow_mut().push(format!("log: {line}")),
+    );
+    assert!(r.is_ok());
+    assert_eq!(*order.borrow(), ["setsid", "log: lobstah: could not start a new session: EPERM", "hup"]);
+}
+
+#[test]
+fn a_working_new_session_logs_nothing() {
+    let order = RefCell::new(Vec::<String>::new());
+    let r = child_setup(
+        || {
+            order.borrow_mut().push("setsid".to_owned());
+            Ok(())
+        },
+        || {
+            order.borrow_mut().push("hup".to_owned());
+            Ok(())
+        },
+        |line| order.borrow_mut().push(line.to_owned()),
+    );
+    assert!(r.is_ok());
+    assert_eq!(*order.borrow(), ["setsid", "hup"]);
+}
+
+#[test]
+fn only_a_socket_other_than_the_default_skips_the_auto_start() {
+    let default = Path::new("/state/lobstah.sock");
+    assert!(!other_socket(None, default));
+    assert!(!other_socket(Some(default), default), "a managed session of the default daemon may start it");
+    assert!(other_socket(Some(Path::new("/sandbox/x.sock")), default));
+}
