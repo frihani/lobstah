@@ -257,7 +257,8 @@ pub fn run_in(
 fn report_parse_error(e: &clap::Error, out: &mut impl Write, err: &mut impl Write) -> ExitCode {
     let rendered = e.render().to_string();
     let (code, sent) = match e.kind() {
-        ErrorKind::DisplayHelp | ErrorKind::DisplayVersion => (ExitCode::SUCCESS, output::text(out, &rendered)),
+        ErrorKind::DisplayVersion => (ExitCode::SUCCESS, output::line(out, &crate::version_text::text())),
+        ErrorKind::DisplayHelp => (ExitCode::SUCCESS, output::text(out, &rendered)),
         kind => {
             let first = rendered.lines().next().unwrap_or_default();
             let message = first.strip_prefix("error: ").unwrap_or(first);

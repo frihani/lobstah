@@ -40,7 +40,7 @@ pub(super) fn execute(
     out: &mut impl Write,
 ) -> Result<ExitCode, Failure> {
     match command {
-        Command::Version => output::line(out, &format!("lobstah {}", env!("CARGO_PKG_VERSION")))?,
+        Command::Version => output::line(out, &crate::version_text::text())?,
         Command::Daemon(args) => return crate::daemon_cmd::run(args, hook_env, out),
         Command::Restart => crate::restart_cmd::run(hook_env, out)?,
         Command::New { no_attach, cwd, json, resume, claude } => {

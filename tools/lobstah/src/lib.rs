@@ -75,3 +75,4 @@ pub mod telegram_thread;
 pub(crate) mod testdir;
 pub mod timefmt;
 pub mod tmuxconf;
+pub mod version_text;
