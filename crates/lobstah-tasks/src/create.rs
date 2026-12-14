@@ -153,7 +153,8 @@ impl Tasks {
             updated_at: now,
             completed_at: None,
             recovery: Recovery::None,
-            claude_started: false,
+            // An adopted Claude session already exists, so every relaunch must resume it.
+            claude_started: input.adopt_session_id.is_some(),
             launch_args: input.launch_args.clone(),
         };
         if let Err(e) = self.store.insert_provisional(&record) {
