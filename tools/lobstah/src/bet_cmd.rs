@@ -1,6 +1,6 @@
 //! `lobstah bet`, `update`, `settle`, `withdraw` and `bets` (PARITY C5). Each is a thin call to the daemon.
 //!
-//! The daemon is the one writer. Dates are UTC, as in the other commands. Every error exits 1.
+//! The daemon is the one writer. `--by` and every shown date use the local zone. Every error exits 1.
 
 use std::error::Error;
 use std::io::Write;
@@ -17,9 +17,12 @@ use crate::bet_show::{
 };
 use crate::current;
 use crate::find_cmd::safe_error;
+use crate::hook_permission::start::offset_fn;
 use crate::output;
 
 type Failure = Box<dyn Error>;
+/// The zone offset in seconds east of UTC at a UTC instant.
+type Off<'a> = &'a dyn Fn(i64) -> i64;
 type Call<'a> = &'a dyn Fn(&str, &Value) -> Result<Value, Failure>;
 
 /// The words of one prediction command. Each command parses its own flags so its errors match the spec.
@@ -48,10 +51,16 @@ fn confidence_of(cmd: &str, typed: &str) -> Result<f64, Failure> {
     Ok(bet::probability(n))
 }
 
-/// A `YYYY-MM-DD` date as the RFC 3339 time of its UTC midnight.
-fn due_of(typed: &str) -> Result<String, Failure> {
+/// A `YYYY-MM-DD` date as the RFC 3339 UTC time of its local midnight. The offset is taken at that day itself.
+fn due_of(typed: &str, off: Off<'_>) -> Result<String, Failure> {
     let secs = if typed.len() == 10 { recur::parse_due(typed).ok() } else { None };
-    secs.map(search::rfc3339).ok_or_else(|| format!("bet: --by {typed:?} is not a date like 2026-12-01").into())
+    let local = |m: i64| {
+        let guess = m - off(m);
+        m - off(guess)
+    };
+    secs.map(local)
+        .map(search::rfc3339)
+        .ok_or_else(|| format!("bet: --by {typed:?} is not a date like 2026-12-01").into())
 }
 
 /// Splits `name=value` for a name in `valued`. Other words stay whole.
@@ -60,6 +69,14 @@ fn split_flag<'a>(arg: &'a str, valued: &[&str]) -> (&'a str, Option<&'a str>) {
         Some((name, value)) if valued.contains(&name) => (name, Some(value)),
         _ => (arg, None),
     }
+}
+
+/// Refuses a confidence outside 0 to 100 exclusive, including NaN and infinity.
+fn check_range(cmd: &str, confidence: f64) -> Result<(), Failure> {
+    if bet::valid_confidence(confidence) {
+        return Ok(());
+    }
+    Err(format!("{cmd}: confidence must sit between 0 and 100 exclusive; certainty is not a prediction").into())
 }
 
 #[derive(Default)]
@@ -75,7 +92,7 @@ struct BetDraft {
 const BET_FLAGS: [&str; 9] =
     ["--domain", "-d", "--confidence", "-c", "--by", "--due", "--resolves", "--criterion", "--task"];
 
-fn scan_bet(rest: &[String], acc: BetDraft) -> Result<Option<BetDraft>, Failure> {
+fn scan_bet(rest: &[String], acc: BetDraft, off: Off<'_>) -> Result<Option<BetDraft>, Failure> {
     let Some((head, tail)) = rest.split_first() else { return Ok(Some(acc)) };
     let (name, inline) = split_flag(head, &BET_FLAGS);
     if matches!(name, "--help" | "-h") {
@@ -85,7 +102,7 @@ fn scan_bet(rest: &[String], acc: BetDraft) -> Result<Option<BetDraft>, Failure>
         if head.starts_with("--") {
             return Err(format!("bet: unknown flag {head}").into());
         }
-        return scan_bet(tail, BetDraft { claim: acc.claim.into_iter().chain([head.clone()]).collect(), ..acc });
+        return scan_bet(tail, BetDraft { claim: acc.claim.into_iter().chain([head.clone()]).collect(), ..acc }, off);
     }
     let (value, after) = match (inline, tail.split_first()) {
         (Some(v), _) => (v.to_owned(), tail),
@@ -95,15 +112,15 @@ fn scan_bet(rest: &[String], acc: BetDraft) -> Result<Option<BetDraft>, Failure>
     let next = match name {
         "--domain" | "-d" => BetDraft { domain: value, ..acc },
         "--confidence" | "-c" => BetDraft { confidence: Some(confidence_of("bet", &value)?), ..acc },
-        "--by" | "--due" => BetDraft { due_at: due_of(&value)?, ..acc },
+        "--by" | "--due" => BetDraft { due_at: due_of(&value, off)?, ..acc },
         "--resolves" | "--criterion" => BetDraft { resolves: value, ..acc },
         _ => BetDraft { selector: value, ..acc },
     };
-    scan_bet(after, next)
+    scan_bet(after, next, off)
 }
 
-fn plan_bet(words: &[String]) -> Result<Plan, Failure> {
-    let Some(d) = scan_bet(words, BetDraft::default())? else { return Ok(Plan::Help(BET_USAGE)) };
+fn plan_bet(words: &[String], off: Off<'_>) -> Result<Plan, Failure> {
+    let Some(d) = scan_bet(words, BetDraft::default(), off)? else { return Ok(Plan::Help(BET_USAGE)) };
     let claim = d.claim.join(" ");
     let confidence = d.confidence.unwrap_or(0.0);
     if claim.trim().is_empty() || d.domain.is_empty() || is_zero(confidence) {
@@ -113,9 +130,7 @@ fn plan_bet(words: &[String]) -> Result<Plan, Failure> {
         let names: Vec<&str> = Domain::ALL.iter().map(|x| x.as_str()).collect();
         return Err(format!("bet: unknown domain {:?}, want one of {}", d.domain, names.join(", ")).into());
     }
-    if !bet::valid_confidence(confidence) {
-        return Err("bet: confidence must sit between 0 and 100 exclusive; certainty is not a prediction".into());
-    }
+    check_range("bet", confidence)?;
     Ok(Plan::Call(json!({
         "claim": claim, "domain": d.domain, "confidence": confidence, "resolves": d.resolves,
         "selector": d.selector, "due_at": d.due_at,
@@ -155,6 +170,7 @@ fn plan_update(words: &[String]) -> Result<Plan, Failure> {
     if d.id.is_empty() || is_zero(confidence) || reason.trim().is_empty() {
         return Err(UPDATE_USAGE.into());
     }
+    check_range("update", confidence)?;
     Ok(Plan::Call(json!({"id": d.id, "confidence": confidence, "reason": reason})))
 }
 
@@ -229,13 +245,19 @@ fn run(
     }
 }
 
+/// The local zone offset. Only the command entries read `TZ` and the zone file.
+fn local_offset() -> impl Fn(i64) -> i64 {
+    offset_fn(std::env::var("TZ").ok().as_deref())
+}
+
 /// Runs `lobstah bet`.
 ///
 /// # Errors
 ///
 /// Fails with a `bet:` message, the usage text, or the daemon error. Control characters are removed.
 pub fn run_bet(args: &BetWords, env: &HookEnv, out: &mut impl Write) -> Result<(), Failure> {
-    run(&|m, p| current::call(env, m, p), plan_bet(&args.words), "bet.open", |_, r| opened_lines(r), out)
+    let off = local_offset();
+    run(&|m, p| current::call(env, m, p), plan_bet(&args.words, &off), "bet.open", |_, r| opened_lines(r, &off), out)
 }
 
 /// Runs `lobstah update`.
@@ -244,7 +266,13 @@ pub fn run_bet(args: &BetWords, env: &HookEnv, out: &mut impl Write) -> Result<(
 ///
 /// Fails with an `update:` message, the usage text, or the daemon error.
 pub fn run_update(args: &BetWords, env: &HookEnv, out: &mut impl Write) -> Result<(), Failure> {
-    run(&|m, p| current::call(env, m, p), plan_update(&args.words), "bet.update", |_, r| updated_lines(r), out)
+    run(
+        &|m, p| current::call(env, m, p),
+        plan_update(&args.words),
+        "bet.update",
+        |_, r| updated_lines(r, &local_offset()),
+        out,
+    )
 }
 
 /// Runs `lobstah settle`.
@@ -272,7 +300,13 @@ pub fn run_withdraw(args: &BetWords, env: &HookEnv, out: &mut impl Write) -> Res
 ///
 /// Fails with `bets: unknown argument <arg>` or the daemon error.
 pub fn run_bets(args: &BetWords, env: &HookEnv, out: &mut impl Write) -> Result<(), Failure> {
-    run(&|m, p| current::call(env, m, p), plan_bets(&args.words), "bet.list", |_, r| list_lines(r), out)
+    run(
+        &|m, p| current::call(env, m, p),
+        plan_bets(&args.words),
+        "bet.list",
+        |_, r| list_lines(r, &local_offset()),
+        out,
+    )
 }
 
 #[cfg(test)]

@@ -5,6 +5,14 @@ fn words(args: &[&str]) -> Vec<String> {
     args.iter().map(|s| (*s).to_owned()).collect()
 }
 
+fn utc(_: i64) -> i64 {
+    0
+}
+
+fn plan_bet_utc(w: &[String]) -> Result<Plan, Failure> {
+    plan_bet(w, &utc)
+}
+
 fn params(plan: Result<Plan, Failure>) -> Value {
     match plan.unwrap() {
         Plan::Call(v) => v,
@@ -18,8 +26,8 @@ fn fail(plan: Result<Plan, Failure>) -> String {
 
 #[test]
 fn bet_reads_percent_or_fraction_and_joins_the_claim() {
-    let a = params(plan_bet(&words(&["-d", "risk", "-c", "70", "it", "breaks"])));
-    let b = params(plan_bet(&words(&["it", "breaks", "--domain=risk", "--confidence=0.7"])));
+    let a = params(plan_bet_utc(&words(&["-d", "risk", "-c", "70", "it", "breaks"])));
+    let b = params(plan_bet_utc(&words(&["it", "breaks", "--domain=risk", "--confidence=0.7"])));
     assert_eq!(a, b);
     assert_eq!(a["claim"], "it breaks");
     assert!((a["confidence"].as_f64().unwrap() - 0.7).abs() < 1e-9);
@@ -27,7 +35,7 @@ fn bet_reads_percent_or_fraction_and_joins_the_claim() {
 
 #[test]
 fn bet_date_and_rule_and_task_go_to_the_daemon() {
-    let p = params(plan_bet(&words(&[
+    let p = params(plan_bet_utc(&words(&[
         "-d",
         "effort",
         "-c",
@@ -48,7 +56,7 @@ fn bet_date_and_rule_and_task_go_to_the_daemon() {
 
 #[test]
 fn bet_errors_use_the_spec_texts() {
-    let run = |a: &[&str]| fail(plan_bet(&words(a)));
+    let run = |a: &[&str]| fail(plan_bet_utc(&words(a)));
     assert_eq!(run(&["--nope"]), "bet: unknown flag --nope");
     assert_eq!(run(&["x", "-d"]), "bet: -d needs a value");
     assert_eq!(run(&["-c", "lots"]), "bet: confidence \"lots\" is not a number");
@@ -71,6 +79,52 @@ fn update_needs_an_id_a_number_and_a_reason() {
     assert!(fail(plan_update(&words(&["abc", "-c", "80"]))).starts_with("update: revise"));
     assert_eq!(fail(plan_update(&words(&["abc", "--x"]))), "update: unknown flag --x");
     assert_eq!(fail(plan_update(&words(&["-c", "z"]))), "update: confidence \"z\" is not a number");
+}
+
+#[test]
+fn update_refuses_a_confidence_out_of_range_before_the_call() {
+    let range = "update: confidence must sit between 0 and 100 exclusive; certainty is not a prediction";
+    for bad in ["nan", "inf", "-inf", "100", "-5"] {
+        assert_eq!(fail(plan_update(&words(&["abc", "-c", bad, "why"]))), range, "{bad}");
+    }
+}
+
+fn east(hours: i64) -> impl Fn(i64) -> i64 {
+    move |_| hours * 3_600
+}
+
+fn due_in(off: &dyn Fn(i64) -> i64, by: &str) -> String {
+    let p = params(plan_bet(&words(&["-d", "risk", "-c", "70", "--by", by, "x"]), off));
+    p["due_at"].as_str().unwrap().to_owned()
+}
+
+#[test]
+fn by_is_the_local_midnight_stored_in_utc() {
+    assert_eq!(due_in(&east(-5), "2026-12-20"), "2026-12-20T05:00:00Z");
+    assert_eq!(due_in(&east(1), "2026-12-20"), "2026-12-19T23:00:00Z");
+}
+
+#[test]
+fn by_uses_the_offset_of_the_due_day_across_a_zone_change() {
+    // zone moves from UTC+1 to UTC+2 at 2026-03-29T01:00:00Z; local midnight of the 29th is still +1
+    let europe = |t: i64| if t >= 1_774_746_000 { 7_200 } else { 3_600 };
+    assert_eq!(due_in(&europe, "2026-03-29"), "2026-03-28T23:00:00Z");
+    assert_eq!(due_in(&europe, "2026-03-30"), "2026-03-29T22:00:00Z");
+}
+
+#[test]
+fn shown_dates_are_the_local_day() {
+    let bet = json!({"id": "i1", "due_at": "2026-12-19T23:00:00Z", "resolves": "r", "domain": "risk",
+        "confidence": 0.7, "claim": "c",
+        "forecasts": [{"confidence": 0.6, "stated_at": "2026-12-19T23:00:00Z", "reason": ""},
+                      {"confidence": 0.7, "stated_at": "2026-12-20T04:59:00Z", "reason": ""}]});
+    assert!(opened_lines(&bet, &east(1)).contains(&"  check back after 2026-12-20".to_owned()));
+    assert!(opened_lines(&bet, &east(0)).contains(&"  check back after 2026-12-19".to_owned()));
+    assert!(updated_lines(&bet, &east(1)).contains(&"    2026-12-20   60%".to_owned()));
+    let west = updated_lines(&bet, &east(-5));
+    assert!(west.contains(&"    2026-12-19   60%".to_owned()) && west.contains(&"    2026-12-19   70%".to_owned()));
+    let listed = list_lines(&json!({"bets": [bet]}), &east(1)).join("\n");
+    assert!(listed.contains("i1  due 2026-12-20"), "{listed}");
 }
 
 #[test]
@@ -110,8 +164,14 @@ fn bet_prints_the_rule_hint_when_there_is_none() {
         assert_eq!(m, "bet.open");
         Ok(bet_view())
     };
-    run(&call, plan_bet(&words(&["-d", "risk", "-c", "70", "x"])), "bet.open", |_, r| opened_lines(r), &mut &out)
-        .unwrap();
+    run(
+        &call,
+        plan_bet_utc(&words(&["-d", "risk", "-c", "70", "x"])),
+        "bet.open",
+        |_, r| opened_lines(r, &utc),
+        &mut &out,
+    )
+    .unwrap();
     let t = text_of(&out);
     assert!(t.starts_with("i1  risk at 70%\n  it breaks\n  no resolution rule recorded"), "{t}");
     assert!(t.ends_with("  settle with: lobstah settle i1 --yes|--no\n"), "{t}");
@@ -121,7 +181,7 @@ fn bet_prints_the_rule_hint_when_there_is_none() {
 fn update_prints_the_trajectory_and_withdraw_the_id() {
     let call = |_: &str, _: &Value| -> Result<Value, Failure> { Ok(bet_view()) };
     let out = Sink::default();
-    run(&call, plan_update(&words(&["i1", "-c", "70", "why"])), "bet.update", |_, r| updated_lines(r), &mut &out)
+    run(&call, plan_update(&words(&["i1", "-c", "70", "why"])), "bet.update", |_, r| updated_lines(r, &utc), &mut &out)
         .unwrap();
     assert_eq!(
         text_of(&out),
@@ -139,16 +199,16 @@ fn bets_prints_the_score_with_the_noise_note() {
     let mut held = bet_view();
     held["outcome"] = json!(true);
     let cal = json!({"domain": "risk", "resolved": 1, "open": 0, "revised": 1, "correct": 1, "brier": 0.09, "final_brier": 0.09, "mean_confidence": 0.7, "accuracy": 1.0});
-    let lines = list_lines(&json!({"bets": [held], "calibrations": [cal]})).join("\n");
+    let lines = list_lines(&json!({"bets": [held], "calibrations": [cal]}), &utc).join("\n");
     assert!(
         lines.starts_with("held     risk          70%  it breaks\n         i1\n         moved 60% -> 70%"),
         "{lines}"
     );
     assert!(lines.contains("risk                1  0.090  0.090        1   70%    100%"), "{lines}");
     assert!(lines.contains("Only 1 settled so far."), "{lines}");
-    let none = list_lines(&json!({"bets": [bet_view()], "calibrations": []})).join("\n");
+    let none = list_lines(&json!({"bets": [bet_view()], "calibrations": []}), &utc).join("\n");
     assert!(none.contains("Nothing settled yet, so there is no score."), "{none}");
-    assert!(list_lines(&json!({})).join("\n").starts_with("no predictions recorded yet"));
+    assert!(list_lines(&json!({}), &utc).join("\n").starts_with("no predictions recorded yet"));
 }
 
 #[test]
@@ -157,6 +217,6 @@ fn a_daemon_error_is_returned_and_help_prints() {
     let out = Sink::default();
     let e = run(&call, plan_settle(&words(&["z", "--yes"])), "bet.settle", |_, r| settled_lines(r), &mut &out);
     assert_eq!(e.unwrap_err().to_string(), "db: no such bet: z");
-    run(&call, plan_bets(&words(&["-h"])), "bet.list", |_, r| list_lines(r), &mut &out).unwrap();
+    run(&call, plan_bets(&words(&["-h"])), "bet.list", |_, r| list_lines(r, &utc), &mut &out).unwrap();
     assert!(text_of(&out).starts_with("bets: list recorded predictions"));
 }

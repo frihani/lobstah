@@ -4,6 +4,7 @@ use lobstah_core::bet::{NOISE_BELOW, percent};
 use serde_json::Value;
 
 use crate::find_cmd::{Highlight, clean};
+use crate::timefmt;
 
 pub const BET_USAGE: &str = "bet: record a judgment as a prediction\n\n\
 usage: lobstah bet --domain <domain> --confidence <percent> [--by <date>] [--task <task>] <claim>\n\n\
@@ -61,15 +62,17 @@ fn pct(v: &Value, key: &str) -> u32 {
     percent(v[key].as_f64().unwrap_or(0.0))
 }
 
-/// The date part of a stored RFC 3339 time (UTC).
-fn day(stamp: &str) -> String {
-    safe(&stamp.chars().take(10).collect::<String>())
+/// The local calendar day of a stored RFC 3339 UTC time. `off` is the zone offset at a UTC instant.
+fn day(stamp: &str, off: &dyn Fn(i64) -> i64) -> String {
+    let local = timefmt::epoch_secs(stamp).map_or_else(|| stamp.to_owned(), |t| timefmt::rfc3339(t + off(t)));
+    safe(&local.chars().take(10).collect::<String>())
 }
 
 /// The lines printed after `bet`.
-pub fn opened_lines(bet: &Value) -> Vec<String> {
+pub fn opened_lines(bet: &Value, off: &dyn Fn(i64) -> i64) -> Vec<String> {
     let id = safe(text(bet, "id"));
-    let due = (!text(bet, "due_at").is_empty()).then(|| format!("  check back after {}", day(text(bet, "due_at"))));
+    let due =
+        (!text(bet, "due_at").is_empty()).then(|| format!("  check back after {}", day(text(bet, "due_at"), off)));
     let rule: Vec<String> = if text(bet, "resolves").is_empty() {
         vec![
             "  no resolution rule recorded; add one with --resolves so it".to_owned(),
@@ -93,10 +96,10 @@ pub fn opened_lines(bet: &Value) -> Vec<String> {
 }
 
 /// The lines printed after `update`: the new number, then the path when it has moved.
-pub fn updated_lines(bet: &Value) -> Vec<String> {
+pub fn updated_lines(bet: &Value, off: &dyn Fn(i64) -> i64) -> Vec<String> {
     let forecasts = bet["forecasts"].as_array().map_or(&[][..], Vec::as_slice);
     let path = forecasts.iter().map(|f| {
-        let line = format!("    {}  {:>3}%", day(text(f, "stated_at")), pct(f, "confidence"));
+        let line = format!("    {}  {:>3}%", day(text(f, "stated_at"), off), pct(f, "confidence"));
         match text(f, "reason") {
             "" => line,
             reason => format!("{line}  {}", safe(reason)),
@@ -124,14 +127,14 @@ pub fn settled_lines(bet: &Value) -> Vec<String> {
     ]
 }
 
-fn bet_lines(b: &Value) -> Vec<String> {
+fn bet_lines(b: &Value, off: &dyn Fn(i64) -> i64) -> Vec<String> {
     let state = match b["outcome"].as_bool() {
         None => "open",
         Some(true) => "held",
         Some(false) => "missed",
     };
     let due = if b["outcome"].is_null() && !text(b, "due_at").is_empty() {
-        format!("  due {}", day(text(b, "due_at")))
+        format!("  due {}", day(text(b, "due_at"), off))
     } else {
         String::new()
     };
@@ -201,7 +204,7 @@ fn score_lines(cals: &[Value]) -> Vec<String> {
 }
 
 /// The lines printed after `bets`: each bet, then the score.
-pub fn list_lines(result: &Value) -> Vec<String> {
+pub fn list_lines(result: &Value, off: &dyn Fn(i64) -> i64) -> Vec<String> {
     let bets = result["bets"].as_array().map_or(&[][..], Vec::as_slice);
     if bets.is_empty() {
         return vec![
@@ -210,5 +213,5 @@ pub fn list_lines(result: &Value) -> Vec<String> {
         ];
     }
     let cals = result["calibrations"].as_array().map_or(&[][..], Vec::as_slice);
-    bets.iter().flat_map(bet_lines).chain(score_lines(cals)).collect()
+    bets.iter().flat_map(|b| bet_lines(b, off)).chain(score_lines(cals)).collect()
 }

@@ -56,6 +56,12 @@ pub(crate) fn local_now(tz: Option<&str>) -> i64 {
     now + zone::offset_at(tz, |p| std::fs::read(p).ok(), now)
 }
 
+/// The zone offset of `tz` at any UTC instant. It reads the zone file once. UTC when the file is missing or bad.
+pub fn offset_fn(tz: Option<&str>) -> impl Fn(i64) -> i64 + use<> {
+    let bytes = zone::zone_file(tz).and_then(|p| std::fs::read(p).ok());
+    move |t| bytes.as_deref().and_then(|b| zone::offset_in(b, t)).unwrap_or(0)
+}
+
 /// What `session_start` needs from outside. Tests pass their own values.
 pub struct Setup<'a> {
     pub config_dir: &'a Path,
