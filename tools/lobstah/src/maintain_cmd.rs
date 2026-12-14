@@ -1,9 +1,12 @@
-//! `lobstah maintain` (SPEC 68.13). The `reminders` and `idle-sessions` phases are built. A person runs it: no timer starts it.
+//! `lobstah maintain` (SPEC 68.13). The `stale`, `folders`, `index`, `links`, `reminders` and `idle-sessions` phases are built.
+//! A person runs it: no timer starts it. `bets` is not built.
 //!
-//! The spec does not define `--phase` or `--json`. `--phase <name>` runs one phase, `--json` prints one object
-//! `{"dry_run", "phases": {"reminders": <reminder.fire_due result>, "idle-sessions": <reminder.stop_idle result>}}`.
-//! The other five phases print nothing in a full run. Chosen alone with `--phase`, one prints `<name>: not built`. JSON escapes control characters.
-//! Text output: the finding lines, the summary line, then `skipped` on a dry run (the spec's outcome word).
+//! `--phase <name>` runs one phase. `--stale-after <days|duration>` sets the idle threshold, 21 days by default.
+//! `--json` prints one line: `{"started_at", "dry_run", "phases": {<name>: <result>}}`. The `stale`, `folders`, `index`
+//! and `links` results are `{"name", "outcome", "duration", "summary", "findings", "error"}` (empty fields left out).
+//! `reminders` and `idle-sessions` keep the daemon result. JSON escapes control characters.
+//! Text output: the digest of each new phase (`all`), the finding lines and the summary line of the others,
+//! then `skipped` on a dry run (the spec's outcome word).
 
 use std::error::Error;
 use std::io::Write;
@@ -12,9 +15,19 @@ use clap::Args;
 use lobstah_claude::hooks::HookEnv;
 use serde_json::{Value, json};
 
-use crate::current;
 use crate::find_cmd::{Highlight, clean, safe_error};
 use crate::output;
+
+mod age;
+mod all;
+mod folder_scan;
+mod folders_phase;
+mod link_scan;
+mod links_phase;
+mod report;
+mod stale;
+
+use report::PhaseResult;
 
 type Failure = Box<dyn Error>;
 
@@ -35,6 +48,16 @@ pub struct MaintainArgs {
     json: bool,
 }
 
+/// The arguments of `maintain` as the command line has them: the phase options and `--stale-after`.
+#[derive(Args, Debug)]
+pub struct MaintainCli {
+    #[command(flatten)]
+    phases: MaintainArgs,
+    /// Days before open work counts as idle (21), or a duration of at least one hour such as 168h
+    #[arg(long, value_name = "DAYS")]
+    stale_after: Option<String>,
+}
+
 #[derive(Debug, PartialEq, Eq)]
 struct Plan {
     dry_run: bool,
@@ -51,7 +74,7 @@ fn plan(args: &MaintainArgs) -> Result<Plan, Failure> {
     let only = args.phase.as_ref().map(|p| p.trim().to_owned());
     if let Some(name) = only.as_ref().filter(|n| !PHASES.contains(&n.as_str())) {
         let shown = clean(name, Highlight::Off);
-        return Err(format!("maintain: unknown phase {shown}. Phases: {}", PHASES.join(", ")).into());
+        return Err(format!("maintain: unknown phase {shown:?}, want one of {}", PHASES.join(", ")).into());
     }
     let reminders = only.as_deref().is_none_or(|p| p == "reminders");
     let idle = only.as_deref().is_none_or(|p| p == "idle-sessions");
@@ -117,11 +140,18 @@ fn idle_lines(got: &Value, dry_run: bool) -> Vec<String> {
     lines
 }
 
-fn run_plan(
+/// Runs the reminder, idle and topic phases, then prints them with the `extra` phases that ran before.
+/// The extra phases print first. With none, the output is the one of the legacy phases alone.
+fn run_plan_extra(
     call: &dyn Fn(&str, &Value) -> Result<Value, Failure>,
     plan: &Plan,
+    extra: &[PhaseResult],
+    started_at: &str,
     out: &mut impl Write,
 ) -> Result<(), Failure> {
+    if !plan.json {
+        extra.iter().try_for_each(|p| report::write_phase(out, p))?;
+    }
     let ask = |on: bool, method: &str| -> Result<Option<Value>, Failure> {
         if on { Ok(Some(call(method, &json!({"dry_run": plan.dry_run})).map_err(safe_error)?)) } else { Ok(None) }
     };
@@ -137,6 +167,9 @@ fn run_plan(
     let show_topics = plan.topics && (swept.unwrap_or(0) > 0 || plan.only.is_some());
     if plan.json {
         let mut phases = json!({}); // no-mut: the phases that ran are added
+        for phase in extra {
+            phases[phase.name] = phase.to_json();
+        }
         for (name, found) in [("reminders", &got), ("idle-sessions", &idle)] {
             if let Some(found) = found {
                 phases[name] = found.clone();
@@ -145,14 +178,18 @@ fn run_plan(
         if show_topics {
             phases["topics"] = swept.map_or_else(|| json!({"skipped": true}), |n| json!({"queued": n}));
         }
-        let all = json!({"dry_run": plan.dry_run, "phases": phases});
-        return Ok(output::line(out, &serde_json::to_string_pretty(&all)?)?);
-    }
-    if got.is_none() && idle.is_none() && !show_topics {
-        if let Some(name) = &plan.only {
-            output::line(out, &format!("{name}: not built"))?;
+        let mut all = json!({"dry_run": plan.dry_run, "phases": phases}); // no-mut: the start time is added
+        if !started_at.is_empty() {
+            all["started_at"] = json!(started_at);
         }
-        return Ok(());
+        return Ok(output::line(out, &all.to_string())?);
+    }
+    if got.is_none()
+        && idle.is_none()
+        && !show_topics
+        && let (Some(name), true) = (&plan.only, extra.is_empty())
+    {
+        output::line(out, &format!("{name}: not built"))?;
     }
     if let Some(got) = got {
         reminder_lines(&got, plan.dry_run).iter().try_for_each(|l| output::line(out, l))?;
@@ -164,7 +201,19 @@ fn run_plan(
         let line = swept.map_or_else(|| "topics: skipped".to_owned(), |n| format!("{n} topic close(s) queued"));
         output::line(out, &line)?;
     }
+    if plan.dry_run && !extra.is_empty() {
+        output::text(out, "\n(dry run: nothing written)\n")?;
+    }
     Ok(())
+}
+
+#[cfg(test)]
+fn run_plan(
+    call: &dyn Fn(&str, &Value) -> Result<Value, Failure>,
+    plan: &Plan,
+    out: &mut impl Write,
+) -> Result<(), Failure> {
+    run_plan_extra(call, plan, &[], "", out)
 }
 
 /// Runs `lobstah maintain`.
@@ -172,9 +221,12 @@ fn run_plan(
 /// # Errors
 ///
 /// Fails with an unknown phase or the daemon error. Control characters are removed.
-pub fn run(args: &MaintainArgs, env: &HookEnv, out: &mut impl Write) -> Result<(), Failure> {
-    run_plan(&|m, p| current::call(env, m, p), &plan(args)?, out)
+pub fn run(args: &MaintainCli, env: &HookEnv, out: &mut impl Write) -> Result<(), Failure> {
+    all::run(args, env, out)
 }
+
+#[cfg(test)]
+mod phase_tests;
 
 #[cfg(test)]
 mod tests {

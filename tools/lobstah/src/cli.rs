@@ -22,7 +22,7 @@ use crate::importer;
 use crate::keep_cmd::{self, KeepArgs};
 use crate::lead_cmd::{self, LeadArgs};
 use crate::learn_cmd::{self, LearnArgs};
-use crate::maintain_cmd::{self, MaintainArgs};
+use crate::maintain_cmd::{self, MaintainCli};
 use crate::new_task::{self, Attach, Request, Terminal};
 use crate::output;
 use crate::paths::Dirs;
@@ -182,8 +182,8 @@ enum Command {
     Reminders(RemindersArgs),
     /// Cancel a pending reminder by its short id or full id
     Unremind(UnremindArgs),
-    /// Run the maintenance phases. Only `reminders` is built. `--dry-run`, `--phase <name>`, `--json`
-    Maintain(MaintainArgs),
+    /// Run the maintenance phases. `--dry-run`, `--phase <name>`, `--stale-after <days>`, `--json`
+    Maintain(MaintainCli),
     /// Rename a task
     Rename {
         /// Task id, short id, slug or part of the title
