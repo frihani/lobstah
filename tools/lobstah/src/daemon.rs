@@ -195,18 +195,23 @@ impl Settings {
 }
 
 mod dispatch;
+mod drain;
 #[cfg(test)]
 mod tests;
 
 pub use dispatch::{code_for, respond};
 
-fn handle_connection(stream: &UnixStream, state: &State) -> io::Result<()> {
+fn handle_connection(stream: &UnixStream, state: &State, inflight: &drain::Inflight) -> io::Result<()> {
     let until = Instant::now() + rpc::CONNECTION_DEADLINE;
     stream.set_nonblocking(false)?;
     stream.set_read_timeout(Some(CONN_TIMEOUT))?;
     stream.set_write_timeout(Some(CONN_TIMEOUT))?;
     let response = match rpc::read_frame(&mut BufReader::new(rpc::Deadline::new(stream, until))) {
-        Ok(frame) => respond(state, &frame),
+        Ok(frame) => {
+            let _held = inflight.enter();
+            let response = respond(state, &frame);
+            return (&*stream).write_all(&response.encode());
+        }
         Err(FrameError::Empty) => return Ok(()),
         Err(FrameError::TooLarge) => Response::fail("", ErrorCode::MessageTooLarge, "message is larger than 1 MiB"),
         Err(FrameError::Io(e)) => return Err(e),
@@ -227,13 +232,14 @@ fn deliver_later(state: &Arc<State>) {
     }
 }
 
-fn serve(listener: &UnixListener, state: &Arc<State>, stop: &AtomicBool) -> io::Result<()> {
+fn serve(listener: &UnixListener, state: &Arc<State>, stop: &AtomicBool, inflight: &drain::Inflight) -> io::Result<()> {
     while !stop.load(Ordering::Relaxed) {
         match listener.accept() {
             Ok((stream, _)) => {
                 let state = Arc::clone(state);
+                let inflight = inflight.clone();
                 std::thread::spawn(move || {
-                    let _ = handle_connection(&stream, &state);
+                    let _ = handle_connection(&stream, &state, &inflight);
                     drop(stream);
                     deliver_later(&state);
                 });
@@ -371,8 +377,14 @@ pub fn run(dirs: &Dirs, exe: &Path) -> Result<(), DaemonError> {
         None => state,
     });
     let poll = telegram.map(|t| t.spawn(&stop, Arc::clone(&state))).unwrap_or_default();
-    let served = serve(&listener, &state, &stop);
+    let inflight = drain::Inflight::default();
+    let served = serve(&listener, &state, &stop, &inflight);
     stop.store(true, Ordering::Relaxed);
+    // No new connection is accepted from here. Requests in flight finish, up to the limit.
+    drop(listener);
+    if !inflight.wait(drain::DRAIN_LIMIT) {
+        log_sink()("lobstah: shutdown abandoned requests still in flight");
+    }
     crate::telegram_thread::finish(poll);
     let removed = remove_socket(&socket);
     served?;
