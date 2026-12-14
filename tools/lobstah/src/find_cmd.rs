@@ -1,7 +1,9 @@
-//! `lobstah find`: search turns and documents through the daemon (SPEC 72.8). The fallback tree scan is not built.
+//! `lobstah find`: search turns and documents through the daemon (SPEC 72.8). With no daemon or no index it scans the task folders.
 
+use std::cell::Cell;
 use std::error::Error;
 use std::io::{self, IsTerminal, Write};
+use std::path::{Path, PathBuf};
 
 use clap::Args;
 use serde_json::{Value, json};
@@ -11,8 +13,12 @@ use lobstah_core::search::{CLOSE, OPEN};
 use lobstah_rpc as rpc;
 
 use crate::current;
+use crate::folders;
 use crate::output;
+use crate::paths::Dirs;
 use crate::run_cmd::Usage;
+
+mod scan;
 
 type Failure = Box<dyn Error>;
 
@@ -240,14 +246,74 @@ fn search(
     Ok(())
 }
 
+/// The tasks root from the config file. `None` when no `workspace.tasks` is set.
+fn tasks_root() -> Option<PathBuf> {
+    let dirs = Dirs::resolve(|name| std::env::var_os(name), |path| path.is_dir()).ok()?;
+    let home = std::env::var("HOME").ok();
+    match folders::load(&dirs.config, home.as_deref()) {
+        folders::Loaded::Plan(r) => Some(r.root.into()),
+        folders::Loaded::Absent | folders::Loaded::Off(_) => None,
+    }
+}
+
+/// Prints the fallback result: per folder its name, its best line if any and its path.
+fn grep_tree(root: Option<&Path>, query: &str, limit: usize, out: &mut impl Write) -> Result<(), Failure> {
+    let Some(root) = root.filter(|r| !r.as_os_str().is_empty()) else {
+        return Err("find: no task directory configured".into());
+    };
+    let terms: Vec<String> = query.to_lowercase().split_whitespace().map(str::to_owned).collect();
+    if terms.is_empty() {
+        return Err("find: nothing to search for".into());
+    }
+    let found = scan::scan(root, &terms, limit).map_err(|e| clean(&e.to_string(), Highlight::Off))?;
+    if found.is_empty() {
+        let none = format!("nothing matched \"{}\" in the task tree", clean(query, Highlight::Off));
+        return Ok(output::line(out, &none)?);
+    }
+    for f in found {
+        output::line(out, &format!("{:<10} {}", "folder", clean(&f.folder, Highlight::Off)))?;
+        if !f.line.is_empty() {
+            output::line(out, &format!("{INDENT}{}", f.line))?;
+        }
+        output::line(out, &format!("{INDENT}{}", clean(&root.join(&f.folder).to_string_lossy(), Highlight::Off)))?;
+    }
+    Ok(())
+}
+
+fn daemon_unreachable(e: &Failure) -> bool {
+    e.downcast_ref::<rpc::CallError>().is_some_and(|c| matches!(c, rpc::CallError::Connect { .. }))
+}
+
 /// Runs `lobstah find`. Exit 0 whether or not anything matched.
+///
+/// With no daemon, or an empty index, the text form scans the task folders instead.
 ///
 /// # Errors
 ///
 /// Fails with [`Usage`] for no query, with a `find:` message for a bad flag, and with the daemon error otherwise.
 pub fn run(args: &FindArgs, env: &HookEnv, out: &mut impl Write, err: &mut impl Write) -> Result<(), Failure> {
     let plan = plan(&args.words)?;
-    search(&|m, p| current::call(env, m, p), &plan, Highlight::detect(), out, err)
+    let empty = Cell::new(false);
+    let call = |m: &str, p: &Value| {
+        let got = current::call(env, m, p);
+        if m == "search.query" && got.as_ref().is_ok_and(|v| v["index_empty"].as_bool() == Some(true)) {
+            empty.set(true);
+        }
+        got
+    };
+    let first = search(&call, &plan, Highlight::detect(), out, err);
+    let Plan::Search { query, limit, format: Format::Text, .. } = &plan else { return first };
+    match first {
+        Err(e) if daemon_unreachable(&e) => {
+            output::line(err, "the daemon is not running; scanning the task tree instead")?;
+            grep_tree(tasks_root().as_deref(), query, *limit, out)
+        }
+        Ok(()) if empty.get() => {
+            output::line(err, "scanning the task tree instead")?;
+            grep_tree(tasks_root().as_deref(), query, *limit, out)
+        }
+        other => other,
+    }
 }
 
 #[cfg(test)]
