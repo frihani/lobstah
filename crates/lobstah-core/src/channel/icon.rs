@@ -11,6 +11,8 @@ pub enum Icon {
     NeedsYou,
     Error,
     Done,
+    /// A starred task. It wins over every other icon (Go `resolveTopicIcon`, `topic_icon.go:50`).
+    Star,
 }
 
 impl Icon {
@@ -23,6 +25,7 @@ impl Icon {
             Self::NeedsYou => 3,
             Self::Error => 4,
             Self::Done => 5,
+            Self::Star => 6,
         }
     }
 }
@@ -39,6 +42,12 @@ pub const fn icon_for(lifecycle: Lifecycle, turn: Turn) -> Icon {
             Turn::Waiting | Turn::New => Icon::Default,
         },
     }
+}
+
+/// The icon of a task that may be starred. A star wins over every lifecycle and turn.
+#[must_use]
+pub const fn icon_for_task(starred: bool, lifecycle: Lifecycle, turn: Turn) -> Icon {
+    if starred { Icon::Star } else { icon_for(lifecycle, turn) }
 }
 
 #[cfg(test)]
@@ -63,8 +72,19 @@ mod tests {
     }
 
     #[test]
+    fn a_star_wins_over_every_state() {
+        let turns = [Turn::New, Turn::Working, Turn::Waiting, Turn::Question, Turn::Permission, Turn::Error];
+        for l in [Lifecycle::Open, Lifecycle::Done, Lifecycle::Archived] {
+            for t in turns {
+                assert_eq!(icon_for_task(true, l, t), Icon::Star, "{l:?} {t:?}");
+                assert_eq!(icon_for_task(false, l, t), icon_for(l, t), "{l:?} {t:?}");
+            }
+        }
+    }
+
+    #[test]
     fn the_codes_are_distinct() {
-        let all = [Icon::Default, Icon::Working, Icon::NeedsYou, Icon::Error, Icon::Done];
+        let all = [Icon::Default, Icon::Working, Icon::NeedsYou, Icon::Error, Icon::Done, Icon::Star];
         for (i, a) in all.iter().enumerate() {
             assert_ne!(a.code(), 0);
             for b in &all[i + 1..] {

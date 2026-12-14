@@ -243,6 +243,14 @@ mod tests {
     }
 
     #[test]
+    fn a_star_with_no_star_sticker_leaves_the_icon_and_stores_nothing() {
+        let (icons, fake, log) = rig(vec![Ok(vec![row("a", 1, Icon::Star, false)])], 1, all);
+        lock(&fake.icon).push_back(Ok(IconSet::Missing));
+        icons.tick(0);
+        assert_eq!(*lock(&log), ["icons_due fake 50", "set_icon 1 Star"]);
+    }
+
+    #[test]
     fn a_permanent_failure_settles_the_icon() {
         let (icons, fake, log) = rig(vec![Ok(two())], 2, all);
         lock(&fake.icon).extend([Err(DeliveryError::Gone), Err(DeliveryError::Unchanged)]);

@@ -20,6 +20,7 @@ pub const fn emoji(icon: Icon) -> &'static str {
         Icon::NeedsYou => "\u{2757}\u{FE0F}",
         Icon::Error => "\u{203C}\u{FE0F}",
         Icon::Done => "\u{1F4BC}",
+        Icon::Star => "\u{2B50}\u{FE0F}",
     }
 }
 
@@ -40,11 +41,13 @@ mod tests {
         assert_eq!(find_id(&list, Icon::Done), Some("d1"));
         assert_eq!(find_id(&list, Icon::Error), None);
         assert_eq!(find_id(&[], Icon::Working), None);
+        assert_eq!(find_id(&list, Icon::Star), None, "no star sticker: the caller leaves the icon alone");
+        assert_eq!(find_id(&[("\u{2B50}\u{FE0F}", "s1")], Icon::Star), Some("s1"));
     }
 
     #[test]
     fn the_emoji_are_distinct() {
-        let all = [Icon::Default, Icon::Working, Icon::NeedsYou, Icon::Error, Icon::Done];
+        let all = [Icon::Default, Icon::Working, Icon::NeedsYou, Icon::Error, Icon::Done, Icon::Star];
         for (i, a) in all.iter().enumerate() {
             for b in &all[i + 1..] {
                 assert_ne!(emoji(*a), emoji(*b));
