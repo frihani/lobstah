@@ -28,6 +28,7 @@ mod moveplan;
 mod moves;
 mod notify;
 mod pending_title;
+mod star;
 mod ports;
 mod purge;
 mod recover;
