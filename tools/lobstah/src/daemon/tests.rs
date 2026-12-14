@@ -3,6 +3,7 @@ use crate::testdir::TestDir;
 use lobstah_database::MemoryStore;
 use std::os::unix::fs::MetadataExt;
 
+mod bet;
 mod prompt;
 mod related;
 
