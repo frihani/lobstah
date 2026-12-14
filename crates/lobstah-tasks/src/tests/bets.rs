@@ -40,7 +40,7 @@ fn app() -> (Tasks, Arc<Mutex<String>>) {
     let tasks = Tasks::new(
         Box::new(Mem::default()),
         Box::new(FakeTmux::default()),
-        Box::new(Moving(now.clone())),
+        Box::new(Moving(Arc::clone(&now))),
         Box::new(Seq::default()),
         launch(),
     );
@@ -55,8 +55,8 @@ fn new<'a>(claim: &'a str, domain: &'a str, confidence: f64) -> NewBet<'a> {
     NewBet { claim, domain, confidence, resolves: "", selector: "", due_at: "" }
 }
 
-fn message(e: BetError) -> String {
-    e.to_string()
+fn message(e: &BetError) -> String {
+    format!("{e}")
 }
 
 #[test]
@@ -74,7 +74,7 @@ fn open_stores_a_collapsed_claim_a_lowercase_domain_and_the_opening_forecast() {
 #[test]
 fn open_refuses_a_bad_claim_domain_and_confidence_with_the_texts_of_go() {
     let (app, _) = app();
-    let err = |claim: &str, domain: &str, c: f64| message(app.open_bet(&new(claim, domain, c)).unwrap_err());
+    let err = |claim: &str, domain: &str, c: f64| message(&app.open_bet(&new(claim, domain, c)).unwrap_err());
     assert_eq!(err("  \n ", "risk", 0.5), "no claim");
     assert_eq!(err(&"x".repeat(501), "risk", 0.5), "a claim over 500 characters is too vague to settle later");
     assert_eq!(err("x", "vibes", 0.5), "unknown domain \"vibes\", want one of architecture, effort, risk");
@@ -110,12 +110,12 @@ fn update_needs_a_reason_and_moves_the_standing_confidence() {
     let (app, now) = app();
     let id = app.open_bet(&new("x", "effort", 0.6)).unwrap().row.id;
     let why = "say what moved it; an unexplained revision cannot be told apart from drift";
-    assert_eq!(message(app.update_bet(&id, 0.7, "  \n").unwrap_err()), why);
+    assert_eq!(message(&app.update_bet(&id, 0.7, "  \n").unwrap_err()), why);
     assert_eq!(
-        message(app.update_bet(&id, 1.0, "r").unwrap_err()),
+        message(&app.update_bet(&id, 1.0, "r").unwrap_err()),
         "confidence must sit between 0 and 1; certainty is not a forecast"
     );
-    assert_eq!(message(app.update_bet(" ", 0.7, "r").unwrap_err()), "no bet id");
+    assert_eq!(message(&app.update_bet(" ", 0.7, "r").unwrap_err()), "no bet id");
     at(&now, "2026-09-03T00:00:00Z");
     let moved = app.update_bet(&id, 0.7, " late  index change ").unwrap();
     assert_eq!(moved.row.confidence, 0.7);
@@ -134,11 +134,11 @@ fn update_of_a_settled_withdrawn_or_unknown_bet_fails_with_the_sentinel_text() {
     app.settle_bet(&done, true, "").unwrap();
     app.withdraw_bet(&gone, "typo").unwrap();
     assert_eq!(
-        message(app.update_bet(&done, 0.9, "r").unwrap_err()),
+        message(&app.update_bet(&done, 0.9, "r").unwrap_err()),
         format!("db: that bet is already settled: {done}")
     );
-    assert_eq!(message(app.update_bet(&gone, 0.9, "r").unwrap_err()), format!("db: that bet was withdrawn: {gone}"));
-    assert_eq!(message(app.update_bet("nope", 0.9, "r").unwrap_err()), "db: no such bet: nope");
+    assert_eq!(message(&app.update_bet(&gone, 0.9, "r").unwrap_err()), format!("db: that bet was withdrawn: {gone}"));
+    assert_eq!(message(&app.update_bet("nope", 0.9, "r").unwrap_err()), "db: no such bet: nope");
 }
 
 #[test]
@@ -150,12 +150,12 @@ fn settle_twice_fails_and_the_first_verdict_stays() {
     assert_eq!((first.row.outcome, first.row.note.as_str()), (Some(true), "measured over a week"));
     assert_eq!(first.row.resolved_at, "2026-09-08T00:00:00Z");
     let err = app.settle_bet(&id, false, "changed my mind").unwrap_err();
-    assert_eq!(message(err.clone()), format!("db: that bet is already settled: {id}"));
+    assert_eq!(message(&err), format!("db: that bet is already settled: {id}"));
     assert!(matches!(err, BetError::Closed(_)));
     let kept = app.list_bets(true).unwrap().items.remove(0);
     assert_eq!((kept.row.outcome, kept.row.note.as_str()), (Some(true), "measured over a week"));
-    assert_eq!(message(app.settle_bet("nope", true, "").unwrap_err()), "db: no such bet: nope");
-    assert_eq!(message(app.settle_bet("", true, "").unwrap_err()), "no bet id");
+    assert_eq!(message(&app.settle_bet("nope", true, "").unwrap_err()), "db: no such bet: nope");
+    assert_eq!(message(&app.settle_bet("", true, "").unwrap_err()), "no bet id");
 }
 
 #[test]
@@ -166,13 +166,13 @@ fn withdraw_of_a_settled_bet_fails_and_a_withdrawn_bet_is_not_listed_scored_or_s
     app.settle_bet(&real, true, "").unwrap();
     let tail = ", so it counts; withdrawal is for predictions that were never real judgments";
     assert_eq!(
-        message(app.withdraw_bet(&real, "second thoughts").unwrap_err()),
+        message(&app.withdraw_bet(&real, "second thoughts").unwrap_err()),
         format!("db: that bet is already settled: {real}{tail}")
     );
     app.withdraw_bet(&junk, "was a test").unwrap();
-    assert_eq!(message(app.withdraw_bet(&junk, "").unwrap_err()), format!("db: that bet was withdrawn: {junk}"));
-    assert_eq!(message(app.settle_bet(&junk, true, "").unwrap_err()), format!("db: that bet was withdrawn: {junk}"));
-    assert_eq!(message(app.withdraw_bet("nope", "").unwrap_err()), "db: no such bet: nope");
+    assert_eq!(message(&app.withdraw_bet(&junk, "").unwrap_err()), format!("db: that bet was withdrawn: {junk}"));
+    assert_eq!(message(&app.settle_bet(&junk, true, "").unwrap_err()), format!("db: that bet was withdrawn: {junk}"));
+    assert_eq!(message(&app.withdraw_bet("nope", "").unwrap_err()), "db: no such bet: nope");
     let all = app.list_bets(true).unwrap();
     assert_eq!(all.items.len(), 1);
     let risk = all.calibrations.iter().find(|c| c.domain == Domain::Risk).unwrap();

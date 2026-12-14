@@ -135,6 +135,7 @@ fn update_prints_the_trajectory_and_withdraw_the_id() {
 
 #[test]
 fn bets_prints_the_score_with_the_noise_note() {
+    // no-mut: the outcome is added to the view
     let mut held = bet_view();
     held["outcome"] = json!(true);
     let cal = json!({"domain": "risk", "resolved": 1, "open": 0, "revised": 1, "correct": 1, "brier": 0.09, "final_brier": 0.09, "mean_confidence": 0.7, "accuracy": 1.0});

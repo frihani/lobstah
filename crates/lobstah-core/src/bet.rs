@@ -139,7 +139,7 @@ pub struct Calibration {
     pub accuracy: f64,
 }
 
-#[derive(Default)]
+#[derive(Default, Clone, Copy)]
 struct Sums {
     resolved: usize,
     open: usize,

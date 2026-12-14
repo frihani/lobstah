@@ -100,8 +100,8 @@ impl BetStore for SqliteStore {
     fn bet_forecasts(&self, id: &str) -> Result<Vec<ForecastRow>, AppError> {
         let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
         conn.prepare("SELECT confidence, stated_at, reason FROM bet_forecasts WHERE bet_id = ?1 ORDER BY stated_at, id")
+            // no-mut: query_map needs &mut Statement
             .and_then(|mut stmt| {
-                // no-mut: query_map needs &mut Statement
                 stmt.query_map(params![id], |r| {
                     Ok(ForecastRow { confidence: r.get(0)?, stated_at: r.get(1)?, reason: r.get(2)? })
                 })?
