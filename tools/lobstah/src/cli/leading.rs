@@ -76,7 +76,12 @@ mod tests {
 
     #[test]
     fn every_rewritten_form_parses_and_a_leading_flag_wants_the_daemon() {
-        for input in [&["--model", "opus"][..], &["--no-attach", "--model", "opus"], &["--resume", "u-1"], &["--cwd", "/x", "-c"]] {
+        for input in [
+            &["--model", "opus"][..],
+            &["--no-attach", "--model", "opus"],
+            &["--resume", "u-1"],
+            &["--cwd", "/x", "-c"],
+        ] {
             let out = rewrite(&words(input));
             let argv = std::iter::once("lobstah".to_owned()).chain(out.iter().cloned());
             assert!(Cli::try_parse_from(argv).is_ok(), "{input:?} -> {out:?}");
