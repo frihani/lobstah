@@ -60,13 +60,15 @@ pub struct Request<'a> {
     pub claude: &'a [String],
     pub attach: Attach,
     pub json: bool,
+    /// The Claude session id for the task to adopt (`--resume`).
+    pub adopt: Option<&'a str>,
 }
 
 impl<'a> Request<'a> {
     /// The request that a bare `lobstah` makes.
     #[must_use]
     pub fn bare() -> Self {
-        Self { cwd: None, claude: &[], attach: Attach::Auto, json: false }
+        Self { cwd: None, claude: &[], attach: Attach::Auto, json: false, adopt: None }
     }
 }
 
@@ -149,14 +151,21 @@ pub fn run_with_prompt(
 ) -> Result<ExitCode, Failure> {
     check_not_nested(env)?;
     check_claude(req.claude)?;
+    if let Some(id) = req.adopt {
+        crate::new_adopt::check(id)?;
+    }
     let cwd = resolve_cwd(req.cwd)?;
-    let params = create_params(&cwd, req.claude, prompt);
+    let params = crate::new_adopt::with_adopt(create_params(&cwd, req.claude, prompt), req.adopt);
     let made = call("task.create", &params).map_err(explain)?;
     let id = made["task_id"].as_str().unwrap_or_default();
     let got = call("task.get", &json!({"selector": id}))
         .map_err(|e| format!("the task {id} was created, but reading it failed: {e}. Run `lobstah attach {id}`"))?;
     let task = &got["task"];
     output::line(out, &if req.json { task.to_string() } else { created_line(task) })?;
+    if let Some(session) = req.adopt {
+        let short = task["short_id"].as_str().unwrap_or_default();
+        output::line(&mut std::io::stderr(), &crate::new_adopt::line(short, session))?;
+    }
     if should_attach(req.attach, term) {
         return Err(exec_attach(&made));
     }
@@ -191,12 +200,13 @@ mod tests {
     }
 
     #[test]
-    fn a_bare_command_starts_a_task_only_on_a_terminal() {
-        let tty = Terminal { stdin: true, stdout: true };
-        let (code, out, err) = run_cli(&[], &nested(), tty);
-        assert_eq!((code, out.as_str()), (ExitCode::FAILURE, ""));
-        assert!(err.contains("nested sessions are not allowed"), "{err}");
-        for term in [Terminal::NONE, Terminal { stdin: true, stdout: false }, Terminal { stdin: false, stdout: true }] {
+    fn a_bare_command_prints_help_and_starts_no_task_on_any_terminal() {
+        for term in [
+            Terminal::NONE,
+            Terminal { stdin: true, stdout: true },
+            Terminal { stdin: true, stdout: false },
+            Terminal { stdin: false, stdout: true },
+        ] {
             let (code, out, err) = run_cli(&[], &nested(), term);
             assert_eq!((code, err.as_str()), (ExitCode::SUCCESS, ""));
             assert!(out.contains("Usage:"), "{out}");

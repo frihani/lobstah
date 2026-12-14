@@ -30,6 +30,7 @@ pub mod keep_cmd;
 pub mod lead_cmd;
 pub mod learn_cmd;
 pub mod maintain_cmd;
+mod new_adopt;
 pub mod new_task;
 pub mod output;
 pub mod paths;

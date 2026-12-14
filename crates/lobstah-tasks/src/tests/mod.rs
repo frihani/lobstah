@@ -518,5 +518,5 @@ fn make(mem: &Mem, tmux: &FakeTmux) -> Tasks {
 }
 
 fn input(cwd: &str) -> NewTask {
-    NewTask { origin: "desktop".to_owned(), cwd: cwd.to_owned(), launch_args: vec!["--x".to_owned()] }
+    NewTask { origin: "desktop".to_owned(), cwd: cwd.to_owned(), launch_args: vec!["--x".to_owned()], adopt_session_id: None }
 }

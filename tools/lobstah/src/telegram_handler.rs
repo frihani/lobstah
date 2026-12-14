@@ -117,7 +117,7 @@ impl Handler {
             (self.log)("telegram: no task made: workspace.tasks is not set");
             return self.say(&general, START_FAILED);
         };
-        let input = NewTask { origin: "telegram".to_owned(), cwd, launch_args: Vec::new() };
+        let input = NewTask { origin: "telegram".to_owned(), cwd, launch_args: Vec::new(), adopt_session_id: None };
         let made = match adopt {
             Some(thread) => self.state.tasks().create_adopting(&input, text, "telegram", thread),
             None => self.state.tasks().create_with_prompt(&input, text, "telegram"),

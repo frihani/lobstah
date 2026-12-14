@@ -43,8 +43,9 @@ pub(super) fn execute(
         Command::Version => output::line(out, &format!("lobstah {}", env!("CARGO_PKG_VERSION")))?,
         Command::Daemon(args) => return crate::daemon_cmd::run(args, hook_env, out),
         Command::Restart => crate::restart_cmd::run(hook_env, out)?,
-        Command::New { no_attach, cwd, json, claude } => {
-            let req = Request { cwd: cwd.as_deref(), claude, attach: Attach::from_flag(*no_attach), json: *json };
+        Command::New { no_attach, cwd, json, resume, claude } => {
+            let attach = Attach::from_flag(*no_attach);
+            let req = Request { cwd: cwd.as_deref(), claude, attach, json: *json, adopt: resume.as_deref() };
             return new_task::run(hook_env, &req, term, out);
         }
         Command::Lead(args) => return lead_cmd::run(args, hook_env, term, out),

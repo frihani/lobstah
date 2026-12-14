@@ -38,7 +38,7 @@ pub(crate) use dispatch::call;
 pub(crate) use support::{Verb, attach_check, exec_attach, finish, finish_lines};
 
 #[derive(Parser)]
-#[command(name = "lobstah", version, about = "Run Claude Code tasks. With no command, start one here")]
+#[command(name = "lobstah", version, about = "Run Claude Code tasks. With no command, show this help")]
 struct Cli {
     #[command(subcommand)]
     command: Option<Command>,
@@ -63,6 +63,9 @@ enum Command {
         /// Print the task as JSON
         #[arg(long)]
         json: bool,
+        /// Adopt this existing Claude session id instead of starting a new conversation
+        #[arg(long, value_name = "ID")]
+        resume: Option<String>,
         /// Arguments for Claude, such as `--model opus`
         #[arg(last = true)]
         claude: Vec<String>,
