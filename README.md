@@ -101,7 +101,7 @@ lobstah update <id> -c <pct> <reason...> # revise an open prediction
 lobstah settle <id> --yes|--no [note...] # record how a prediction turned out (once only)
 lobstah withdraw <id> [reason...]        # take back a prediction that was never a real judgment
 lobstah bets [--all]                     # list open predictions and the score; --all adds settled ones
-lobstah maintain [--dry-run] [--phase <name>] [--json]   # deliver due reminders
+lobstah maintain [--dry-run] [--phase <name>] [--json]   # deliver due reminders, list overdue predictions
 ```
 
 ### Setup and service
@@ -148,7 +148,7 @@ The service restarts the daemon after a failure and writes `daemon.log`. Stoppin
 
 Setup then offers the Telegram step. `--non-interactive` skips it.
 
-`lobstah doctor` checks the binary, the config and state directories, `tmux`, `claude`, the daemon and the database. It also checks the tmux server and options, `claude-settings.json`, `PATH`, the service, `config.yaml` and Telegram. It exits 1 when a required check fails.
+`lobstah doctor` checks the binary, the config and state directories, `tmux`, `claude`, the daemon and the database. It also checks the search index and the recorded predictions. A stale index or an overdue prediction is a warning, never a failure. It also checks the tmux server and options, `claude-settings.json`, `PATH`, the service, `config.yaml` and Telegram. It exits 1 when a required check fails.
 
 ## Configuration
 

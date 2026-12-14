@@ -11,6 +11,7 @@ pub mod doctor;
 pub mod doctor_checks;
 pub mod doctor_config;
 pub mod doctor_facts;
+pub mod doctor_knowledge;
 pub mod doctor_service;
 pub mod doctor_telegram;
 pub mod esc_cmd;

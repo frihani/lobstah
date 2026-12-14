@@ -85,6 +85,17 @@ pub fn exit_code(list: &[Check]) -> ExitCode {
     if list.iter().any(|c| c.status == Status::Fail) { ExitCode::FAILURE } else { ExitCode::SUCCESS }
 }
 
+/// The Knowledge checks. They ask the daemon on the socket of the facts.
+fn knowledge(f: &Facts) -> Vec<Check> {
+    let reachable = matches!(f.ping, Ping::Answer(_));
+    let ask = |method: &str, params: &Value| match &f.socket {
+        Ok(socket) => lobstah_rpc::call(socket, method, params).map_err(|e| e.to_string()),
+        Err(why) => Err(why.clone()),
+    };
+    let now = crate::timefmt::epoch_secs(&crate::timefmt::now_rfc3339()).unwrap_or(0);
+    crate::doctor_knowledge::checks(reachable, &ask, now)
+}
+
 /// Runs the checks on this machine and prints the report.
 ///
 /// # Errors
@@ -97,6 +108,7 @@ pub fn run(out: &mut impl Write, exe: Option<&Path>, format: Format) -> io::Resu
     let uid = rustix::process::getuid().as_raw();
     list.retain(|c| c.name != "telegram");
     list.extend(doctor_telegram::checks(&doctor_telegram::gather(&facts.config, lookup, uid)));
+    list.extend(knowledge(&facts));
     match format {
         Format::Text => output::text(out, &render_text(&list))?,
         Format::Json => output::line(out, &render_json(&list).to_string())?,
