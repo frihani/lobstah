@@ -6,11 +6,12 @@ use lobstah_core::ids::TaskId;
 use lobstah_core::state::{Runtime, Turn};
 use lobstah_core::task::Lifecycle;
 use lobstah_tasks::{
-    AppError, InputStore, MarkerRow, MemoryActivity, MemoryInputs, MemoryReminders, MemoryTurns, QueuedInput,
+    AppError, InputStore, MarkerRow, MemoryActivity, MemoryBets, MemoryInputs, MemoryReminders, MemoryTurns, QueuedInput,
     RuntimeInfo, TaskRecord, TaskStore, TurnRow,
 };
 
 mod activity;
+mod bets;
 mod reminders;
 
 /// Keeps tasks in memory. State is lost when the process ends.
@@ -25,6 +26,7 @@ pub struct MemoryStore {
     adopted: Mutex<Vec<TaskId>>,
     turns: MemoryTurns,
     reminders: MemoryReminders,
+    bets: MemoryBets,
     inputs: MemoryInputs,
     activity: MemoryActivity,
 }
@@ -267,6 +269,7 @@ impl TaskStore for MemoryStore {
     fn delete(&self, id: &TaskId) -> Result<(), AppError> {
         self.turns.remove(id)?;
         self.reminders.remove_task(id)?;
+        self.bets.forget_task(id.as_str())?;
         self.inputs.remove_task(id)?;
         self.replies.lock().map_err(|_| AppError::Storage)?.retain(|(t, _)| t != id);
         let mut guard = self.tasks.lock().map_err(|_| AppError::Storage)?; // no-mut: the guard is edited in place

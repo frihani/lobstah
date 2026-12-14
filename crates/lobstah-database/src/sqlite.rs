@@ -342,6 +342,7 @@ impl TaskStore for SqliteStore {
 
 mod activity;
 mod adopt;
+mod bets;
 mod channel_cards;
 mod channel_cols;
 mod channel_outbox;
@@ -352,6 +353,7 @@ mod inputs;
 mod interactions;
 mod interactions_end;
 mod migration25;
+mod migration27;
 mod migrations;
 mod owner;
 mod pending_title;

@@ -13,6 +13,7 @@ extern crate std;
 
 pub mod agent;
 pub mod bang;
+pub mod bet;
 pub mod channel;
 pub mod config;
 pub mod derive;

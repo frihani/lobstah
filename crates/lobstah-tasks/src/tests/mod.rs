@@ -1,4 +1,5 @@
 mod attach;
+mod bets;
 mod create;
 mod delayed;
 mod esc;
@@ -48,6 +49,7 @@ struct Mem {
     prompts: Arc<Mutex<Vec<(TaskId, String)>>>,
     turns: Arc<MemoryTurns>,
     reminders: Arc<MemoryReminders>,
+    bets: Arc<MemoryBets>,
     inputs: Arc<MemoryInputs>,
     activity: Arc<MemoryActivity>,
     fail_activity: bool,

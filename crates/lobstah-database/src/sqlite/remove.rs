@@ -33,6 +33,10 @@ pub(super) fn delete_task(conn: &Connection, id: &str) -> Result<(), AppError> {
                 .map_err(|_| AppError::Storage)?;
         }
     }
+    // A prediction outlives its task: the link is cleared, the row stays.
+    if has_column(&tx, "bets", "task_id")? {
+        tx.execute("UPDATE bets SET task_id = NULL WHERE task_id = ?1", params![id]).map_err(|_| AppError::Storage)?;
+    }
     tx.execute("DELETE FROM task_replies WHERE task_id = ?1", params![id]).map_err(|_| AppError::Storage)?;
     tx.execute("DELETE FROM turns WHERE task_id = ?1", params![id]).map_err(|_| AppError::Storage)?;
     let changed = tx.execute("DELETE FROM tasks WHERE id = ?1", params![id]).map_err(|_| AppError::Storage)?;

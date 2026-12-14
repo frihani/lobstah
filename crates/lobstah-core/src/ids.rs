@@ -124,6 +124,10 @@ uuid_id!(
     ReminderId
 );
 uuid_id!(
+    /// The identity of a prediction.
+    BetId
+);
+uuid_id!(
     /// The id of a Claude session, as Claude reports it in a hook event.
     ClaudeSessionId
 );
