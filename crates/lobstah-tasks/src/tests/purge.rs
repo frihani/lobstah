@@ -76,7 +76,7 @@ fn a_starred_task_is_never_listed_or_purged() {
     app.set_starred("b", true, "2031-01-01T00:00:00Z").unwrap();
     let found = app.purge_candidates().unwrap();
     assert_eq!(found.iter().map(|t| t.slug.as_str()).collect::<Vec<_>>(), ["a", "c"]);
-    let out = app.purge_tasks(&[starred.clone()]).unwrap();
+    let out = app.purge_tasks(std::slice::from_ref(&starred)).unwrap();
     assert_eq!((out.deleted.len(), out.skipped), (0, vec![starred]));
     app.set_starred("b", false, "2031-01-02T00:00:00Z").unwrap();
     assert_eq!(app.purge_candidates().unwrap().len(), 3);
