@@ -15,6 +15,7 @@ use clap::{CommandFactory, Parser, Subcommand};
 
 use crate::bet_cmd::BetWords;
 use crate::current::Lifecycle;
+use crate::daemon_cmd::DaemonArgs;
 use crate::delete_cmd::DeleteArgs;
 use crate::esc_cmd::EscArgs;
 use crate::find_cmd::FindArgs;
@@ -44,12 +45,10 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Run the daemon in the foreground
-    Daemon {
-        /// Exit 0 when a daemon already runs; else run in the foreground. Does not detach yet: start the daemon from a service manager or tmux
-        #[arg(long)]
-        detached: bool,
-    },
+    /// Run the daemon in the foreground, or start it in the background with `--detached`
+    Daemon(DaemonArgs),
+    /// Restart the daemon into the installed build. Running sessions are not touched
+    Restart,
     /// Print the version
     Version,
     /// Start a task in this directory and attach. Claude arguments go after `--`
@@ -231,13 +230,14 @@ pub fn run_in(
         Ok(cli) => cli,
         Err(e) => return report_parse_error(&e, out, err),
     };
-    let result = match &cli.command {
-        None if term.is_interactive() => new_task::run(hook_env, &Request::bare(), term, out),
-        None => {
-            output::text(out, &Cli::command().render_help().to_string()).map(|()| ExitCode::SUCCESS).map_err(Into::into)
-        }
-        Some(command) => dispatch::execute(command, hook_env, term, stdin, out),
-    };
+    let result =
+        crate::daemon_start::ensure_for(args, term.is_interactive(), hook_env, err).and_then(|()| match &cli.command {
+            None if term.is_interactive() => new_task::run(hook_env, &Request::bare(), term, out),
+            None => output::text(out, &Cli::command().render_help().to_string())
+                .map(|()| ExitCode::SUCCESS)
+                .map_err(Into::into),
+            Some(command) => dispatch::execute(command, hook_env, term, stdin, out),
+        });
     match result {
         Ok(code) => code,
         Err(e) => {

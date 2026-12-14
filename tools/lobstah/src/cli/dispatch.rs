@@ -8,7 +8,6 @@ use serde_json::{Value, json};
 use super::{Command, Failure, Verb, exec_attach};
 use crate::bet_cmd;
 use crate::current;
-use crate::daemon::{self, DaemonError};
 use crate::delete_cmd;
 use crate::doctor;
 use crate::esc_cmd;
@@ -42,14 +41,8 @@ pub(super) fn execute(
 ) -> Result<ExitCode, Failure> {
     match command {
         Command::Version => output::line(out, &format!("lobstah {}", env!("CARGO_PKG_VERSION")))?,
-        Command::Daemon { detached } => {
-            let exe = hook_env.exe.as_deref().ok_or("cannot resolve the path of this program")?;
-            return match daemon::run(&resolve_dirs()?, exe) {
-                Err(DaemonError::AlreadyRunning) if *detached => Ok(ExitCode::SUCCESS),
-                Err(e) => Err(e.into()),
-                Ok(()) => Ok(ExitCode::SUCCESS),
-            };
-        }
+        Command::Daemon(args) => return crate::daemon_cmd::run(args, hook_env, out),
+        Command::Restart => crate::restart_cmd::run(hook_env, out)?,
         Command::New { no_attach, cwd, json, claude } => {
             let req = Request { cwd: cwd.as_deref(), claude, attach: Attach::from_flag(*no_attach), json: *json };
             return new_task::run(hook_env, &req, term, out);

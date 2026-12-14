@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// The only environment variables a spawned process receives.
-pub const ENV_KEYS: [&str; 15] = [
+pub const ENV_KEYS: [&str; 16] = [
     "HOME",
     "XDG_CONFIG_HOME",
     "XDG_STATE_HOME",
@@ -22,6 +22,7 @@ pub const ENV_KEYS: [&str; 15] = [
     "TMUX_TMPDIR",
     "TMPDIR",
     "LOBSTAH_CLAUDE_PATH",
+    "LOBSTAH_NO_AUTOSTART",
     "PATH",
 ];
 
@@ -44,11 +45,12 @@ pub const PERMISSION_EXPIRY_KEY: &str = "LOBSTAH_TELEGRAM_PERMISSION_EXPIRY_MS";
 pub const SETUP_WINDOW_KEY: &str = "LOBSTAH_SETUP_WINDOW_MS";
 /// An optional key. A test sets it to `1` so `setup` counts a file on stdin as a terminal.
 pub const SETUP_TTY_KEY: &str = "LOBSTAH_SETUP_ASSUME_TTY";
-const NON_PATH_KEYS: [&str; 7] = [
+const NON_PATH_KEYS: [&str; 8] = [
     SETUP_WINDOW_KEY,
     SETUP_TTY_KEY,
     "LOBSTAH_TELEGRAM_ENABLED",
     "LOBSTAH_TMUX_SOCKET",
+    "LOBSTAH_NO_AUTOSTART",
     TELEGRAM_API_BASE_KEY,
     TELEGRAM_BACKOFF_KEY,
     PERMISSION_EXPIRY_KEY,
@@ -148,6 +150,7 @@ impl Sandbox {
             ("TMUX_TMPDIR", p("t")),
             ("TMPDIR", p("t")),
             ("LOBSTAH_CLAUDE_PATH", p("c/claude")),
+            ("LOBSTAH_NO_AUTOSTART", "1".to_owned()),
             ("PATH", p("p")),
         ]
         .into_iter()
