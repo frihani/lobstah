@@ -199,3 +199,32 @@ fn a_source_without_the_pending_title_column_imports_as_null() {
     assert_eq!((pending_of(&t, T1), pending_of(&t, T2)), (None, None));
     assert_eq!(count(&t, "tasks"), 2);
 }
+
+fn starred_of(t: &TestDir, id: &str) -> Option<String> {
+    let c = Connection::open(t.join("state").join("state.db")).unwrap();
+    c.query_row("SELECT starred_at FROM tasks WHERE id = ?1", [id], |r| r.get(0)).unwrap()
+}
+
+#[test]
+fn a_go_star_is_carried_in_utc_seconds_and_a_plain_task_stays_null() {
+    let t = source(&format!("UPDATE tasks SET starred_at = '2026-03-04T05:06:07.123456789+02:00' WHERE id = '{T1}';"));
+    apply(&t).unwrap();
+    assert_eq!(starred_of(&t, T1).as_deref(), Some("2026-03-04T03:06:07Z"));
+    assert_eq!(starred_of(&t, T2), None);
+}
+
+#[test]
+fn a_star_that_does_not_parse_is_kept_with_a_warning() {
+    let t = source(&format!("UPDATE tasks SET starred_at = 'junk' WHERE id = '{T1}';"));
+    let report = apply(&t).unwrap();
+    assert!(starred_of(&t, T1).is_some());
+    assert!(report.warnings.iter().any(|w| w.contains("starred_at")), "{:?}", report.warnings);
+}
+
+#[test]
+fn a_source_without_the_starred_at_column_imports_as_null() {
+    let t = source("ALTER TABLE tasks DROP COLUMN starred_at;");
+    apply(&t).unwrap();
+    assert_eq!((starred_of(&t, T1), starred_of(&t, T2)), (None, None));
+    assert_eq!(count(&t, "tasks"), 2);
+}

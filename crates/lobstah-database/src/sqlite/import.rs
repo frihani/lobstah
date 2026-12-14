@@ -8,6 +8,7 @@ use rusqlite::{Connection, Transaction, TransactionBehavior};
 
 use super::SqliteStore;
 use super::pending_title;
+use super::star;
 use super::rows::insert_row;
 
 /// The Go tables that are copied, and the only table names the import accepts.
@@ -191,7 +192,7 @@ impl SqliteStore {
         chat: &ChatImport,
         titles: &[(TaskId, String)],
     ) -> Result<Imported, AppError> {
-        self.import_all_full(tasks, tables, chat, titles, &BetImport::default())
+        self.import_all_full(tasks, tables, chat, titles, &BetImport::default(), &[])
     }
 
     /// `import_all_with_titles`, and in the same transaction the bets and forecasts of `bets`. A bet row whose
@@ -199,7 +200,7 @@ impl SqliteStore {
     ///
     /// # Errors
     ///
-    /// As `import_all_with_titles`, and any SQLite error on a bet or forecast row.
+    /// As `import_all_with_titles`, and any SQLite error on a bet, forecast or star row. `stars` sets `starred_at` without a `updated_at` bump.
     pub fn import_all_full(
         &self,
         tasks: &[TaskRecord],
@@ -207,6 +208,7 @@ impl SqliteStore {
         chat: &ChatImport,
         titles: &[(TaskId, String)],
         bets: &BetImport,
+        stars: &[(TaskId, String)],
     ) -> Result<Imported, AppError> {
         let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
         let tx = Transaction::new_unchecked(&conn, TransactionBehavior::Immediate).map_err(|_| AppError::Storage)?;
@@ -219,6 +221,9 @@ impl SqliteStore {
         }
         for (id, title) in titles {
             pending_title::set(&tx, id, title)?;
+        }
+        for (id, at) in stars {
+            star::set_raw(&tx, id, at)?;
         }
         for table in tables {
             tx.execute_batch(&create_sql(table)?).map_err(|_| AppError::Storage)?;

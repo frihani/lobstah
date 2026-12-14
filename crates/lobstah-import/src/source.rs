@@ -33,6 +33,8 @@ pub struct Snapshot {
     pub history: Vec<HistoryTable>,
     /// Task id and the Go `pending_title`, for each task that has one. Empty when the source has no such column.
     pub pending_titles: Vec<(String, String)>,
+    /// Task id and the Go `starred_at` text, for each starred task. Empty when the source has no such column.
+    pub starred: Vec<(String, String)>,
     /// The Go predictions. Empty when the source has no `bets` table.
     pub bets: BetImport,
 }
@@ -236,8 +238,24 @@ fn query(conn: &Connection) -> rusqlite::Result<Option<Snapshot>> {
         offset,
         history,
         pending_titles: pending_titles(conn)?,
+        starred: starred(conn)?,
         bets: crate::bets::read(conn)?,
     }))
+}
+
+fn has_column(conn: &Connection, name: &str) -> rusqlite::Result<bool> {
+    let mut cols = conn.prepare("SELECT name FROM pragma_table_info('tasks')")?; // no-mut: query_map needs &mut Statement
+    let names = cols.query_map([], |r| r.get::<_, String>(0))?.collect::<Result<Vec<_>, _>>()?;
+    Ok(names.iter().any(|c| c == name))
+}
+
+fn starred(conn: &Connection) -> rusqlite::Result<Vec<(String, String)>> {
+    if !has_column(conn, "starred_at")? {
+        return Ok(Vec::new());
+    }
+    let sql = "SELECT id, starred_at FROM tasks WHERE starred_at IS NOT NULL AND starred_at != '' ORDER BY id";
+    let mut stmt = conn.prepare(sql)?; // no-mut: query_map needs &mut Statement
+    stmt.query_map([], |r| Ok((text(r, 0)?, text(r, 1)?)))?.collect()
 }
 
 fn pending_titles(conn: &Connection) -> rusqlite::Result<Vec<(String, String)>> {
