@@ -43,6 +43,8 @@ pub struct NewTask {
     pub cwd: String,
     /// Extra arguments for Claude, after the fixed ones.
     pub launch_args: Vec<String>,
+    /// An existing Claude session for the task to adopt. The first start resumes it.
+    pub adopt_session_id: Option<String>,
 }
 
 /// What `create_task` returns.

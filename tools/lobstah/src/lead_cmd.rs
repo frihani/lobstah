@@ -143,7 +143,7 @@ pub fn start(
     }
     check_agent(at)?;
     let (launch, prompt) = plan(&args.joined());
-    let req = Request { cwd: None, claude: &launch, attach: Attach::Auto, json: false };
+    let req = Request { cwd: None, claude: &launch, attach: Attach::Auto, json: false, adopt: None };
     new_task::run_with_prompt(env, &req, &prompt, term, out)
 }
 

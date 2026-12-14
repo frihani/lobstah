@@ -104,7 +104,17 @@ impl Tasks {
             })
             .ok_or(AppError::Storage)?;
         let runtime_id = RuntimeId::from_bytes(self.ids.uuid_bytes());
-        let claude_session_id = ClaudeSessionId::from_bytes(self.ids.uuid_bytes());
+        let (claude_session_id, session_flag) = match input.adopt_session_id.as_deref() {
+            Some(text) => {
+                let adopted = ClaudeSessionId::parse(text.trim())
+                    .map_err(|_| AppError::InvalidInput("the id is not a Claude session id: expected a UUID"))?;
+                if existing.iter().any(|t| t.claude_session_id == adopted) {
+                    return Err(AppError::InvalidInput("a task already owns that Claude session"));
+                }
+                (adopted, "--resume")
+            }
+            None => (ClaudeSessionId::from_bytes(self.ids.uuid_bytes()), "--session-id"),
+        };
         let short_id = naming::short_id(&id);
         let part = cwd.rsplit('/').find(|part| !part.is_empty()).unwrap_or("");
         let cleaned = naming::clean_title(part);
@@ -113,7 +123,7 @@ impl Tasks {
         let slug = naming::unique_slug(&naming::slug(&title, short_id.as_str()), short_id.as_str(), &taken);
         let tmux_session = naming::session_name(&short_id, &slug)
             .map_err(|_| AppError::InvalidInput("the session name has a character tmux treats as special"))?;
-        let command = self.wrapper_command(&id, &runtime_id, ("--session-id", &claude_session_id), &input.launch_args);
+        let command = self.wrapper_command(&id, &runtime_id, (session_flag, &claude_session_id), &input.launch_args);
         let env = self.session_env(&id, &runtime_id);
         let spec = SessionSpec { name: tmux_session.clone(), cwd: cwd.to_owned(), env, command };
         if self.tmux.has_session(&tmux_session)? {
@@ -143,7 +153,8 @@ impl Tasks {
             updated_at: now,
             completed_at: None,
             recovery: Recovery::None,
-            claude_started: false,
+            // An adopted Claude session already exists, so every relaunch must resume it.
+            claude_started: input.adopt_session_id.is_some(),
             launch_args: input.launch_args.clone(),
         };
         if let Err(e) = self.store.insert_provisional(&record) {

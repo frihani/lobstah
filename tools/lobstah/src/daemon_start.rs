@@ -164,11 +164,13 @@ pub fn ensure(host: &impl Host, err: &mut impl Write) -> Result<(), Box<dyn Erro
     Ok(())
 }
 
-/// True when the command in `args` needs a daemon. A bare `lobstah` needs one on a terminal.
+/// True when the command in `args` needs a daemon. A bare `lobstah` only prints help, so it needs none.
+///
+/// `args` is the list after the leading-flag rewrite, so `--no-attach` arrives as `new --no-attach`.
 #[must_use]
-pub fn wants_daemon(args: &[String], interactive: bool) -> bool {
+pub fn wants_daemon(args: &[String], _interactive: bool) -> bool {
     match args.iter().find(|a| !a.starts_with('-')) {
-        None => args.is_empty() && interactive,
+        None => false,
         Some(name) => WANTS_DAEMON.contains(&name.as_str()),
     }
 }

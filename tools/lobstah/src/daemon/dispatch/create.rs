@@ -13,11 +13,14 @@ struct CreateParams {
     launch_args: Vec<String>,
     #[serde(default)]
     initial_prompt: Option<String>,
+    #[serde(default)]
+    adopt_session_id: Option<String>,
 }
 
 pub(super) fn create_task_response(tasks: &Tasks, id: &str, params: &Value) -> Response {
     with(id, params, |p: CreateParams| {
-        let input = NewTask { origin: p.origin, cwd: p.cwd, launch_args: p.launch_args };
+        let input =
+            NewTask { origin: p.origin, cwd: p.cwd, launch_args: p.launch_args, adopt_session_id: p.adopt_session_id };
         let prompt = p.initial_prompt.as_deref().filter(|t| !t.trim().is_empty());
         let made = match prompt {
             None => tasks.create_task(&input)?,

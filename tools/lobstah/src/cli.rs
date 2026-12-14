@@ -1,6 +1,7 @@
 //! Command line surface. Holds no state. Talks to the daemon for task commands.
 
 mod dispatch;
+mod leading;
 mod support;
 #[cfg(test)]
 mod tests;
@@ -23,7 +24,7 @@ use crate::keep_cmd::KeepArgs;
 use crate::lead_cmd::LeadArgs;
 use crate::learn_cmd::LearnArgs;
 use crate::maintain_cmd::MaintainCli;
-use crate::new_task::{self, Request, Terminal};
+use crate::new_task::Terminal;
 use crate::output;
 use crate::purge_cmd::PurgeArgs;
 use crate::remind_cmd::{RemindArgs, RemindersArgs, UnremindArgs};
@@ -37,7 +38,7 @@ pub(crate) use dispatch::call;
 pub(crate) use support::{Verb, attach_check, exec_attach, finish, finish_lines};
 
 #[derive(Parser)]
-#[command(name = "lobstah", version, about = "Run Claude Code tasks. With no command, start one here")]
+#[command(name = "lobstah", version, about = "Run Claude Code tasks. With no command, show this help")]
 struct Cli {
     #[command(subcommand)]
     command: Option<Command>,
@@ -62,6 +63,9 @@ enum Command {
         /// Print the task as JSON
         #[arg(long)]
         json: bool,
+        /// Adopt this existing Claude session id instead of starting a new conversation
+        #[arg(long, value_name = "ID")]
+        resume: Option<String>,
         /// Arguments for Claude, such as `--model opus`
         #[arg(last = true)]
         claude: Vec<String>,
@@ -76,6 +80,9 @@ enum Command {
         /// Include done and archived tasks
         #[arg(long)]
         all: bool,
+        /// List done and archived tasks only. `--all` wins when both are set
+        #[arg(long)]
+        done: bool,
     },
     /// Mark a task done and stop its session
     Done(Lifecycle),
@@ -216,7 +223,7 @@ pub fn run(
     run_in(args, hook_env, Terminal::NONE, stdin, out, err)
 }
 
-/// Like [`run`], with the terminal state given. A bare `lobstah` starts a task only on a terminal.
+/// Like [`run`], with the terminal state given. A bare `lobstah` prints help.
 pub fn run_in(
     args: &[String],
     hook_env: &HookEnv,
@@ -225,6 +232,7 @@ pub fn run_in(
     out: &mut impl Write,
     err: &mut impl Write,
 ) -> ExitCode {
+    let args = &leading::rewrite(args);
     let argv = std::iter::once("lobstah".to_owned()).chain(args.iter().cloned());
     let cli = match Cli::try_parse_from(argv) {
         Ok(cli) => cli,
@@ -232,7 +240,6 @@ pub fn run_in(
     };
     let result =
         crate::daemon_start::ensure_for(args, term.is_interactive(), hook_env, err).and_then(|()| match &cli.command {
-            None if term.is_interactive() => new_task::run(hook_env, &Request::bare(), term, out),
             None => output::text(out, &Cli::command().render_help().to_string())
                 .map(|()| ExitCode::SUCCESS)
                 .map_err(Into::into),
@@ -250,7 +257,8 @@ pub fn run_in(
 fn report_parse_error(e: &clap::Error, out: &mut impl Write, err: &mut impl Write) -> ExitCode {
     let rendered = e.render().to_string();
     let (code, sent) = match e.kind() {
-        ErrorKind::DisplayHelp | ErrorKind::DisplayVersion => (ExitCode::SUCCESS, output::text(out, &rendered)),
+        ErrorKind::DisplayVersion => (ExitCode::SUCCESS, output::line(out, &crate::version_text::text())),
+        ErrorKind::DisplayHelp => (ExitCode::SUCCESS, output::text(out, &rendered)),
         kind => {
             let first = rendered.lines().next().unwrap_or_default();
             let message = first.strip_prefix("error: ").unwrap_or(first);

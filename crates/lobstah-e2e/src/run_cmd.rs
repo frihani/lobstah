@@ -12,14 +12,18 @@ const LIMIT: Duration = Duration::from_secs(20);
 static CHECKED: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 
 /// The pure guard. `bin` and `go` are canonical paths. `version` is the output of `<bin> version`.
-/// The Rust build prints one line, `lobstah <version>`. The Go original prints more lines (commit, built, go).
+/// The Rust build prints four lines and the last is `  rust: ...`. The Go original prints four lines and the last is `  go: ...`.
 fn decide(bin: &Path, go: Option<&Path>, version: &str) -> Result<(), HarnessError> {
     if go == Some(bin) {
         return refuse("cli_run refuses the original binary (LOBSTAH_ACC_GO_BIN): its `run` executes a shell command");
     }
-    let mut lines = version.lines(); // no-mut: the iterator advances
-    let one_line = matches!(lines.next(), Some(l) if l.starts_with("lobstah ")) && lines.next().is_none();
-    if !one_line {
+    let mut lines = version.lines(); // no-mut: the first call advances the iterator
+    let first = lines.next().is_some_and(|l| l.starts_with("lobstah "));
+    let rest = lines.collect::<Vec<_>>();
+    let rust = rest.len() == 3
+        && rest.first().is_some_and(|l| l.starts_with("  commit:"))
+        && rest.last().is_some_and(|l| l.starts_with("  rust:"));
+    if !(first && rust) {
         return refuse("cli_run refuses a binary whose `version` output is not the Rust build's");
     }
     Ok(())
@@ -125,7 +129,7 @@ mod tests {
     use super::decide;
     use std::path::Path;
 
-    const RUST: &str = "lobstah 0.1.0\n";
+    const RUST: &str = "lobstah 0.1.0\n  commit: abc1234\n  built:  2026-12-14\n  rust:   1.90.0 linux/x86_64\n";
     const GO: &str = "lobstah 0.0.0-dev\n  commit: none\n  built:  unknown\n  go:     go1.26 linux/amd64\n";
 
     #[test]
@@ -142,7 +146,7 @@ mod tests {
 
     #[test]
     fn a_version_that_is_not_rust_is_refused() {
-        for v in [GO, "", "lobstah\n", "other 1\n", "lobstah 0.1.0\nextra\n"] {
+        for v in [GO, "", "lobstah\n", "other 1\n", "lobstah 0.1.0\nextra\n", "lobstah 0.1.0\n"] {
             assert!(decide(Path::new("/a/x"), None, v).is_err(), "{v:?}");
         }
     }

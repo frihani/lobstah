@@ -40,16 +40,17 @@ pub(super) fn execute(
     out: &mut impl Write,
 ) -> Result<ExitCode, Failure> {
     match command {
-        Command::Version => output::line(out, &format!("lobstah {}", env!("CARGO_PKG_VERSION")))?,
+        Command::Version => output::line(out, &crate::version_text::text())?,
         Command::Daemon(args) => return crate::daemon_cmd::run(args, hook_env, out),
         Command::Restart => crate::restart_cmd::run(hook_env, out)?,
-        Command::New { no_attach, cwd, json, claude } => {
-            let req = Request { cwd: cwd.as_deref(), claude, attach: Attach::from_flag(*no_attach), json: *json };
+        Command::New { no_attach, cwd, json, resume, claude } => {
+            let attach = Attach::from_flag(*no_attach);
+            let req = Request { cwd: cwd.as_deref(), claude, attach, json: *json, adopt: resume.as_deref() };
             return new_task::run(hook_env, &req, term, out);
         }
         Command::Lead(args) => return lead_cmd::run(args, hook_env, term, out),
-        Command::List { json, all } => {
-            let result = call("task.list", &json!({"all": all}))?;
+        Command::List { json, all, done } => {
+            let result = call("task.list", &json!({"all": all, "done": done}))?;
             print_tasks(out, &result["tasks"], *json)?;
         }
         Command::Done(args) => current::run(Verb::Done, args, hook_env, term.stdin, (stdin, out))?,

@@ -7,6 +7,7 @@ mod create;
 mod delete;
 mod history;
 mod interaction;
+mod list;
 mod photo;
 mod purge;
 mod reminders;
@@ -17,6 +18,7 @@ use create::create_task_response;
 use delete::{DeleteParams, delete_response};
 use history::{HistoryParams, history_response};
 use interaction::{OpenParams, OutcomeParams, open_response, outcome_response};
+use list::{ListParams, selected};
 use photo::photo_response;
 use purge::{PurgeParams, purge_response};
 use reminders::{
@@ -238,12 +240,6 @@ fn run_source(name: &str) -> Result<RunSource, AppError> {
     }
 }
 
-#[derive(Deserialize, Default)]
-struct ListParams {
-    #[serde(default)]
-    all: bool,
-}
-
 /// Parses params, then runs `f`. A missing params value counts as an empty object.
 fn with<T: DeserializeOwned>(id: &str, params: &Value, f: impl FnOnce(T) -> Result<Value, AppError>) -> Response {
     let params = if params.is_null() { json!({}) } else { params.clone() };
@@ -262,7 +258,7 @@ fn dispatch(state: &State, request: &Request) -> Response {
         "daemon.ping" => Response::ok(id, serde_json::to_value(&state.info).unwrap_or(Value::Null)),
         "task.create" => create_task_response(tasks, id, params),
         "task.list" => with(id, params, |p: ListParams| {
-            let list = tasks.list_tasks(p.all)?;
+            let list = selected(tasks, &p)?;
             Ok(json!({"tasks": views(tasks, &list)?}))
         }),
         "task.get" => {

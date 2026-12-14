@@ -42,13 +42,42 @@ fn done_and_archive_take_force_and_hook_is_listed() {
 
 #[test]
 fn version_flag_and_command_print_the_version() {
-    let expected = format!("lobstah {}\n", env!("CARGO_PKG_VERSION"));
-    for args in [&["--version"][..], &["-V"], &["version"]] {
+    let first = format!("lobstah {}", env!("CARGO_PKG_VERSION"));
+    for args in [&["--version"][..], &["-V"], &["-v"], &["version"]] {
         let (code, out, err) = run_with(args);
         assert_eq!(code, ExitCode::SUCCESS, "{args:?}");
-        assert_eq!(out, expected, "{args:?}");
+        let lines: Vec<&str> = out.lines().collect();
+        assert_eq!(lines.len(), 4, "{args:?}: {out}");
+        assert_eq!(lines.first().copied(), Some(first.as_str()), "{args:?}");
+        assert!(lines.get(1).is_some_and(|l| l.starts_with("  commit: ") && l.len() > "  commit: ".len()), "{out}");
+        let date = lines.get(2).and_then(|l| l.strip_prefix("  built:  ")).unwrap_or("");
+        let b = date.as_bytes();
+        assert!(
+            b.len() == 10
+                && b.iter().enumerate().all(|(i, c)| if i == 4 || i == 7 { *c == b'-' } else { c.is_ascii_digit() }),
+            "{out}"
+        );
+        assert!(lines.get(3).is_some_and(|l| l.starts_with("  rust:") && l.contains('/')), "{out}");
         assert!(err.is_empty());
     }
+}
+
+#[test]
+fn a_bare_run_on_a_terminal_prints_help_and_starts_no_task() {
+    let (out, err) = (Sink::default(), Sink::default());
+    let term = Terminal { stdin: true, stdout: true };
+    let code = run_in(&[], &HookEnv::default(), term, &mut io::empty(), &mut &out, &mut &err);
+    assert_eq!(code, ExitCode::SUCCESS);
+    assert!(out.text().contains("Usage:"), "{}", out.text());
+    assert!(err.text().is_empty());
+}
+
+#[test]
+fn a_short_v_prints_the_version() {
+    let (code, out, _) = run_with(&["-v"]);
+    assert_eq!(code, ExitCode::SUCCESS);
+    assert_eq!(out.lines().count(), 4, "{out}");
+    assert_eq!(out.lines().next(), Some(format!("lobstah {}", env!("CARGO_PKG_VERSION"))).as_deref());
 }
 
 #[test]

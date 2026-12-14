@@ -235,3 +235,63 @@ fn a_flag_that_lobstah_owns_is_refused_and_starts_nothing() {
     assert!(tmux.calls.lock().unwrap().is_empty());
     assert!(mem.rows.lock().unwrap().is_empty());
 }
+
+const ADOPTED: &str = "cad99558-ba6a-4ac7-bb00-ab7221f2bd56";
+
+#[test]
+fn an_adopted_session_is_stored_and_the_first_start_resumes_it() {
+    let (mem, tmux) = (Mem::default(), FakeTmux::default());
+    let app = make(&mem, &tmux);
+    let adopt = NewTask { adopt_session_id: Some(ADOPTED.to_owned()), ..input("/w/p") };
+    app.create_task(&adopt).unwrap();
+    assert_eq!(mem.rows.lock().unwrap()[0].claude_session_id.as_str(), ADOPTED);
+    let command = tmux.created.lock().unwrap()[0].command.clone();
+    let at = command.iter().position(|a| a == "--resume").unwrap();
+    assert_eq!(command[at + 1], ADOPTED);
+    assert!(!command.iter().any(|a| a == "--session-id"), "{command:?}");
+}
+
+#[test]
+fn a_bad_or_owned_adopted_session_is_refused_and_creates_nothing() {
+    let (mem, tmux) = (Mem::default(), FakeTmux::default());
+    let app = make(&mem, &tmux);
+    let bad = NewTask { adopt_session_id: Some("not-a-uuid".to_owned()), ..input("/w/p") };
+    assert!(matches!(app.create_task(&bad), Err(AppError::InvalidInput(_))));
+    let adopt = NewTask { adopt_session_id: Some(ADOPTED.to_owned()), ..input("/w/p") };
+    app.create_task(&adopt).unwrap();
+    let again = NewTask { adopt_session_id: Some(ADOPTED.to_owned()), ..input("/w/q") };
+    assert!(matches!(app.create_task(&again), Err(AppError::InvalidInput(_))));
+    assert_eq!(mem.rows.lock().unwrap().len(), 1);
+}
+
+fn adopted_row_after_a_failed_first_start(mem: &Mem, runtime: Runtime, recovery: Recovery) {
+    let app = make(mem, &FakeTmux::default());
+    let adopt = NewTask { adopt_session_id: Some(ADOPTED.to_owned()), ..input("/w/p") };
+    app.create_task(&adopt).unwrap();
+    assert!(mem.rows.lock().unwrap()[0].claude_started);
+    let mut rows = mem.rows.lock().unwrap(); // no-mut: edited in place
+    (rows[0].runtime, rows[0].recovery) = (runtime, recovery);
+}
+
+fn resumes_the_adopted_id(command: &[String]) {
+    assert!(command.windows(2).any(|w| w[0] == "--resume" && w[1] == ADOPTED), "{command:?}");
+    assert!(!command.iter().any(|a| a == "--session-id"), "{command:?}");
+}
+
+#[test]
+fn attach_after_a_failed_first_start_of_an_adopted_task_resumes_it() {
+    let mem = Mem::default();
+    adopted_row_after_a_failed_first_start(&mem, Runtime::Paused, Recovery::None);
+    let (app, tmux) = super::attach::with_sessions(&mem, &[]);
+    app.attach_task("000001", false).unwrap();
+    resumes_the_adopted_id(&tmux.created.lock().unwrap()[0].command);
+}
+
+#[test]
+fn recover_after_a_failed_first_start_of_an_adopted_task_resumes_it() {
+    let mem = Mem::default();
+    adopted_row_after_a_failed_first_start(&mem, Runtime::Interrupted, Recovery::InterruptedWork);
+    let (app, tmux) = super::attach::with_sessions(&mem, &[]);
+    app.recover_task("000001", RecoverAction::Recover).unwrap();
+    resumes_the_adopted_id(&tmux.created.lock().unwrap()[0].command);
+}
