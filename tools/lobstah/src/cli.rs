@@ -13,7 +13,8 @@ use serde_json::{Value, json};
 use lobstah_core::ids::SessionName;
 
 use crate::current::{self, Lifecycle};
-use crate::daemon::{self, DaemonError, Settings};
+use crate::daemon::Settings;
+use crate::daemon_cmd::DaemonArgs;
 use crate::delete_cmd::{self, DeleteArgs};
 use crate::doctor;
 use crate::esc_cmd::{self, EscArgs};
@@ -47,12 +48,10 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Run the daemon in the foreground
-    Daemon {
-        /// Exit 0 when a daemon already runs; else run in the foreground. Does not detach yet: start the daemon from a service manager or tmux
-        #[arg(long)]
-        detached: bool,
-    },
+    /// Run the daemon in the foreground, or start it in the background with `--detached`
+    Daemon(DaemonArgs),
+    /// Restart the daemon into the installed build. Running sessions are not touched
+    Restart,
     /// Print the version
     Version,
     /// Start a task in this directory and attach. Claude arguments go after `--`
@@ -224,13 +223,14 @@ pub fn run_in(
         Ok(cli) => cli,
         Err(e) => return report_parse_error(&e, out, err),
     };
-    let result = match &cli.command {
-        None if term.is_interactive() => new_task::run(hook_env, &Request::bare(), term, out),
-        None => {
-            output::text(out, &Cli::command().render_help().to_string()).map(|()| ExitCode::SUCCESS).map_err(Into::into)
-        }
-        Some(command) => execute(command, hook_env, term, stdin, out),
-    };
+    let result =
+        crate::daemon_start::ensure_for(args, term.is_interactive(), hook_env, err).and_then(|()| match &cli.command {
+            None if term.is_interactive() => new_task::run(hook_env, &Request::bare(), term, out),
+            None => output::text(out, &Cli::command().render_help().to_string())
+                .map(|()| ExitCode::SUCCESS)
+                .map_err(Into::into),
+            Some(command) => execute(command, hook_env, term, stdin, out),
+        });
     match result {
         Ok(code) => code,
         Err(e) => {
@@ -263,14 +263,8 @@ fn execute(
 ) -> Result<ExitCode, Failure> {
     match command {
         Command::Version => output::line(out, &format!("lobstah {}", env!("CARGO_PKG_VERSION")))?,
-        Command::Daemon { detached } => {
-            let exe = hook_env.exe.as_deref().ok_or("cannot resolve the path of this program")?;
-            return match daemon::run(&resolve_dirs()?, exe) {
-                Err(DaemonError::AlreadyRunning) if *detached => Ok(ExitCode::SUCCESS),
-                Err(e) => Err(e.into()),
-                Ok(()) => Ok(ExitCode::SUCCESS),
-            };
-        }
+        Command::Daemon(args) => return crate::daemon_cmd::run(args, hook_env, out),
+        Command::Restart => crate::restart_cmd::run(hook_env, out)?,
         Command::New { no_attach, cwd, json, claude } => {
             let req = Request { cwd: cwd.as_deref(), claude, attach: Attach::from_flag(*no_attach), json: *json };
             return new_task::run(hook_env, &req, term, out);

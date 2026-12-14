@@ -53,7 +53,7 @@ make install   # cargo install --locked --path tools/lobstah
 
 A `<task>` is a task id, a short id, a slug or part of the title. Many commands take the task of the current terminal when you omit it. Lobstah reads it from `LOBSTAH_TASK_ID`.
 
-An unknown command or flag exits 2. Any other failure prints `lobstah: <message>` and exits 1. Task commands need a running daemon. They never start one.
+An unknown command or flag exits 2. Any other failure prints `lobstah: <message>` and exits 1. Task commands start a daemon when none answers: they ask the user service first, then spawn a detached daemon, and wait up to 5 s. `find`, `maintain`, `doctor`, `hook`, `setup`, `import` and `restart` never start one. Set `LOBSTAH_NO_AUTOSTART=1` to turn this off.
 
 ### Tasks
 
@@ -102,7 +102,8 @@ lobstah maintain [--dry-run] [--phase <name>] [--json]   # deliver due reminders
 ### Setup and service
 
 ```sh
-lobstah daemon [--detached]              # run the daemon in the foreground
+lobstah daemon [--detached]              # run the daemon in the foreground, or start it in the background
+lobstah restart                          # restart the daemon into the installed build
 lobstah setup [--label <name>] [--dry-run] [--remove] [--non-interactive]   # also seeds AGENTS.md, IDENTITY.md, SOUL.md and USER.md in the agent workspace, never over an existing file
 lobstah doctor [--json]                  # check this machine, read only
 lobstah version
@@ -120,7 +121,8 @@ lobstah runtime --task-id <id> --runtime-id <id> -- <claude...>   # run Claude i
 
 ### Notes
 
-- `daemon --detached` exits 0 when a daemon already runs. It does not detach. Start the daemon with `lobstah setup` or from tmux.
+- `daemon --detached` starts the daemon in the background, with output in `logs/daemon.log`, and returns when it answers (up to 5 s). It exits 0 when a daemon already runs. The child has its own process group, not its own session.
+- `restart` sends SIGTERM to the daemon, waits up to 15 s for it to exit, then starts the user service or a detached daemon and waits up to 15 s. It never kills a tmux session. With no daemon it prints `no daemon is running, nothing to restart`.
 - Each session runs `lobstah runtime`, which runs Claude as a child process. A clean exit marks an open task done. Any other exit leaves it open.
 - `attach` needs a terminal. It joins the live session. With no live session, it starts one that resumes Claude.
 - `stop` never asks. `attach` resumes the task later.
