@@ -67,6 +67,28 @@ pub struct ChatImport {
     pub cursor: Option<(ChannelName, String)>,
 }
 
+/// The Go prediction rows, as plain values in a fixed column order.
+/// A bet row is: id, claim, domain, confidence, task_id, opened_at, due_at, resolved_at, outcome, note,
+/// withdrawn_at, resolves. A forecast row is: bet_id, confidence, stated_at, reason.
+#[derive(Clone, Debug, Default)]
+pub struct BetImport {
+    pub bets: Vec<Vec<Value>>,
+    pub forecasts: Vec<Vec<Value>>,
+}
+
+const INSERT_BET: &str = "INSERT INTO bets (id, claim, domain, confidence, task_id, opened_at, due_at, resolved_at, \
+     outcome, note, withdrawn_at, resolves) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)";
+const INSERT_FORECAST: &str =
+    "INSERT INTO bet_forecasts (bet_id, confidence, stated_at, reason) VALUES (?1, ?2, ?3, ?4)";
+
+fn insert_rows(tx: &Transaction<'_>, sql: &str, rows: &[Vec<Value>]) -> Result<(), AppError> {
+    let mut stmt = tx.prepare(sql).map_err(|_| AppError::Storage)?; // no-mut: execute needs &mut Statement
+    for row in rows {
+        stmt.execute(rusqlite::params_from_iter(row.iter())).map_err(|_| AppError::Storage)?;
+    }
+    Ok(())
+}
+
 /// What `import_all` did.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Imported {
@@ -98,6 +120,22 @@ impl SqliteStore {
     pub fn import_state(&self) -> Result<(usize, usize), AppError> {
         let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
         counts(&conn)
+    }
+
+    /// How many bets and bet forecasts the database holds.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the tables cannot be read.
+    pub fn import_bet_counts(&self) -> Result<(usize, usize), AppError> {
+        let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
+        let count = |table: &str| -> Result<usize, AppError> {
+            let n: i64 = conn
+                .query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0))
+                .map_err(|_| AppError::Storage)?;
+            usize::try_from(n).map_err(|_| AppError::Storage)
+        };
+        Ok((count("bets")?, count("bet_forecasts")?))
     }
 
     /// Row count of `import_go_<name>`. `name` must be one of [`HISTORY_TABLES`].
@@ -153,6 +191,23 @@ impl SqliteStore {
         chat: &ChatImport,
         titles: &[(TaskId, String)],
     ) -> Result<Imported, AppError> {
+        self.import_all_full(tasks, tables, chat, titles, &BetImport::default())
+    }
+
+    /// `import_all_with_titles`, and in the same transaction the bets and forecasts of `bets`. A bet row whose
+    /// `task_id` is not in `tasks` fails the whole write.
+    ///
+    /// # Errors
+    ///
+    /// As `import_all_with_titles`, and any SQLite error on a bet or forecast row.
+    pub fn import_all_full(
+        &self,
+        tasks: &[TaskRecord],
+        tables: &[HistoryTable],
+        chat: &ChatImport,
+        titles: &[(TaskId, String)],
+        bets: &BetImport,
+    ) -> Result<Imported, AppError> {
         let conn = self.conn.lock().map_err(|_| AppError::Storage)?;
         let tx = Transaction::new_unchecked(&conn, TransactionBehavior::Immediate).map_err(|_| AppError::Storage)?;
         let (have_tasks, have_tables) = counts(&tx)?;
@@ -172,6 +227,8 @@ impl SqliteStore {
                 stmt.execute(rusqlite::params_from_iter(row.iter())).map_err(|_| AppError::Storage)?;
             }
         }
+        insert_rows(&tx, INSERT_BET, &bets.bets)?;
+        insert_rows(&tx, INSERT_FORECAST, &bets.forecasts)?;
         for s in &chat.surfaces {
             let at = &s.row.surface;
             tx.execute(

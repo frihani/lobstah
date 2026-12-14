@@ -1,5 +1,6 @@
 //! The one-time import of an original lobstah database: plan in memory, then print or apply.
 
+mod bets;
 mod chat;
 mod error;
 #[cfg(test)]
@@ -18,6 +19,7 @@ use lobstah_database::{Imported, SqliteStore};
 use lobstah_tasks::{AppError, ChannelState, ChannelSurfaces, TaskRecord, TaskStore};
 use lobstah_tmux::TmuxClient;
 
+pub use bets::BetsReport;
 pub use chat::{ChatPlan, GoTopic};
 pub use error::{ImportError, SourceFault};
 pub use map::{Facts, GoRuntime, GoSession, GoTask, Skip, map_task, pick_runtime, pick_session};
@@ -80,6 +82,8 @@ pub struct Report {
     /// The Telegram surfaces, skipped topic rows and offset. `None` when the Go file has no topic and no offset row.
     pub telegram: Option<TelegramReport>,
     pub chat: Chat,
+    /// The Go predictions. Empty when the source holds none.
+    pub bets: BetsReport,
 }
 
 /// What the import does with the Telegram rows of the Go file.
@@ -130,11 +134,13 @@ impl Report {
         match self.mode {
             Mode::Apply => skipped
                 .chain([format!("tasks imported: {}", self.tasks), format!("history rows copied: {rows}")])
+                .chain(self.bets.lines())
                 .chain(telegram)
                 .chain([format!("tmux socket checked: {}", self.socket)])
                 .collect(),
             Mode::DryRun => std::iter::once(format!("tasks: {} rows", self.tasks))
                 .chain(self.tables.iter().map(|(t, n)| format!("import_go_{t}: {n} rows")))
+                .chain(self.bets.lines())
                 .chain(skipped)
                 .chain(telegram)
                 .chain(self.warnings.iter().cloned())
@@ -164,9 +170,17 @@ fn verify(
     plan: &Plan,
     chat: &ChatPlan,
     tables: &[(String, usize)],
+    bets: &BetsReport,
     path: &Path,
 ) -> Result<(), ImportError> {
     let bad = |reason: String| ImportError::Verify { path: path.to_path_buf(), reason };
+    let held = store.import_bet_counts().map_err(store_err)?;
+    if held != (bets.bets, bets.forecasts) {
+        return Err(bad(format!(
+            "the store holds {held:?} bets and forecasts, expected {:?}",
+            (bets.bets, bets.forecasts)
+        )));
+    }
     for (name, want) in tables {
         let got = store.history_count(name).map_err(store_err)?;
         if got != *want {
@@ -228,8 +242,10 @@ pub fn run_with(opts: &Options, probe: &dyn Probe, chat_mode: Chat) -> Result<Re
         Chat::Leave => ChatPlan::left_out(),
     };
     let tables: Vec<(String, usize)> = snap.history.iter().map(|h| (h.name.clone(), h.rows.len())).collect();
+    let (bet_rows, bets) = bets::link(&snap.bets, &plan.tasks);
     let report = Report {
         mode: opts.mode,
+        bets,
         tasks: plan.tasks.len(),
         tables: tables.clone(),
         skipped: plan.skipped.iter().map(|(id, why)| format!("{id}: {why}")).collect(),
@@ -253,7 +269,7 @@ pub fn run_with(opts: &Options, probe: &dyn Probe, chat_mode: Chat) -> Result<Re
     let store = SqliteStore::open(&db_path).map_err(store_err)?;
     check_empty(&store, &db_path)?;
     let titles = pending_titles(&plan.tasks, &snap.pending_titles);
-    match store.import_all_with_titles(&plan.tasks, &snap.history, &chat.rows, &titles).map_err(store_err)? {
+    match store.import_all_full(&plan.tasks, &snap.history, &chat.rows, &titles, &bet_rows).map_err(store_err)? {
         Imported::Done => {}
         Imported::NotEmpty { tasks, .. } if tasks > 0 => {
             return Err(ImportError::HasTasks { count: tasks, path: db_path });
@@ -262,7 +278,7 @@ pub fn run_with(opts: &Options, probe: &dyn Probe, chat_mode: Chat) -> Result<Re
             return Err(ImportError::HasImportTables { count: tables, path: db_path });
         }
     }
-    verify(&store, &plan, &chat, &tables, &db_path)?;
+    verify(&store, &plan, &chat, &tables, &bets, &db_path)?;
     Ok(report)
 }
 
@@ -271,6 +287,8 @@ fn pending_titles(tasks: &[TaskRecord], found: &[(String, String)]) -> Vec<(Task
     tasks.iter().filter_map(|task| title(task).map(|t| (task.id.clone(), t))).collect()
 }
 
+#[cfg(test)]
+mod bets_tests;
 #[cfg(test)]
 mod chat_tests;
 #[cfg(test)]
