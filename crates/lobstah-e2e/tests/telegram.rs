@@ -213,5 +213,5 @@ fn t07_disabled_prints_the_skip_line() {
     let Some(r) = rig(None) else { return };
     config(&r.sb, "telegram:\n  enabled: false\n  user_id: 11\n");
     let out = doctor(&r);
-    assert_eq!(telegram_lines(&out), ["skip telegram         disabled"], "{}", out.stdout);
+    assert_eq!(telegram_lines(&out), ["skip telegram           disabled"], "{}", out.stdout);
 }

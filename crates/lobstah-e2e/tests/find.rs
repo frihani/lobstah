@@ -233,16 +233,18 @@ fn g08_no_query_is_a_usage_error_and_help_and_flags_follow_the_spec() {
 }
 
 #[test]
-fn g09_an_empty_index_warns_on_stderr_and_prints_nothing() {
+fn g09_an_empty_index_warns_on_stderr_and_scans_the_task_tree() {
     with_sandbox!(sb, {
         let o = find(&sb, &["anything"]);
         assert_eq!(code(&o), Some(0), "{}", o.stderr);
-        assert!(o.stdout.is_empty() && o.stderr.starts_with("no search index yet"), "{}", o.stderr);
+        assert!(o.stderr.starts_with("no search index yet"), "{}", o.stderr);
+        assert!(o.stderr.contains("scanning the task tree instead"), "{}", o.stderr);
+        assert_eq!(o.stdout, "nothing matched \"anything\" in the task tree\n");
     });
 }
 
 #[test]
-fn g10_no_daemon_prints_the_unreachable_error_and_exits_1() {
+fn g10_no_daemon_falls_back_to_the_scan_and_fails_with_no_task_directory() {
     let Some(bin) = common::bin() else { return };
     if lobstah_e2e::original() {
         let _ = std::io::stderr().write_all(b"skipped: LOBSTAH_ACC_ORIGINAL=1\n");
@@ -251,5 +253,9 @@ fn g10_no_daemon_prints_the_unreachable_error_and_exits_1() {
     let sb = common::sandbox(&bin);
     let o = sb.cli_free(&["find", "anything"], &[]).unwrap();
     assert_eq!(code(&o), Some(1), "{}", o.stderr);
-    assert!(o.stdout.is_empty() && o.stderr.starts_with("lobstah: cannot reach the daemon"), "{}", o.stderr);
+    assert!(o.stdout.is_empty(), "{}", o.stdout);
+    assert_eq!(
+        o.stderr,
+        "the daemon is not running; scanning the task tree instead\nlobstah: find: no task directory configured\n"
+    );
 }
