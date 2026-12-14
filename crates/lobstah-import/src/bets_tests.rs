@@ -41,7 +41,7 @@ fn target(t: &TestDir) -> Connection {
 }
 
 fn dump(c: &Connection, sql: &str) -> Vec<String> {
-    let mut stmt = c.prepare(sql).unwrap();
+    let mut stmt = c.prepare(sql).unwrap(); // no-mut: query_map needs &mut Statement
     let n = stmt.column_count();
     stmt.query_map([], |r| {
         Ok((0..n)
