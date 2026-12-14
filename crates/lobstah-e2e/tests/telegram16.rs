@@ -22,7 +22,7 @@ const MENU: [&str; 18] = [
     "tasks", "new", "status", "done", "archive", "reopen", "stop", "esc", "rename", "recover", "restart", "run",
     "help", "model", "clear", "compact", "context", "cost",
 ];
-const NEVER: [&str; 10] = ["delete", "purge", "star", "unstar", "exit", "quit", "login", "logout", "resume", "start"];
+const NEVER: [&str; 8] = ["delete", "purge", "exit", "quit", "login", "logout", "resume", "start"];
 
 struct Task {
     id: String,

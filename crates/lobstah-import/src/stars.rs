@@ -14,7 +14,10 @@ pub fn carry(tasks: &[TaskRecord], found: &[(String, String)]) -> (Vec<(TaskId, 
         match normalize(raw) {
             Some(at) => rows.push((task.id.clone(), at)),
             None => {
-                warnings.push(format!("warning: task {} has a starred_at that does not parse ({raw}); kept the star", task.id));
+                warnings.push(format!(
+                    "warning: task {} has a starred_at that does not parse ({raw}); kept the star",
+                    task.id
+                ));
                 rows.push((task.id.clone(), task.updated_at.clone()));
             }
         }

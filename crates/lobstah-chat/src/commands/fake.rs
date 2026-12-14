@@ -73,6 +73,7 @@ pub(super) struct Fake {
     pub(super) changed: Result<bool, AppError>,
     pub(super) esc: Result<EscOutcome, AppError>,
     pub(super) rename: Result<(), AppError>,
+    pub(super) star: Result<(), AppError>,
     pub(super) get_fails: Option<AppError>,
 }
 
@@ -89,6 +90,7 @@ impl Fake {
             queued: 0,
             changed: Ok(true),
             rename: Ok(()),
+            star: Ok(()),
             get_fails: None,
         }
     }
@@ -178,6 +180,10 @@ impl Cases for Fake {
     fn rename(&self, id: &str, title: &str) -> Result<(), AppError> {
         self.note(format!("rename:{id}:{title}"));
         self.rename.clone()
+    }
+    fn set_starred(&self, id: &str, on: bool) -> Result<(), AppError> {
+        self.note(format!("set_starred:{id}:{on}"));
+        self.star.clone()
     }
     fn restart_task(&self, id: &str) -> Result<bool, AppError> {
         self.note(format!("restart_task:{id}"));

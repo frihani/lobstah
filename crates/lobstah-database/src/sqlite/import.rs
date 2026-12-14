@@ -8,8 +8,8 @@ use rusqlite::{Connection, Transaction, TransactionBehavior};
 
 use super::SqliteStore;
 use super::pending_title;
-use super::star;
 use super::rows::insert_row;
+use super::star;
 
 /// The Go tables that are copied, and the only table names the import accepts.
 pub const HISTORY_TABLES: [&str; 7] =

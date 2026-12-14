@@ -270,7 +270,10 @@ pub fn run_with(opts: &Options, probe: &dyn Probe, chat_mode: Chat) -> Result<Re
     check_empty(&store, &db_path)?;
     let titles = pending_titles(&plan.tasks, &snap.pending_titles);
     let stars = stars::carry(&plan.tasks, &snap.starred).0;
-    match store.import_all_full(&plan.tasks, &snap.history, &chat.rows, &titles, &bet_rows, &stars).map_err(store_err)? {
+    match store
+        .import_all_full(&plan.tasks, &snap.history, &chat.rows, &titles, &bet_rows, &stars)
+        .map_err(store_err)?
+    {
         Imported::Done => {}
         Imported::NotEmpty { tasks, .. } if tasks > 0 => {
             return Err(ImportError::HasTasks { count: tasks, path: db_path });
@@ -288,10 +291,10 @@ fn pending_titles(tasks: &[TaskRecord], found: &[(String, String)]) -> Vec<(Task
     tasks.iter().filter_map(|task| title(task).map(|t| (task.id.clone(), t))).collect()
 }
 
-mod stars;
 #[cfg(test)]
 mod bets_tests;
 #[cfg(test)]
 mod chat_tests;
+mod stars;
 #[cfg(test)]
 mod tests;
