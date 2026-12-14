@@ -350,6 +350,16 @@ pub trait Tmux: Send + Sync {
     ///
     /// Fails with [`AppError::Runtime`] when the session cannot be written.
     fn send_key(&self, name: &SessionName, key: Key) -> Result<(), AppError>;
+
+    /// Reads the visible text and `lines` of scrollback of the session's pane, with no escape codes. `None` when
+    /// the session has no pane to read. The default reads nothing.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`AppError::Runtime`] when tmux cannot run or runs past the time limit.
+    fn capture_pane(&self, _name: &SessionName, _lines: u32) -> Result<Option<String>, AppError> {
+        Ok(None)
+    }
 }
 
 /// A key the daemon may press. The set is closed: tmux gets a fixed name, never text from a caller.

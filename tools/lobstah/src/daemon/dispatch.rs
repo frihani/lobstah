@@ -4,6 +4,7 @@ use super::*;
 
 mod create;
 mod delete;
+mod history;
 mod interaction;
 mod photo;
 mod purge;
@@ -13,6 +14,7 @@ mod send;
 mod sync;
 use create::create_task_response;
 use delete::{DeleteParams, delete_response};
+use history::{HistoryParams, history_response};
 use interaction::{OpenParams, OutcomeParams, open_response, outcome_response};
 use photo::photo_response;
 use purge::{PurgeParams, purge_response};
@@ -264,6 +266,7 @@ fn dispatch(state: &State, request: &Request) -> Response {
         "task.get" => {
             with(id, params, |p: GetParams| Ok(json!({"task": one_view(tasks, &tasks.get_task(&p.selector)?)?})))
         }
+        "task.history" => with(id, params, |p: HistoryParams| history_response(tasks, &p)),
         "task.commands" => with(id, params, |p: CommandsParams| {
             let (task, commands) = tasks.task_commands(&p.selector, p.limit)?;
             Ok(commands_json(&task, &commands))

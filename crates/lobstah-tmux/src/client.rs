@@ -238,6 +238,10 @@ impl Tmux for TmuxClient {
     fn send_key(&self, name: &SessionName, key: lobstah_tasks::Key) -> Result<(), AppError> {
         crate::paste::send_key(&self.binary, &self.socket, name, key)
     }
+
+    fn capture_pane(&self, name: &SessionName, lines: u32) -> Result<Option<String>, AppError> {
+        crate::capture::capture_pane(&self.binary, &self.socket, name, lines)
+    }
 }
 
 impl lobstah_tasks::ClientProbe for TmuxClient {

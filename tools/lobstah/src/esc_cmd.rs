@@ -1,7 +1,7 @@
 //! `lobstah esc`: interrupt the current turn of a task (SPEC sections 31.3 and 77).
 
 use std::error::Error;
-use std::io::Write;
+use std::io::{Read, Write};
 
 use clap::Args;
 use serde_json::{Value, json};
@@ -10,7 +10,9 @@ use lobstah_claude::hooks::HookEnv;
 
 use crate::current;
 use crate::output;
-use crate::stop_cmd::pick_selector;
+use crate::picker::select::Pick;
+use crate::picker::tty::StdTty;
+use crate::stop_cmd::selector_or_full;
 
 type Failure = Box<dyn Error>;
 
@@ -46,9 +48,18 @@ fn text(got: &Value) -> String {
 ///
 /// # Errors
 ///
-/// Fails with a usage error without a task, and with the daemon error otherwise.
-pub fn run(args: &EscArgs, env: &HookEnv, out: &mut impl Write) -> Result<(), Failure> {
-    let selector = pick_selector(&args.task, env)?;
+/// Fails with the daemon error, and with the empty-list text when no task can be picked.
+pub fn run(
+    args: &EscArgs,
+    env: &HookEnv,
+    terminal: bool,
+    (stdin, out): (&mut impl Read, &mut impl Write),
+) -> Result<(), Failure> {
+    let rpc = |m: &str, p: &Value| current::call(env, m, p);
+    let io = (&mut *stdin, &mut *out);
+    let Some(selector) = selector_or_full(Pick::Esc, &args.task, env, rpc, io, (terminal, StdTty::open))? else {
+        return Ok(());
+    };
     let got = current::call(env, "task.esc", &json!({"selector": selector, "restart": args.restart}))?;
     let shown = if args.json { got.to_string() } else { text(&got) };
     Ok(output::line(out, &shown)?)

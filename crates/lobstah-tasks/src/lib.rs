@@ -11,6 +11,7 @@ mod errors;
 mod esc;
 mod firing;
 mod folder;
+mod history;
 mod hook_event;
 mod hooks;
 mod idle;
@@ -51,6 +52,7 @@ pub use esc::EscOutcome;
 pub use firing::{FIRE_BATCH_MAX, FireReport};
 pub use folder::FolderPlan;
 pub use folder::{Log, MoveCfg};
+pub use history::{HISTORY_BUDGET_BYTES, HISTORY_DEFAULT_LIMIT, HISTORY_MAX_LIMIT, History, PANE_LINES, recent_turns};
 pub use idle::{
     ActivityStore, ClientProbe, IDLE_BATCH_MAX, IDLE_DEFAULT_SECS, IdleConfig, IdleStopped, MemoryActivity, StoreParts,
     idle_secs,

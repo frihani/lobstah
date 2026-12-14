@@ -17,6 +17,7 @@ use std::time::Duration;
 use crate::cli::{Verb, call as default_call, finish, finish_lines};
 use crate::output;
 use crate::paths::Dirs;
+use crate::picker::select::{Pick, pick_id};
 
 type Failure = Box<dyn Error>;
 
@@ -24,7 +25,7 @@ type Failure = Box<dyn Error>;
 #[derive(Args, Debug)]
 pub struct Lifecycle {
     /// Task id, short id, slug or part of the title
-    #[arg(required_unless_present = "current", conflicts_with = "current", num_args = 1..)]
+    #[arg(conflicts_with = "current", num_args = 1..)]
     task: Vec<String>,
     /// Use the task of this terminal (`LOBSTAH_TASK_ID`)
     #[arg(long)]
@@ -130,6 +131,44 @@ fn ask(out: &mut impl Write, input: &mut impl Read, task: &Value, verb: Verb) ->
     Ok(yes)
 }
 
+/// The selector words, else the task the user picks. `None` is a cancel: print nothing, exit 0.
+fn selector_of(
+    verb: Verb,
+    words: &[String],
+    env: &HookEnv,
+    (terminal, (input, out)): (bool, (&mut impl Read, &mut impl Write)),
+) -> Result<Option<String>, Failure> {
+    if !words.is_empty() {
+        return Ok(Some(words.join(" ")));
+    }
+    if !terminal {
+        return Err("name a task, or run this in a terminal to pick one. Nothing was read".into());
+    }
+    let kind = match verb {
+        Verb::Done => Pick::Done,
+        Verb::Archive => Pick::Archive,
+        Verb::Reopen => Pick::Reopen,
+    };
+    pick_id(kind, |m, p| call(env, m, p), input, out, &env.task_id)
+}
+
+/// Runs `reopen`. With no task words the user picks from the finished tasks.
+///
+/// # Errors
+///
+/// Fails when no task can be picked or the daemon refuses.
+pub fn reopen(
+    words: &[String],
+    env: &HookEnv,
+    terminal: bool,
+    (input, out): (&mut impl Read, &mut impl Write),
+) -> Result<(), Failure> {
+    let Some(selector) = selector_of(Verb::Reopen, words, env, (terminal, (&mut *input, &mut *out)))? else {
+        return Ok(());
+    };
+    finish(out, Verb::Reopen, &selector, false)
+}
+
 /// Runs `done` or `archive`.
 ///
 /// For the current task, every call shows the task and needs a bare Enter, unless `--force` is set.
@@ -143,12 +182,15 @@ pub(crate) fn run(
     verb: Verb,
     args: &Lifecycle,
     env: &HookEnv,
-    input: &mut impl Read,
-    out: &mut impl Write,
+    terminal: bool,
+    (input, out): (&mut impl Read, &mut impl Write),
 ) -> Result<(), Failure> {
     let force = args.force;
     if !args.current {
-        return finish(out, verb, &args.task.join(" "), force);
+        let Some(selector) = selector_of(verb, &args.task, env, (terminal, (&mut *input, &mut *out)))? else {
+            return Ok(());
+        };
+        return finish(out, verb, &selector, force);
     }
     let id = current_id(env)?;
     let task = pick(&call(env, "task.list", &json!({"all": true}))?, id)?;
@@ -183,10 +225,10 @@ mod tests {
     }
 
     #[test]
-    fn current_and_a_task_are_exclusive_and_one_of_them_is_needed() {
+    fn current_and_a_task_are_exclusive_and_no_argument_is_a_pick() {
         assert!(parse(&["--current"]).task.is_empty());
         assert_eq!(parse(&["ab12", "cd"]).task, ["ab12", "cd"]);
-        assert!(refused(&["--current", "ab12"]) && refused(&["ab12", "--current"]) && refused(&[]));
+        assert!(refused(&["--current", "ab12"]) && refused(&["ab12", "--current"]) && !refused(&[]));
         assert!(parse(&["--current", "--force"]).force);
     }
 
@@ -218,7 +260,8 @@ mod tests {
     #[test]
     fn a_missing_task_in_the_environment_fails_before_any_call() {
         let sink = crate::output::sink::Sink::default();
-        let r = run(Verb::Done, &parse(&["--current"]), &HookEnv::default(), &mut std::io::empty(), &mut &sink);
+        let r =
+            run(Verb::Done, &parse(&["--current"]), &HookEnv::default(), false, (&mut std::io::empty(), &mut &sink));
         assert!(r.is_err());
         assert_eq!(sink.text(), "");
     }

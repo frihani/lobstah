@@ -63,10 +63,10 @@ lobstah new [--no-attach] [--cwd <dir>] [--json] [-- <claude args>]   # start a 
 lobstah lead [claude flags] "<prompt>"   # new with --model fable --agent lead and a queued first prompt, needs lead.md
 lobstah list [--json] [--all]            # --all adds done and archived tasks
 lobstah rename <task> <title...>
-lobstah done <task...> [--current] [--force]      # mark done, stop its session
-lobstah archive <task...> [--current] [--force]   # archive, stop its session
-lobstah reopen <task...>                 # back to open, session not restarted
-lobstah delete [<task...>] [--yes] [--json]   # remove rows and session, keep the folder, ask first
+lobstah done [<task...>] [--current] [--force]    # mark done, stop its session. No task: pick one
+lobstah archive [<task...>] [--current] [--force] # archive, stop its session. No task: pick one
+lobstah reopen [<task...>]               # back to open, session not restarted. No task: pick one
+lobstah delete [<task...>] [--yes] [--json]   # remove rows and session, keep the folder, ask first. No task on a terminal: pick one, then ask
 lobstah purge [--yes] [--json]           # delete finished tasks never prompted, ask first
 lobstah keep [<task...>] [--json]        # make the task folder and task.md, print the path
 lobstah learn -t <type> [-c 1-10] [-s <source>] [--task <task>] <text...>   # append one entry to memory/YYYY-MM-DD.md in the agent workspace
@@ -78,7 +78,7 @@ lobstah import --from <db> [--dry-run] [--skip-invalid] [--no-chat]   # copy tas
 ### Sessions
 
 ```sh
-lobstah attach <task...> [--reopen]      # attach this terminal, resume Claude if the session is gone
+lobstah attach [<task...>] [--reopen]    # attach this terminal, resume Claude if the session is gone; no task opens the picker
 lobstah recover [<task...>] [--yes]      # show interrupted work, then recover it or leave it paused
 lobstah stop [<task...>] [--json]        # end the session, keep the task open
 lobstah esc [<task...>] [--restart] [--json]   # Ctrl-C the current turn
@@ -123,10 +123,13 @@ lobstah runtime --task-id <id> --runtime-id <id> -- <claude...>   # run Claude i
 - `daemon --detached` exits 0 when a daemon already runs. It does not detach. Start the daemon with `lobstah setup` or from tmux.
 - Each session runs `lobstah runtime`, which runs Claude as a child process. A clean exit marks an open task done. Any other exit leaves it open.
 - `attach` needs a terminal. It joins the live session. With no live session, it starts one that resumes Claude.
+- `attach`, `stop`, `esc` and `delete` with no task open a full-screen picker on a terminal. Type to filter. Down or Enter moves to the list, Enter picks, Ctrl-A shows finished tasks (`attach` and `delete` only), Esc or Ctrl-C cancels (exit 0). Without a terminal they use the numbered selector. `attach` reopens a done or archived pick. `delete` still asks after the pick. Set `NO_COLOR` for plain output.
+- In the picker, Space on a row opens a preview of its recent turns and live pane. PageUp, PageDown, Up, Down, Home and End scroll; `/` or `?` searches, `n` and `N` jump; Esc, Ctrl-C or Space go back; Enter attaches.
+- In the picker, Ctrl-R renames the row (Enter saves, Esc cancels). Ctrl-D deletes it: the picker shows the turns, the folder and the age, and only a single `y` or `Y` deletes. A task with Claude working in it is refused; use `lobstah delete`. Ctrl-F searches session text through the daemon and shows each match with a snippet; press it again for the title filter.
 - `stop` never asks. `attach` resumes the task later.
 - `esc --restart` also stops and resumes the session, for a session that hangs.
 - `delete` and `purge` keep the task folder. `purge` skips imported tasks and tasks with a folder.
-- `delete --yes` needs a task. Without a terminal and without `--yes`, `delete` and `purge` change nothing.
+- `delete --yes` and `delete --json` need a task. Without a terminal and without `--yes`, `delete` and `purge` change nothing.
 - `import` copies into a new `state.db`. It stops when a daemon runs, and it refuses a target that already holds tasks. `--dry-run` writes nothing. `--no-chat` leaves out the Telegram topics and the update offset.
 - A daemon start or stop never kills a tmux session.
 - `sync` never kills or creates a session.

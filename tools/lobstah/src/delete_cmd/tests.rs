@@ -30,6 +30,9 @@ fn go(a: &DeleteArgs, input: &str, terminal: Terminal, report: &Value) -> (Resul
     let calls: Calls = RefCell::new(Vec::new());
     let rpc = |m: &str, p: &Value| -> Result<Value, Failure> {
         calls.borrow_mut().push((m.to_owned(), p.clone()));
+        if p.get("all").is_some() {
+            return Ok(listing());
+        }
         Ok(if p["confirm"] == true { json!({"task_id": "full-id", "title": "l"}) } else { report.clone() })
     };
     let mut out = Vec::new(); // no-mut: the command writes here
@@ -69,11 +72,36 @@ fn no_terminal_and_no_yes_prints_the_report_names_yes_and_reads_nothing() {
 
 #[test]
 fn yes_without_a_task_and_no_task_make_no_call() {
-    for (yes, term) in [(true, Terminal::No), (true, Terminal::Yes), (false, Terminal::Yes), (false, Terminal::No)] {
-        let (result, out, sent) = go(&args(if yes { &["yes"] } else { &[] }, &[]), "", term, &report());
-        assert!(result.unwrap_err().is::<Usage>());
+    for (flag, term) in [("yes", Terminal::No), ("yes", Terminal::Yes), ("", Terminal::No), ("json", Terminal::Yes)] {
+        let (result, out, sent) = go(&args(&[flag], &[]), "", term, &report());
+        assert!(result.unwrap_err().is::<Usage>(), "{flag} {term:?}");
         assert!(out.is_empty() && sent.is_empty());
     }
+    let (result, out, sent) = go(&args(&[], &[]), "", Terminal::Yes, &report());
+    result.unwrap();
+    assert!(out.starts_with("Delete which task?\n") && !out.contains("rror"), "{out}");
+    assert_eq!(sent, [json!({"all": true})], "a cancelled pick makes no delete call");
+}
+
+#[test]
+fn a_pick_still_asks_and_a_no_answer_makes_no_delete_call() {
+    for input in ["2\nn\n", "2\n\n", "2\n"] {
+        let (result, out, sent) = go(&args(&[], &[]), input, Terminal::Yes, &report());
+        result.unwrap();
+        assert!(out.contains("Delete it? [y/N]: ") && out.contains("Not deleted."), "{out}");
+        assert_eq!(sent, [json!({"all": true}), json!({"selector": "id-done"})], "{input:?}");
+    }
+}
+
+#[test]
+fn a_pick_answered_yes_makes_exactly_one_delete_call_for_the_picked_id() {
+    let (result, out, sent) = go(&args(&[], &[]), "2\ny\n", Terminal::Yes, &report());
+    result.unwrap();
+    let confirmed: Vec<_> = sent.iter().filter(|p| p["confirm"] == true).collect();
+    assert_eq!(confirmed.len(), 1, "{sent:?}");
+    assert_eq!(sent[1], json!({"selector": "id-done"}));
+    assert_eq!(sent[2], json!({"selector": "full-id", "confirm": true, "force": true}));
+    assert!(out.contains("Deleted \"l\"."), "{out}");
 }
 
 #[test]
@@ -152,4 +180,51 @@ fn the_report_and_the_result_agree_for_a_planned_folder_that_was_never_created()
     let facts = json!({"title": "l", "task_path": "", "folder_exists": false});
     assert!(report_text(&report(), NOW).contains("no folder was ever created"));
     assert!(result_text(&planned, &facts).contains("No folder was ever created."));
+}
+
+fn listing() -> Value {
+    json!({"tasks": [
+        {"id": "id-open", "title": "Open one", "lifecycle": "OPEN", "turn": "WAITING", "runtime": "NONE", "updated_at": "2026-01-01T00:00:00Z"},
+        {"id": "id-done", "title": "Done one", "lifecycle": "DONE", "turn": "IDLE", "runtime": "NONE", "updated_at": "2026-01-01T00:01:00Z"}
+    ]})
+}
+
+fn choose(a: &DeleteArgs, input: &str, terminal: Terminal) -> (Result<Option<String>, Failure>, String, Vec<Value>) {
+    let calls: RefCell<Vec<Value>> = RefCell::new(Vec::new());
+    let rpc = |_: &str, p: &Value| -> Result<Value, Failure> {
+        calls.borrow_mut().push(p.clone());
+        Ok(listing())
+    };
+    let mut out = Vec::new(); // no-mut: the picker writes here
+    let got = chosen(&rpc, a, terminal, &mut input.as_bytes(), &mut out);
+    (got, String::from_utf8_lossy(&out).into_owned(), calls.into_inner())
+}
+
+#[test]
+fn a_pick_only_names_the_task_and_offers_every_lifecycle() {
+    let (got, out, calls) = choose(&args(&[], &[]), "2\n", Terminal::Yes);
+    assert_eq!(got.unwrap().as_deref(), Some("id-done"));
+    assert_eq!(calls, [json!({"all": true})], "one list call, no delete call");
+    assert!(out.starts_with("Delete which task?\n") && out.ends_with("Choose 1-2 [1]: "), "{out}");
+}
+
+#[test]
+fn a_cancelled_pick_names_no_task_and_prints_no_error() {
+    let (got, out, _) = choose(&args(&[], &[]), "", Terminal::Yes);
+    assert_eq!(got.unwrap(), None);
+    assert!(!out.contains("rror"), "{out}");
+}
+
+#[test]
+fn the_picker_never_runs_with_a_task_without_a_terminal_or_with_yes_or_json() {
+    for (flags, task, terminal) in [
+        (&[][..], &["l"][..], Terminal::Yes),
+        (&[], &[], Terminal::No),
+        (&["yes"], &[], Terminal::Yes),
+        (&["json"], &[], Terminal::Yes),
+    ] {
+        let (got, out, calls) = choose(&args(flags, task), "1\n", terminal);
+        assert_eq!(got.unwrap().as_deref(), Some(task.join(" ").as_str()), "{flags:?}");
+        assert!(calls.is_empty() && out.is_empty(), "{flags:?} {out}");
+    }
 }

@@ -28,6 +28,7 @@ pub mod maintain_cmd;
 pub mod new_task;
 pub mod output;
 pub mod paths;
+pub mod picker;
 pub mod purge_cmd;
 pub mod recover;
 pub mod remind_cmd;

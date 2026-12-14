@@ -9,6 +9,8 @@ use clap::Args;
 use serde_json::{Value, json};
 
 use crate::output;
+use crate::picker::entry::pick_on_terminal;
+use crate::picker::select::{Pick, pick_id};
 use crate::recover::{Terminal, read_line};
 use crate::run_cmd::Usage;
 use crate::timefmt;
@@ -62,7 +64,7 @@ fn plan(named: Named, consent: Consent, terminal: Terminal) -> Step {
     }
 }
 
-const NEED_TASK: &str = "name the task to delete. There is no task picker yet";
+const NEED_TASK: &str = "name the task to delete. A pick is offered only on a terminal, without --yes and --json";
 const YES_NEEDS_TASK: &str = "--yes needs a task. Name the task to delete";
 const NO_TERMINAL: &str = "no terminal to ask on. Pass --yes to delete this task, or run it in a terminal";
 
@@ -148,6 +150,51 @@ fn result_text(report: &Value, done: &Value) -> String {
     format!("{head}\n{folder}")
 }
 
+/// The selector words, else the task the user picks. The pick only names the task: every later step stays.
+/// It runs only on a terminal and without `--yes` and `--json`. `None` is a cancel.
+pub fn chosen<C>(
+    rpc: &C,
+    args: &DeleteArgs,
+    terminal: Terminal,
+    stdin: &mut impl Read,
+    out: &mut impl Write,
+) -> Result<Option<String>, Failure>
+where
+    C: Fn(&str, &Value) -> Result<Value, Failure>,
+{
+    let words = args.task.join(" ");
+    if !words.trim().is_empty() || args.yes || args.json || terminal == Terminal::No {
+        return Ok(Some(words));
+    }
+    pick_id(Pick::Delete, rpc, stdin, out, "")
+}
+
+/// Like [`run`], and on a terminal with no task, `--yes` or `--json` the pick is the full picker. The pick only
+/// names the task: the picker is restored first, and every later step and question is the same as for a named task.
+///
+/// # Errors
+///
+/// As [`run`].
+pub fn run_picking<C>(
+    rpc: C,
+    stdin: &mut impl Read,
+    out: &mut impl Write,
+    args: &DeleteArgs,
+    terminal: Terminal,
+    now: &str,
+) -> Result<(), Failure>
+where
+    C: Fn(&str, &Value) -> Result<Value, Failure>,
+{
+    let asks = args.task.join(" ").trim().is_empty() && !args.yes && !args.json && terminal == Terminal::Yes;
+    if !asks {
+        return run(rpc, stdin, out, args, terminal, now);
+    }
+    let Some(task) = pick_on_terminal(Pick::Delete, &rpc, (&mut *stdin, &mut *out))? else { return Ok(()) };
+    let named = DeleteArgs { json: args.json, yes: args.yes, task: vec![task["id"].as_str().unwrap_or("").to_owned()] };
+    run(rpc, stdin, out, &named, terminal, now)
+}
+
 /// Runs `lobstah delete`. `rpc` sends one request to the daemon. `now` is the current RFC 3339 time.
 ///
 /// Without a terminal and without `--yes` it never reads `stdin`. The confirmed call names the task by its full id.
@@ -166,7 +213,7 @@ pub fn run<C>(
 where
     C: Fn(&str, &Value) -> Result<Value, Failure>,
 {
-    let selector = args.task.join(" ");
+    let Some(selector) = chosen(&rpc, args, terminal, stdin, out)? else { return Ok(()) };
     let named = if selector.trim().is_empty() { Named::No } else { Named::Yes };
     let consent = if args.yes { Consent::Given } else { Consent::Missing };
     let step = plan(named, consent, terminal);
