@@ -1,6 +1,7 @@
 //! Command line surface. Holds no state. Talks to the daemon for task commands.
 
 mod dispatch;
+mod leading;
 mod support;
 #[cfg(test)]
 mod tests;
@@ -23,7 +24,7 @@ use crate::keep_cmd::KeepArgs;
 use crate::lead_cmd::LeadArgs;
 use crate::learn_cmd::LearnArgs;
 use crate::maintain_cmd::MaintainCli;
-use crate::new_task::{self, Request, Terminal};
+use crate::new_task::Terminal;
 use crate::output;
 use crate::purge_cmd::PurgeArgs;
 use crate::remind_cmd::{RemindArgs, RemindersArgs, UnremindArgs};
@@ -219,7 +220,7 @@ pub fn run(
     run_in(args, hook_env, Terminal::NONE, stdin, out, err)
 }
 
-/// Like [`run`], with the terminal state given. A bare `lobstah` starts a task only on a terminal.
+/// Like [`run`], with the terminal state given. A bare `lobstah` prints help.
 pub fn run_in(
     args: &[String],
     hook_env: &HookEnv,
@@ -228,6 +229,7 @@ pub fn run_in(
     out: &mut impl Write,
     err: &mut impl Write,
 ) -> ExitCode {
+    let args = &leading::rewrite(args);
     let argv = std::iter::once("lobstah".to_owned()).chain(args.iter().cloned());
     let cli = match Cli::try_parse_from(argv) {
         Ok(cli) => cli,
@@ -235,7 +237,6 @@ pub fn run_in(
     };
     let result =
         crate::daemon_start::ensure_for(args, term.is_interactive(), hook_env, err).and_then(|()| match &cli.command {
-            None if term.is_interactive() => new_task::run(hook_env, &Request::bare(), term, out),
             None => output::text(out, &Cli::command().render_help().to_string())
                 .map(|()| ExitCode::SUCCESS)
                 .map_err(Into::into),

@@ -52,6 +52,22 @@ fn version_flag_and_command_print_the_version() {
 }
 
 #[test]
+fn a_bare_run_on_a_terminal_prints_help_and_starts_no_task() {
+    let (out, err) = (Sink::default(), Sink::default());
+    let term = Terminal { stdin: true, stdout: true };
+    let code = run_in(&[], &HookEnv::default(), term, &mut io::empty(), &mut &out, &mut &err);
+    assert_eq!(code, ExitCode::SUCCESS);
+    assert!(out.text().contains("Usage:"), "{}", out.text());
+    assert!(err.text().is_empty());
+}
+
+#[test]
+fn a_short_v_prints_the_version() {
+    let (code, out, _) = run_with(&["-v"]);
+    assert_eq!((code, out), (ExitCode::SUCCESS, format!("lobstah {}\n", env!("CARGO_PKG_VERSION"))));
+}
+
+#[test]
 fn no_arguments_print_help_and_exit_0() {
     let (code, out, err) = run_with(&[]);
     assert_eq!(code, ExitCode::SUCCESS);
