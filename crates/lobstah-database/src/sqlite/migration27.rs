@@ -2,7 +2,7 @@
 
 /// `bets` holds the claim and the standing confidence. `bet_forecasts` holds every stated confidence.
 /// A withdrawn bet leaves `resolved_at` and `outcome` NULL. Times are RFC 3339 text.
-pub(super) const SQL: &str = "CREATE TABLE IF NOT EXISTS bets (
+pub(super) const SQL: &str = "CREATE TABLE bets (
         id TEXT PRIMARY KEY,
         claim TEXT NOT NULL,
         domain TEXT NOT NULL CHECK (domain IN ('architecture', 'effort', 'risk')),
@@ -17,13 +17,13 @@ pub(super) const SQL: &str = "CREATE TABLE IF NOT EXISTS bets (
         resolves TEXT NOT NULL DEFAULT '',
         CHECK ((resolved_at IS NULL) = (outcome IS NULL))
     );
-    CREATE INDEX IF NOT EXISTS idx_bets_open ON bets(domain) WHERE resolved_at IS NULL;
-    CREATE INDEX IF NOT EXISTS idx_bets_resolved ON bets(domain, resolved_at) WHERE resolved_at IS NOT NULL;
-    CREATE TABLE IF NOT EXISTS bet_forecasts (
+    CREATE INDEX idx_bets_open ON bets(domain) WHERE resolved_at IS NULL;
+    CREATE INDEX idx_bets_resolved ON bets(domain, resolved_at) WHERE resolved_at IS NOT NULL;
+    CREATE TABLE bet_forecasts (
         id INTEGER PRIMARY KEY,
         bet_id TEXT NOT NULL REFERENCES bets(id) ON DELETE CASCADE,
         confidence REAL NOT NULL CHECK (confidence > 0 AND confidence < 1),
         stated_at TEXT NOT NULL,
         reason TEXT NOT NULL DEFAULT ''
     );
-    CREATE INDEX IF NOT EXISTS idx_bet_forecasts_bet ON bet_forecasts(bet_id, stated_at);";
+    CREATE INDEX idx_bet_forecasts_bet ON bet_forecasts(bet_id, stated_at);";

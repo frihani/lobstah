@@ -125,3 +125,21 @@ fn a_bad_bet_row_rolls_the_whole_import_back() {
     assert_eq!(dump(&c, "SELECT count(*) FROM bets"), ["Integer(0)"]);
     assert_eq!(dump(&c, "SELECT count(*) FROM sqlite_master WHERE name LIKE 'import_go_%'"), ["Integer(0)"]);
 }
+
+#[test]
+fn a_go_file_without_bet_forecasts_gets_one_forecast_per_bet() {
+    let t = TestDir::new();
+    let full = bets_sql();
+    let head = full.split("INSERT INTO bet_forecasts").next().unwrap();
+    go_db(&t.join("go.db"), &format!("{head} DROP TABLE bet_forecasts;"));
+    let report = run(&opts(&t, Mode::Apply, OnInvalid::Abort), &Fake).unwrap();
+    assert!(
+        report.lines().contains(&"bet forecasts backfilled (none in the Go file): 3".to_owned()),
+        "{:?}",
+        report.lines()
+    );
+    let rows = dump(&target(&t), "SELECT bet_id, confidence, stated_at, reason FROM bet_forecasts ORDER BY bet_id");
+    assert_eq!(rows.len(), 3);
+    assert!(rows[0].contains(B1) && rows[0].contains("0.7") && rows[0].contains("2026-12-01T10:00:00Z"), "{rows:?}");
+    assert!(rows[1].contains("0.4") && rows[2].contains("0.55"), "{rows:?}");
+}

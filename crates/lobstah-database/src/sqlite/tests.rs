@@ -605,7 +605,12 @@ fn migration_26_adds_pending_title_and_keeps_every_task_row() {
     first.insert(&task(2, "b")).unwrap();
     drop(first);
     let conn = Connection::open(dir.db()).unwrap();
-    conn.execute_batch("PRAGMA user_version = 25; ALTER TABLE tasks DROP COLUMN pending_title;").unwrap();
+    conn.execute_batch(
+        "PRAGMA user_version = 25; ALTER TABLE tasks DROP COLUMN pending_title; \
+         DROP INDEX idx_bet_forecasts_bet; DROP INDEX idx_bets_resolved; DROP INDEX idx_bets_open; \
+         DROP TABLE bet_forecasts; DROP TABLE bets;",
+    )
+    .unwrap();
     drop(conn);
     let store = SqliteStore::open(&dir.db()).unwrap();
     assert_eq!(store.schema_version().unwrap(), 27);

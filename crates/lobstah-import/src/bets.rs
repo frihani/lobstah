@@ -16,6 +16,8 @@ pub struct BetsReport {
     pub unlinked: usize,
     /// Forecasts whose bet is not in the Go file. They cannot be stored, so they are left out.
     pub orphans: usize,
+    /// Bets with no forecast in the Go file (an older schema). Each gets one from its confidence and opened time.
+    pub backfilled: usize,
 }
 
 impl BetsReport {
@@ -26,6 +28,7 @@ impl BetsReport {
             (self.forecasts, format!("bet forecasts imported: {}", self.forecasts)),
             (self.unlinked, format!("bets with the task link cleared (task not imported): {}", self.unlinked)),
             (self.orphans, format!("bet forecasts skipped (no such bet): {}", self.orphans)),
+            (self.backfilled, format!("bet forecasts backfilled (none in the Go file): {}", self.backfilled)),
         ];
         found.into_iter().filter(|(n, _)| *n > 0).map(|(_, line)| line).collect()
     }
@@ -71,6 +74,7 @@ pub fn read(conn: &Connection) -> rusqlite::Result<BetImport> {
 pub fn link(found: &BetImport, tasks: &[TaskRecord]) -> (BetImport, BetsReport) {
     let known: BTreeSet<&str> = tasks.iter().map(|t| t.id.as_str()).collect();
     let mut bets = found.bets.clone(); // no-mut: the task link is cleared in place
+    // no-mut: counts the links cleared in the loop
     let mut unlinked = 0;
     for row in &mut bets {
         if let Some(link @ Value::Text(_)) = row.get_mut(4)
@@ -85,12 +89,28 @@ pub fn link(found: &BetImport, tasks: &[TaskRecord]) -> (BetImport, BetsReport) 
         .filter_map(|r| if let Some(Value::Text(id)) = r.first() { Some(id.as_str()) } else { None })
         .collect();
     let has_bet = |r: &&Vec<Value>| matches!(r.first(), Some(Value::Text(id)) if ids.contains(id.as_str()));
-    let forecasts: Vec<Vec<Value>> = found.forecasts.iter().filter(has_bet).cloned().collect();
+    let mut forecasts: Vec<Vec<Value>> = found.forecasts.iter().filter(has_bet).cloned().collect(); // no-mut: backfill appends
+    let seen: BTreeSet<&str> = found
+        .forecasts
+        .iter()
+        .filter_map(|r| if let Some(Value::Text(id)) = r.first() { Some(id.as_str()) } else { None })
+        .collect();
+    let backfill: Vec<Vec<Value>> = bets
+        .iter()
+        .filter(|r| matches!(r.first(), Some(Value::Text(id)) if !seen.contains(id.as_str())))
+        .filter_map(|r| {
+            Some(vec![r.first()?.clone(), r.get(3)?.clone(), r.get(5)?.clone(), Value::Text(String::new())])
+        })
+        .collect();
+    let backfilled = backfill.len();
+    let kept = forecasts.len();
+    forecasts.extend(backfill);
     let report = BetsReport {
         bets: bets.len(),
         forecasts: forecasts.len(),
         unlinked,
-        orphans: found.forecasts.len() - forecasts.len(),
+        orphans: found.forecasts.len() - kept,
+        backfilled,
     };
     (BetImport { bets, forecasts }, report)
 }
