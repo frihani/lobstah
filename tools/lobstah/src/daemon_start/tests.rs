@@ -279,3 +279,12 @@ fn only_a_socket_other_than_the_default_skips_the_auto_start() {
     assert!(!other_socket(Some(default), default), "a managed session of the default daemon may start it");
     assert!(other_socket(Some(Path::new("/sandbox/x.sock")), default));
 }
+
+#[test]
+fn a_failed_resolve_skips_the_start_only_with_an_own_socket() {
+    let failed: Result<u8, &str> = Err("no home");
+    assert_eq!(resolved_or_skip(Some(Path::new("/sandbox/x.sock")), failed), Ok(None));
+    assert_eq!(resolved_or_skip(None, failed), Err("no home"));
+    assert_eq!(resolved_or_skip(Some(Path::new("/sandbox/x.sock")), Ok::<_, &str>(7)), Ok(Some(7)));
+    assert_eq!(resolved_or_skip(None, Ok::<_, &str>(7)), Ok(Some(7)));
+}

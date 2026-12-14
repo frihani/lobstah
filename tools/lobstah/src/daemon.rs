@@ -2,13 +2,13 @@
 
 use std::fmt;
 use std::fs::{self, DirBuilder, File, OpenOptions, Permissions};
-use std::io::{self, BufReader, Write};
+use std::io::{self, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
-use std::os::unix::net::{UnixListener, UnixStream};
+use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use crate::folder_disk::StdDisk;
 use crate::folders;
@@ -32,7 +32,7 @@ use crate::paths::{Dirs, PathError};
 use crate::timefmt;
 use crate::tmuxconf;
 use lobstah_claude::settings;
-use lobstah_rpc::{self as rpc, ErrorCode, FrameError, Request, Response};
+use lobstah_rpc::{self as rpc, ErrorCode, Request, Response};
 
 const LOCK_NAME: &str = "daemon.lock";
 pub(crate) const DB_NAME: &str = "state.db";
@@ -40,7 +40,6 @@ pub(crate) const DB_NAME: &str = "state.db";
 pub(crate) const INDEX_NAME: &str = "search.db";
 pub(crate) const SETTINGS_NAME: &str = "claude-settings.json";
 const POLL: Duration = Duration::from_millis(25);
-const CONN_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Why the daemon did not start or stopped with a failure.
 #[derive(Debug)]
@@ -194,30 +193,13 @@ impl Settings {
     }
 }
 
+mod conn;
 mod dispatch;
 mod drain;
 #[cfg(test)]
 mod tests;
 
 pub use dispatch::{code_for, respond};
-
-fn handle_connection(stream: &UnixStream, state: &State, inflight: &drain::Inflight) -> io::Result<()> {
-    let until = Instant::now() + rpc::CONNECTION_DEADLINE;
-    stream.set_nonblocking(false)?;
-    stream.set_read_timeout(Some(CONN_TIMEOUT))?;
-    stream.set_write_timeout(Some(CONN_TIMEOUT))?;
-    let response = match rpc::read_frame(&mut BufReader::new(rpc::Deadline::new(stream, until))) {
-        Ok(frame) => {
-            let _held = inflight.enter();
-            let response = respond(state, &frame);
-            return (&*stream).write_all(&response.encode());
-        }
-        Err(FrameError::Empty) => return Ok(()),
-        Err(FrameError::TooLarge) => Response::fail("", ErrorCode::MessageTooLarge, "message is larger than 1 MiB"),
-        Err(FrameError::Io(e)) => return Err(e),
-    };
-    (&*stream).write_all(&response.encode())
-}
 
 /// Runs the deliveries a hook scheduled. The reply is written already. One short-lived thread per delivery.
 ///
@@ -232,16 +214,19 @@ fn deliver_later(state: &Arc<State>) {
     }
 }
 
-fn serve(listener: &UnixListener, state: &Arc<State>, stop: &AtomicBool, inflight: &drain::Inflight) -> io::Result<()> {
+fn serve(
+    listener: &UnixListener,
+    state: &Arc<State>,
+    stop: &Arc<AtomicBool>,
+    inflight: &drain::Inflight,
+) -> io::Result<()> {
     while !stop.load(Ordering::Relaxed) {
         match listener.accept() {
             Ok((stream, _)) => {
-                let state = Arc::clone(state);
-                let inflight = inflight.clone();
-                std::thread::spawn(move || {
-                    let _ = handle_connection(&stream, &state, &inflight);
-                    drop(stream);
-                    deliver_later(&state);
+                let (for_reply, for_later) = (Arc::clone(state), Arc::clone(state));
+                let handler = move |frame: &[u8]| respond(&for_reply, frame).encode();
+                conn::spawn_counted(inflight, stream, stop, conn::Limits::DEFAULT, handler, move || {
+                    deliver_later(&for_later);
                 });
             }
             Err(e) if e.kind() == io::ErrorKind::WouldBlock => std::thread::sleep(POLL),

@@ -190,11 +190,22 @@ pub fn ensure_for(
     }
     // `main` always resolves the program path. Unit tests do not, so they never reach the spawn.
     let Some(exe) = hook_env.exe.as_deref() else { return Ok(()) };
-    let dirs = Dirs::resolve(|name| std::env::var_os(name), |path| path.is_dir())?;
-    if other_socket(hook_env.socket.as_deref(), &dirs.socket()?) {
+    let resolved = Dirs::resolve(|name| std::env::var_os(name), |path| path.is_dir())
+        .map_err(Box::<dyn Error>::from)
+        .and_then(|dirs| Ok((dirs.socket()?, dirs)));
+    let Some((default, dirs)) = resolved_or_skip(hook_env.socket.as_deref(), resolved)? else { return Ok(()) };
+    if other_socket(hook_env.socket.as_deref(), &default) {
         return Ok(());
     }
     ensure(&ProcessHost::new(&dirs, exe)?, err)
+}
+
+/// A failed path resolve is fatal, unless the command has its own `LOBSTAH_SOCKET`. Then it is `None`: skip the start.
+fn resolved_or_skip<T, E>(own_socket: Option<&Path>, resolved: Result<T, E>) -> Result<Option<T>, E> {
+    match resolved {
+        Err(_) if own_socket.is_some() => Ok(None),
+        other => other.map(Some),
+    }
 }
 
 /// The real host.

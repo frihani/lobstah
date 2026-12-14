@@ -42,7 +42,7 @@ impl Inflight {
     }
 
     #[cfg(test)]
-    fn active(&self) -> usize {
+    pub(super) fn active(&self) -> usize {
         *self.0.lock()
     }
 }

@@ -45,19 +45,30 @@ fn abandons_a_request_that_never_ends() {
 }
 
 #[test]
-fn an_idle_connection_does_not_count() {
+fn an_idle_connection_does_not_delay_the_exit() {
+    use crate::daemon::conn::{Limits, spawn_counted};
+    use std::sync::atomic::{AtomicBool, Ordering};
     let inflight = Inflight::default();
-    let (a, _b) = std::os::unix::net::UnixStream::pair().expect("pair");
-    let reader = std::thread::spawn(move || {
-        // no-mut: read needs &mut buffer
-        let mut buf = [0_u8; 1];
-        let _ = std::io::Read::read(&mut &a, &mut buf);
-    });
+    let (_client, server) = std::os::unix::net::UnixStream::pair().expect("pair");
+    let stop = Arc::new(AtomicBool::new(false));
+    let (tell, ended) = mpsc::channel::<()>();
+    let limits = Limits { idle: Duration::from_millis(20), frame: Duration::from_millis(150) };
+    spawn_counted(
+        &inflight,
+        server,
+        &stop,
+        limits,
+        |_| Vec::new(),
+        move || {
+            let _ = tell.send(());
+        },
+    );
+    assert_eq!(inflight.active(), 1, "an idle connection is counted from accept");
+    stop.store(true, Ordering::SeqCst);
     let started = Instant::now();
     assert!(inflight.wait(Duration::from_secs(5)));
-    assert!(started.elapsed() < SHORT);
-    drop(_b);
-    let _ = reader.join();
+    assert!(started.elapsed() < Duration::from_millis(300));
+    assert!(ended.recv_timeout(Duration::from_secs(1)).is_ok());
 }
 
 #[test]
