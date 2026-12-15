@@ -103,3 +103,32 @@ fn a_done_task_and_a_foreign_session_send_nothing() {
     show(&app, &mem, "y", "k2");
     assert!(texts(&calls).is_empty());
 }
+
+#[test]
+fn a_late_display_of_the_stop_text_is_not_sent_again() {
+    let (mem, app, calls) = rig();
+    hook(&app, &mem, "UserPromptSubmit", Some("go"), None);
+    hook(&app, &mem, "Stop", None, Some("final"));
+    show(&app, &mem, "final", "k1");
+    assert_eq!(texts(&calls), ["final"]);
+}
+
+#[test]
+fn a_late_display_of_another_text_is_still_sent() {
+    let (mem, app, calls) = rig();
+    hook(&app, &mem, "UserPromptSubmit", Some("go"), None);
+    hook(&app, &mem, "Stop", None, Some("final"));
+    show(&app, &mem, "other", "k1");
+    assert_eq!(texts(&calls), ["final", "other"]);
+}
+
+#[test]
+fn the_reply_mark_does_not_reach_the_next_turn() {
+    let (mem, app, calls) = rig();
+    hook(&app, &mem, "UserPromptSubmit", Some("one"), None);
+    hook(&app, &mem, "Stop", None, Some("final"));
+    show(&app, &mem, "final", "k1");
+    hook(&app, &mem, "UserPromptSubmit", Some("two"), None);
+    show(&app, &mem, "final", "k2");
+    assert_eq!(texts(&calls), ["final", "final"]);
+}

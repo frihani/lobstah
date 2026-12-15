@@ -53,6 +53,8 @@ pub struct Tasks {
     pub(crate) notifier: Arc<dyn Notifier>,
     /// Per task id, the mark of the last displayed message of the turn. Memory only, a leaf lock.
     pub(crate) shown: Mutex<BTreeMap<String, u64>>,
+    /// Per task id, the mark of the `Stop` reply sent this turn, so a late display of it is not sent twice.
+    pub(crate) replied: Mutex<BTreeMap<String, u64>>,
 }
 
 impl Tasks {
@@ -74,6 +76,7 @@ impl Tasks {
             delayed: Mutex::default(),
             notifier: Arc::new(NoNotifier),
             shown: Mutex::default(),
+            replied: Mutex::default(),
         }
     }
 

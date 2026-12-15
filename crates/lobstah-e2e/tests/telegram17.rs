@@ -292,3 +292,15 @@ fn d9_the_settings_file_holds_the_display_event_once_also_after_a_second_write()
     started(&sb, "d9b");
     assert_eq!(count(), (1, 1, json!(["hook"])));
 }
+
+#[test]
+fn d10_a_display_that_arrives_after_the_stop_with_the_same_text_is_sent_once() {
+    with_topic(|sb, fake, t| {
+        show(sb, t, "m1", "interim");
+        stop(sb, t, "final");
+        show(sb, t, "m2", "final");
+        wait_count(fake, 2);
+        std::thread::sleep(Duration::from_millis(1500));
+        assert_eq!(texts(fake), ["interim", "final"]);
+    });
+}

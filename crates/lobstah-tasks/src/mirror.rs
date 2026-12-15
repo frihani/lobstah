@@ -39,7 +39,13 @@ impl Tasks {
         .next()
         .ok_or(crate::errors::AppError::NotFound)?;
         let own = session.is_some_and(|s| task.claude_session_id == *s);
-        if own && task.lifecycle == Lifecycle::Open && !text.trim().is_empty() {
+        let sent_by_stop = self
+            .replied
+            .lock()
+            .map_err(|_| crate::errors::AppError::Storage)?
+            .get(task.id.as_str())
+            .is_some_and(|m| *m == text_mark(text));
+        if own && task.lifecycle == Lifecycle::Open && !text.trim().is_empty() && !sent_by_stop {
             self.shown
                 .lock()
                 .map_err(|_| crate::errors::AppError::Storage)?
@@ -62,6 +68,10 @@ impl Tasks {
         if let Ok(mut m) = self.shown.lock() {
             m.remove(id.as_str());
         }
+        // no-mut: remove needs &mut
+        if let Ok(mut m) = self.replied.lock() {
+            m.remove(id.as_str());
+        }
     }
 
     /// Hands a completed reply of a `Stop` to the notifier. Call it before the turn record closes.
@@ -78,6 +88,10 @@ impl Tasks {
             }
             other => loose_reply_key(task.id.as_str(), other.map_or(0, |t| t.id), reply),
         };
+        // no-mut: insert needs &mut
+        if let Ok(mut m) = self.replied.lock() {
+            m.insert(task.id.to_string(), text_mark(reply));
+        }
         self.notifier.reply_completed(&task.id, reply, &key);
     }
 
