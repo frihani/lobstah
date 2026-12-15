@@ -33,7 +33,7 @@ build:
 	cargo build --release --locked --workspace
 
 install:
-	cargo install --locked --path tools/lobstah
+	cargo install --locked --force --path tools/lobstah
 
 # Set LOBSTAH_ACC_ORIGINAL=1 when LOBSTAH_BIN is the Go original. Case s07 expects the original behavior then.
 acceptance:
