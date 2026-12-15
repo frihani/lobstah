@@ -35,7 +35,7 @@ use crate::sync_cmd::SyncArgs;
 use lobstah_claude::hooks::HookEnv;
 
 pub(crate) use dispatch::call;
-pub(crate) use support::{Verb, attach_check, exec_attach, finish, finish_lines};
+pub(crate) use support::{Verb, attach_and_hint, attach_check, finish, finish_lines};
 
 #[derive(Parser)]
 #[command(name = "lobstah", version, about = "Run Claude Code tasks. With no command, show this help")]

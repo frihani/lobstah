@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 use super::entry::pick_on_terminal;
 use super::select::Pick;
-use crate::cli::{attach_check, call, exec_attach};
+use crate::cli::{attach_and_hint, attach_check, call};
 use crate::new_task::Terminal;
 use crate::run_cmd::Usage;
 
@@ -29,17 +29,18 @@ pub(crate) fn pick_allowed(task: &[String], terminal: bool) -> Result<(), Failur
     }
 }
 
-/// Runs `attach`. It returns only on a cancel (exit 0) or an error, since a success replaces this process.
+/// Runs `attach`. It returns after tmux exits, on a cancel, or on an error.
 pub fn run(
     task: &[String],
     reopen: bool,
     term: Terminal,
     io: (&mut impl Read, &mut impl Write),
 ) -> Result<ExitCode, Failure> {
+    let (input, out) = io;
     let terminal = term.stdin;
     pick_allowed(task, terminal)?;
     let params = if task.is_empty() {
-        let Some(params) = request(pick_on_terminal(Pick::Attach, &call, io)?.as_ref()) else {
+        let Some(params) = request(pick_on_terminal(Pick::Attach, &call, (&mut *input, &mut *out))?.as_ref()) else {
             return Ok(ExitCode::SUCCESS);
         };
         params
@@ -47,7 +48,7 @@ pub fn run(
         json!({"selector": task.join(" "), "reopen": reopen})
     };
     attach_check(terminal)?;
-    Err(exec_attach(&call("task.attach", &params)?))
+    attach_and_hint(&call("task.attach", &params)?, out)
 }
 
 #[cfg(test)]

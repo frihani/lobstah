@@ -11,7 +11,7 @@ use lobstah_claude::hooks::HookEnv;
 use lobstah_rpc as rpc;
 use lobstah_tasks::{flag_name, owned_advice, owned_flag};
 
-use crate::cli::{call, exec_attach};
+use crate::cli::{attach_and_hint, call};
 use crate::output;
 
 type Failure = Box<dyn Error>;
@@ -167,7 +167,7 @@ pub fn run_with_prompt(
         output::line(&mut std::io::stderr(), &crate::new_adopt::line(short, session))?;
     }
     if should_attach(req.attach, term) {
-        return Err(exec_attach(&made));
+        return attach_and_hint(&made, out);
     }
     Ok(ExitCode::SUCCESS)
 }

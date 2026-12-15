@@ -5,7 +5,7 @@ use std::process::ExitCode;
 
 use serde_json::{Value, json};
 
-use super::{Command, Failure, Verb, exec_attach};
+use super::{Command, Failure, Verb, attach_and_hint};
 use crate::bet_cmd;
 use crate::current;
 use crate::delete_cmd;
@@ -74,7 +74,7 @@ pub(super) fn execute(
             let outcome = recover::run(call, stdin, out, &task.join(" "), *yes, terminal)?;
             if let Outcome::Attach(result) = outcome {
                 if std::io::stdin().is_terminal() {
-                    return Err(exec_attach(&result));
+                    return attach_and_hint(&result, out);
                 }
                 let id = result["task_id"].as_str().unwrap_or_default();
                 output::line(out, &format!("Run `lobstah attach {id}` to join the session."))?;

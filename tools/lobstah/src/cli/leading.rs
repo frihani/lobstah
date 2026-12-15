@@ -9,6 +9,8 @@ pub(super) fn rewrite(args: &[String]) -> Vec<String> {
         Some((first, _)) if first.starts_with('-') && !is_builtin(first) => {
             std::iter::once("new".to_owned()).chain(split_new_args(args)).collect()
         }
+        // `new fix the bug` gives Claude the words as its first prompt, as the Go build did.
+        Some((first, rest)) if first == "new" => std::iter::once(first.clone()).chain(split_new_args(rest)).collect(),
         _ => args.to_vec(),
     }
 }
@@ -29,7 +31,7 @@ fn split_new_args(args: &[String]) -> Vec<String> {
                 out.extend(rest.by_ref().cloned());
                 return out;
             }
-            "--no-attach" | "--json" => out.push(arg.clone()),
+            "--no-attach" | "--json" | "-h" | "--help" => out.push(arg.clone()),
             "--cwd" | "--resume" => {
                 out.push(arg.clone());
                 out.extend(rest.next().cloned());
@@ -86,6 +88,26 @@ mod tests {
             let argv = std::iter::once("lobstah".to_owned()).chain(out.iter().cloned());
             assert!(Cli::try_parse_from(argv).is_ok(), "{input:?} -> {out:?}");
             assert!(crate::daemon_start::wants_daemon(&out, false), "{out:?}");
+        }
+    }
+
+    #[test]
+    fn words_after_new_go_to_claude_as_the_prompt() {
+        let table: [(&[&str], &[&str]); 6] = [
+            (&["new", "fix the bug"], &["new", "--", "fix the bug"]),
+            (&["new", "--no-attach", "fix", "it"], &["new", "--no-attach", "--", "fix", "it"]),
+            (&["new", "--model", "opus", "go"], &["new", "--", "--model", "opus", "go"]),
+            (&["new", "--", "go"], &["new", "--", "go"]),
+            (&["new", "--help"], &["new", "--help"]),
+            (&["new"], &["new"]),
+        ];
+        for (input, want) in table {
+            let out = rewrite(&words(input));
+            assert_eq!(out, words(want), "{input:?}");
+            if !input.contains(&"--help") {
+                let argv = std::iter::once("lobstah".to_owned()).chain(out);
+                assert!(Cli::try_parse_from(argv).is_ok(), "{input:?}");
+            }
         }
     }
 
