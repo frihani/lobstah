@@ -21,7 +21,7 @@ fn every_command_in_every_place_kind_calls_its_use_case_and_answers() {
         (Name::Help, "", refuse("TOP_ONLY")),
         (Name::Recover, "", seq(&["top_level", "task_at", "task_at", "offer_recover:t1"])),
         (Name::Status, "", task(&["get:t1", "queued"], status_reply())),
-        (Name::Done, "", task(&["complete:t1"], format!("reply:{DONE}"))),
+        (Name::Done, "", task(&["complete:t1", &format!("reply:{DONE}")], format!("reply:{DONE_HINT}"))),
         (Name::Archive, "", task(&["archive:t1"], format!("reply:{ARCHIVED_NOW}"))),
         (Name::Reopen, "", task(&["reopen_task:t1"], format!("reply:{REOPENED}"))),
         (Name::Stop, "", task(&["stop:t1"], format!("reply:{STOPPED}"))),
@@ -187,4 +187,32 @@ fn a_star_that_fails_says_so_and_a_failed_unstar_too() {
         let fake = Fake { star: Err(AppError::Storage), ..Fake::new(false, &[Look::Task, Look::Task]) };
         assert_eq!(fake.run(name, "").last().map(String::as_str), Some(format!("reply:{want}").as_str()), "{name:?}");
     }
+}
+
+#[test]
+fn done_says_the_hint_only_when_the_task_changed() {
+    let mut fake = Fake::new(false, &[Look::Task, Look::Task]); // no-mut: the outcome is set once
+    fake.changed = Ok(false);
+    let got = fake.run(Name::Done, "");
+    assert_eq!(got.last().map(String::as_str), Some(format!("reply:{ALREADY_DONE}").as_str()));
+    assert!(!got.iter().any(|c| c.contains(DONE_HINT)));
+}
+
+#[test]
+fn status_names_restart_for_a_stopped_open_task_and_reopen_for_a_finished_one() {
+    let line = |lifecycle, runtime, recovery| {
+        let mut task = record(1, "t"); // no-mut: fields are set once
+        (task.lifecycle, task.runtime, task.recovery) = (lifecycle, runtime, recovery);
+        let mut fake = Fake::new(false, &[Look::Task, Look::Task]); // no-mut: the task is set once
+        fake.task = task;
+        fake.run(Name::Status, "").pop().unwrap_or_default()
+    };
+    let (open, none, ok) = (Lifecycle::Open, Runtime::None, Recovery::None);
+    assert!(line(open, none, ok).ends_with(STATUS_RESTART));
+    assert!(line(open, Runtime::Paused, ok).ends_with(STATUS_RESTART));
+    assert!(!line(open, Runtime::Live, ok).contains("/restart"));
+    assert!(!line(open, Runtime::Starting, ok).contains("/restart"));
+    assert!(!line(open, none, Recovery::InterruptedWork).contains("/restart"));
+    assert!(line(Lifecycle::Done, none, ok).ends_with(STATUS_REOPEN));
+    assert!(line(Lifecycle::Archived, none, ok).ends_with(STATUS_REOPEN));
 }

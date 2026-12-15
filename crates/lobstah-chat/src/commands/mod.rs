@@ -18,6 +18,7 @@ mod texts_tests;
 
 use lobstah_core::channel::surface::SurfaceRef;
 use lobstah_core::channel::{Name, Outgoing};
+use lobstah_core::state::{Recovery, Runtime};
 use lobstah_core::task::Lifecycle;
 use lobstah_tasks::{AppError, EscOutcome, TaskRecord};
 
@@ -25,9 +26,10 @@ use crate::inbound::{Flows, LookupFailed};
 pub use restart::{ARCHIVED_LINE, DONE_LINE, FAILED_LINE, RESTARTING, RUNNING};
 use restart::{Restart, restart_reply};
 pub use texts::{
-    ALREADY_ARCHIVED, ALREADY_DONE, ALREADY_OPEN, ARCHIVED_NOW, DONE, ESC_FAILED, ESC_IDLE, FAILED, INTERRUPTED,
-    IS_ARCHIVED, NEW_USAGE, NO_OPEN_TASKS, NO_SHELL, NOT_RUNNING_STOP, RECOVER, RENAME_REFUSED, RENAME_USAGE, RENAMED,
-    REOPENED, STAR_FAILED, STARRED, STOPPED, UNSTAR_FAILED, UNSTARRED, WORKING, lifecycle_error, list_title,
+    ALREADY_ARCHIVED, ALREADY_DONE, ALREADY_OPEN, ARCHIVED_NOW, DONE, DONE_HINT, ESC_FAILED, ESC_IDLE, FAILED,
+    INTERRUPTED, IS_ARCHIVED, NEW_USAGE, NO_OPEN_TASKS, NO_SHELL, NOT_RUNNING_STOP, RECOVER, RENAME_REFUSED,
+    RENAME_USAGE, RENAMED, REOPENED, STAR_FAILED, STARRED, STATUS_REOPEN, STATUS_RESTART, STOPPED, UNSTAR_FAILED,
+    UNSTARRED, WORKING, lifecycle_error, list_title,
 };
 use texts::{LIST_MAX, esc_line, task_line};
 
@@ -110,6 +112,15 @@ pub trait Cases {
     fn reply_out(&self, at: &SurfaceRef, text: &Outgoing);
 }
 
+/// The one hint a status line adds: restart for an open task with no runtime, reopen for a finished one.
+fn status_hint(t: &TaskRecord) -> Option<&'static str> {
+    if t.lifecycle != Lifecycle::Open {
+        return Some(STATUS_REOPEN);
+    }
+    let stopped = matches!(t.runtime, Runtime::None | Runtime::Paused | Runtime::Interrupted);
+    (stopped && t.recovery == Recovery::None).then_some(STATUS_RESTART)
+}
+
 /// One command run for one place.
 pub struct Dispatch<'a> {
     /// The channel name. It starts each log line.
@@ -179,7 +190,11 @@ impl Dispatch<'_> {
             Name::Restart => return self.restart(at, &id),
             Name::Status => self.status_line(&id),
             Name::Done => match cases.complete(&id) {
-                Ok(changed) => if changed { DONE } else { ALREADY_DONE }.to_owned(),
+                Ok(true) => {
+                    self.flows.reply(at, DONE);
+                    DONE_HINT.to_owned()
+                }
+                Ok(false) => ALREADY_DONE.to_owned(),
                 Err(e) => lifecycle_error(&e).to_owned(),
             },
             Name::Archive => match cases.archive(&id) {
@@ -212,12 +227,16 @@ impl Dispatch<'_> {
     fn status_line(&self, id: &str) -> String {
         let Ok(t) = self.cases.get(id) else { return FAILED.to_owned() };
         let queued = self.cases.queued(&t);
-        format!(
+        let line = format!(
             "State {}. Turn {}. Runtime {}. Queued {queued}.",
             t.lifecycle.as_str(),
             t.turn.as_str(),
             t.runtime.as_str()
-        )
+        );
+        match status_hint(&t) {
+            Some(hint) => format!("{line} {hint}"),
+            None => line,
+        }
     }
 
     fn restart(&self, at: &SurfaceRef, id: &str) {

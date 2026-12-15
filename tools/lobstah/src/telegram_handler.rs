@@ -28,6 +28,9 @@ pub const TOO_LONG: &str = "That message is too long. Nothing was sent.";
 pub const FULL: &str = "This task has too many queued messages. Nothing was sent.";
 pub use lobstah_chat::commands::RECOVER;
 pub const NOT_RUNNING: &str = "Claude is not running for this task. Nothing was sent.";
+pub const RESTARTING: &str = "Restarting Claude for this task.";
+pub const RESTART_FAILED: &str =
+    "Could not restart Claude for this task. Your message is saved. Send /restart to try again.";
 pub const PASTE_FAILED: &str = "The message did not reach Claude. It stays queued.";
 pub const NOT_STORED: &str = "Your message was not stored. Send it again.";
 pub const PASTE_LOST: &str = "The message did not reach Claude and was lost. Send it again.";
@@ -38,7 +41,7 @@ pub const CLAUDE_START_FAILED: &str = "Lobstah could not start Claude for this t
 
 /// Every fixed line, for the tests.
 #[cfg(test)]
-const ALL_LINES: [&str; 16] = [
+const ALL_LINES: [&str; 18] = [
     NO_TASK,
     UNSUPPORTED,
     QUEUED,
@@ -48,6 +51,8 @@ const ALL_LINES: [&str; 16] = [
     FULL,
     RECOVER,
     NOT_RUNNING,
+    RESTARTING,
+    RESTART_FAILED,
     PASTE_FAILED,
     PASTE_LOST,
     UNCERTAIN,
@@ -145,6 +150,7 @@ impl Handler {
             Ok(Sent::Lost) => PASTE_LOST.to_owned(),
             Ok(Sent::Refused(Route::NeedsReopen)) => return self.reopen_card(selector, text, to),
             Ok(Sent::Refused(Route::NeedsRecovery)) => RECOVER.to_owned(),
+            Ok(Sent::Refused(Route::ResumeThenInject)) => self.restart_with(selector, text),
             Ok(Sent::Refused(_)) => NOT_RUNNING.to_owned(),
             Err(AppError::InvalidInput(_)) => refusal_line(text).to_owned(),
             Err(AppError::NotFound) => NO_TASK.to_owned(),
@@ -152,6 +158,28 @@ impl Handler {
             Err(_) => SEND_FAILED.to_owned(),
         };
         self.say(to, &line);
+    }
+}
+
+impl Handler {
+    /// Queues the text and resumes the stored session. The settled start delivery pastes it. The reply never holds the text or the error.
+    fn restart_with(&self, selector: &str, text: &str) -> String {
+        let done = self.state.tasks().resume_with_input(selector, text, "telegram");
+        restart_line(&done, text).to_owned()
+    }
+}
+
+/// The fixed line for the result of `resume_with_input`.
+fn restart_line(done: &Result<Sent, AppError>, text: &str) -> &'static str {
+    match done {
+        Ok(Sent::Queued { .. }) => RESTARTING,
+        Ok(Sent::QueuedWithError { .. }) => RESTART_FAILED,
+        Ok(Sent::Lost) => NOT_STORED,
+        Ok(Sent::Refused(Route::NeedsRecovery)) => RECOVER,
+        Ok(_) => NOT_RUNNING,
+        Err(AppError::InvalidInput(_)) => refusal_line(text),
+        Err(AppError::NotFound) => NO_TASK,
+        Err(_) => SEND_FAILED,
     }
 }
 
@@ -211,6 +239,23 @@ mod tests {
         assert_eq!(cached_or_ask(&cache, &ask), Some("LobstahBot".to_owned()));
         assert_eq!(cached_or_ask(&cache, &ask), Some("LobstahBot".to_owned()));
         assert_eq!(calls.get(), 2);
+    }
+
+    #[test]
+    fn a_restart_gets_one_fixed_line_and_never_the_text() {
+        let queued = Ok(Sent::Queued { pending: 1 });
+        assert_eq!(restart_line(&queued, "hi"), "Restarting Claude for this task.");
+        let failed = Ok(Sent::QueuedWithError { pending: 1 });
+        assert_eq!(
+            restart_line(&failed, "hi"),
+            "Could not restart Claude for this task. Your message is saved. Send /restart to try again."
+        );
+        assert_eq!(restart_line(&Ok(Sent::Lost), "hi"), NOT_STORED);
+        assert_eq!(restart_line(&Ok(Sent::Refused(Route::NeedsRecovery)), "hi"), RECOVER);
+        assert_eq!(restart_line(&Err(AppError::InvalidInput("x")), "  "), EMPTY);
+        assert_eq!(restart_line(&Err(AppError::InvalidInput("x")), "fine"), FULL);
+        assert_eq!(restart_line(&Err(AppError::NotFound), "hi"), NO_TASK);
+        assert_eq!(restart_line(&Err(AppError::Storage), "hi"), SEND_FAILED);
     }
 
     #[test]

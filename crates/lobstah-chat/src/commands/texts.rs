@@ -15,6 +15,9 @@ pub const UNSTARRED: &str = "Unstarred.";
 pub const STAR_FAILED: &str = "Could not star. Nothing changed.";
 pub const UNSTAR_FAILED: &str = "Could not unstar. Nothing changed.";
 pub const DONE: &str = "Task marked done.";
+pub const DONE_HINT: &str = "History is kept. Send /reopen to continue.";
+pub const STATUS_RESTART: &str = "Claude is not running. Send a message or /restart to start it.";
+pub const STATUS_REOPEN: &str = "Send /reopen to open it again.";
 pub const ALREADY_DONE: &str = "This task is already done.";
 pub const WORKING: &str = "Claude is working. Send /esc first. Nothing changed.";
 pub const ARCHIVED_NOW: &str = "Task archived.";
@@ -33,7 +36,7 @@ pub const RECOVER: &str = "Work in this task was interrupted. Run lobstah recove
 
 /// Every neutral fixed line, for the tests.
 #[cfg(test)]
-pub(crate) const ALL: [&str; 25] = [
+pub(crate) const ALL: [&str; 28] = [
     NO_SHELL,
     NEW_USAGE,
     RENAME_USAGE,
@@ -44,6 +47,9 @@ pub(crate) const ALL: [&str; 25] = [
     STAR_FAILED,
     UNSTAR_FAILED,
     DONE,
+    DONE_HINT,
+    STATUS_RESTART,
+    STATUS_REOPEN,
     ALREADY_DONE,
     WORKING,
     ARCHIVED_NOW,

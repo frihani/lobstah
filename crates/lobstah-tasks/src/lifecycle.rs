@@ -112,6 +112,37 @@ impl Tasks {
         Ok(Some(Sent::Queued { pending }))
     }
 
+    /// Queues the text of an open task that has no live Claude, then resumes the stored session. The paste waits for `SessionStart`.
+    /// Any other route is `Refused` and changes nothing. `Queued` when it queued and resumed; `QueuedWithError` when the resume failed
+    /// and the text stays queued.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`AppError::InvalidInput`] for a bad source or text or a full queue, and with the lookup or store error.
+    pub fn resume_with_input(&self, selector: &str, text: &str, source: &str) -> Result<Sent, AppError> {
+        if !lobstah_core::input::source_ok(source) {
+            return Err(AppError::InvalidInput("the source must be desktop, telegram, reminder or recovery"));
+        }
+        if !lobstah_core::input::text_ok(text, crate::turns::TURN_TEXT_MAX) {
+            return Err(AppError::InvalidInput("the text is empty, too long or has a control character"));
+        }
+        let _changing = self.guard()?;
+        let task = self.get_task(selector)?;
+        let route = lobstah_core::input::route(task.lifecycle, task.recovery, task.turn, task.runtime);
+        if route != Route::ResumeThenInject {
+            return Ok(Sent::Refused(route));
+        }
+        let now = self.clock.now();
+        let Some((_, pending)) = self.store.queue_input(&task.id, text, source, &now, QUEUE_MAX)? else {
+            return Err(AppError::InvalidInput("the task already has 100 pending inputs"));
+        };
+        if self.attach_locked(task.id.as_str(), false).is_err() {
+            self.input_log(&task, "resume failed, the input stays queued");
+            return Ok(Sent::QueuedWithError { pending });
+        }
+        Ok(Sent::Queued { pending })
+    }
+
     pub(crate) fn apply(&self, selector: &str, action: Action, force: Force) -> Result<Moved, AppError> {
         let _changing = self.guard()?;
         self.apply_locked(selector, action, force)
