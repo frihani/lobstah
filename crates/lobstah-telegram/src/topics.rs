@@ -111,6 +111,13 @@ impl<T: BotTransport> BotClient<T> {
     /// # Errors
     ///
     /// Fails with the mapped transport or API error.
+    pub fn delete_forum_topic(&self, chat_id: i64, thread_id: i64) -> Result<(), TelegramError> {
+        self.call("deleteForumTopic", &json!({"chat_id": chat_id, "message_thread_id": thread_id})).map(|_| ())
+    }
+
+    /// # Errors
+    ///
+    /// Fails with the mapped transport or API error.
     pub fn reopen_forum_topic(&self, chat_id: i64, thread_id: i64) -> Result<(), TelegramError> {
         self.call("reopenForumTopic", &json!({"chat_id": chat_id, "message_thread_id": thread_id})).map(|_| ())
     }

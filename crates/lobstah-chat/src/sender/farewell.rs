@@ -1,6 +1,6 @@
 //! The farewell of a deleted task: tell the surface, retitle it, close it.
 //! The row holds the place, so the delete of the task does not remove it. A gone surface ends it quietly.
-//! Nothing here creates a surface or deletes one: the contract has no delete call.
+//! A surface that refuses the close, such as a topic in a private chat, is deleted. Nothing here creates a surface.
 
 use lobstah_core::channel::{Outgoing, Title};
 use lobstah_delivery::DeliveryError;
@@ -28,7 +28,14 @@ impl SendLoop<'_> {
             settled(self.channel.retitle(to, &title)).map_err(gone_again)?;
             self.progress(row, 2);
         }
-        settled(self.channel.close(to)).map_err(gone_again)
+        match settled(self.channel.close(to)) {
+            // A closed topic keeps its history. Delete only where close is refused.
+            Err(DeliveryError::Rejected(_)) => match self.channel.delete(to) {
+                Ok(()) | Err(DeliveryError::Gone) => Ok(()),
+                Err(e) => Err(Fail::Delivery(e)),
+            },
+            other => other.map_err(gone_again),
+        }
     }
 
     fn progress(&self, row: &OutRow, step: u32) {

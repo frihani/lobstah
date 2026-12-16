@@ -263,19 +263,20 @@ fn rename_complete_reopen_and_archive_call_the_right_topic_methods() {
         sb.rpc("task.rename", &json!({"selector": id, "title": format!("fix {SECRET}")})).unwrap();
         calls(2);
         sb.rpc("task.complete", &json!({"selector": id, "force": true})).unwrap();
-        calls(3);
-        sb.rpc("task.reopen", &json!({"selector": id})).unwrap();
         calls(4);
-        sb.rpc("task.archive", &json!({"selector": id, "force": true})).unwrap();
-        calls(6);
         sb.rpc("task.reopen", &json!({"selector": id})).unwrap();
-        calls(8);
+        calls(5);
+        sb.rpc("task.archive", &json!({"selector": id, "force": true})).unwrap();
+        calls(7);
+        sb.rpc("task.reopen", &json!({"selector": id})).unwrap();
+        calls(9);
         let all: Vec<Call> = fake.calls().into_iter().filter(|c| !QUIET.contains(&c.method.as_str())).collect();
         let methods: Vec<&str> = all.iter().map(|c| c.method.as_str()).collect();
         let want = [
             "createForumTopic",
             "editForumTopic",
             "editForumTopic",
+            "sendMessage",
             "editForumTopic",
             "editForumTopic",
             "closeForumTopic",

@@ -61,6 +61,14 @@ pub trait Channel: Send + Sync {
     /// Returns `DeliveryError` when the platform call fails.
     fn close(&self, surface: &SurfaceRef) -> Result<(), DeliveryError>;
 
+    /// Removes the surface for good. The default refuses, and the caller then closes it instead.
+    ///
+    /// # Errors
+    /// Returns `DeliveryError` when the platform call fails. `DeliveryError::Gone` means it was already removed.
+    fn delete(&self, _surface: &SurfaceRef) -> Result<(), DeliveryError> {
+        Err(DeliveryError::Rejected("this channel does not delete a surface".to_owned()))
+    }
+
     /// Marks a finished surface live again. It does not change the title.
     /// `DeliveryError::Unchanged` means the surface was open.
     ///

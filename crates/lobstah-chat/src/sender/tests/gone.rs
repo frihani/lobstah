@@ -123,6 +123,14 @@ fn a_farewell_resumes_after_the_calls_that_are_done_and_a_refused_message_does_n
 }
 
 #[test]
+fn a_farewell_deletes_the_surface_only_when_the_close_is_refused() {
+    let script = vec![("close", Err(DeliveryError::Rejected("Bot API code 400".to_owned())))];
+    let r = drive(Setup { script, ..setup(vec![farewell_row(0)]) });
+    assert_eq!(r.methods(), ["send", "retitle", "close", "delete"]);
+    assert_eq!((r.calls[3].thread, r.queued(), r.creates()), (7, 0, 0));
+}
+
+#[test]
 fn a_failed_farewell_call_retries_and_keeps_its_step() {
     let script = vec![("retitle", Err(DeliveryError::Down("Bot API code 500".to_owned())))];
     let r = drive(Setup { script, ..setup(vec![farewell_row(0)]) });

@@ -39,8 +39,11 @@ pub trait Notifier: Send + Sync {
         self.surface_changed(id, title, phase);
     }
 
+    /// The task was marked done. The adapter tells its topic. The default says nothing.
+    fn task_done(&self, _id: &TaskId) {}
+
     /// The task is about to be deleted. Its topic, if it has one, gets a farewell that outlives the task (SPEC 31.1).
-    /// The caller holds the task guard and has not yet removed the rows. Nothing creates a topic or deletes one.
+    /// The caller holds the task guard and has not yet removed the rows. Nothing creates a topic. A topic is deleted only where it cannot be closed.
     fn task_deleted(&self, _id: &TaskId, _title: &str) {}
 
     /// An input with source `telegram` reached Claude. The task's topic gets the receipt (SPEC 23.1).

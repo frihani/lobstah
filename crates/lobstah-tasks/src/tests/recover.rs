@@ -145,10 +145,19 @@ fn a_tmux_error_changes_no_state() {
 fn a_stored_launch_argument_with_a_hash_is_refused_before_anything_starts() {
     let mem = Mem::default();
     interrupted(&mem);
-    mem.rows.lock().unwrap()[0].launch_args = vec!["#bad".to_owned()];
+    mem.rows.lock().unwrap()[0].launch_args = vec!["--name=#bad".to_owned()];
     let (app, tmux) = with_sessions(&mem, &[]);
     assert!(matches!(app.recover_task("000001", RecoverAction::Recover), Err(AppError::InvalidInput(_))));
     assert!(nothing_started_or_killed(&tmux));
+}
+
+#[test]
+fn a_hash_in_the_stored_first_prompt_does_not_block_a_resume() {
+    let mem = Mem::default();
+    interrupted(&mem);
+    mem.rows.lock().unwrap()[0].launch_args = vec!["--".to_owned(), "fix #12".to_owned()];
+    let (app, _) = with_sessions(&mem, &[]);
+    assert!(app.recover_task("000001", RecoverAction::Recover).is_ok());
 }
 
 #[test]

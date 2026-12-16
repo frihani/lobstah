@@ -162,6 +162,7 @@ fn default_body(method: &str, counter: &AtomicI64) -> Option<String> {
         "getForumTopicIconStickers" => Some(ICON_STICKERS.to_owned()),
         "editForumTopic"
         | "closeForumTopic"
+        | "deleteForumTopic"
         | "reopenForumTopic"
         | "answerCallbackQuery"
         | "sendChatAction"

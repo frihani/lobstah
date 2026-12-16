@@ -20,6 +20,8 @@ use crate::sender::RowKind;
 
 /// The one line of an error alert. It holds no detail from the system.
 pub const ERROR_ALERT: &str = "Claude stopped with an error. Open the task to check it.";
+/// The line a topic gets when its task is marked done.
+pub const DONE_TEXT: &str = "Task marked done.";
 
 /// The store calls `Fanout` makes. Any `ChannelStore` implements it.
 pub trait FanStore: Send + Sync {
@@ -258,6 +260,12 @@ impl Notifier for Fanout {
             }
         }
         self.surface_changed(id, title, phase);
+    }
+
+    fn task_done(&self, id: &TaskId) {
+        for ch in &self.channels {
+            self.say(ch, id, DONE_TEXT);
+        }
     }
 
     fn task_deleted(&self, id: &TaskId, title: &str) {

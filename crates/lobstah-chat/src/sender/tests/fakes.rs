@@ -98,6 +98,9 @@ impl Channel for FakeChannel {
     fn close(&self, surface: &SurfaceRef) -> Result<(), DeliveryError> {
         self.call("close", surface, "")
     }
+    fn delete(&self, surface: &SurfaceRef) -> Result<(), DeliveryError> {
+        self.call("delete", surface, "")
+    }
     fn reopen(&self, surface: &SurfaceRef) -> Result<(), DeliveryError> {
         self.call("reopen", surface, "")
     }

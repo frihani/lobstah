@@ -76,15 +76,16 @@ impl Tasks {
     ) -> Result<Attached, AppError> {
         check_cwd(&task.cwd)?;
         check_launch(&[&self.launch.exe, &self.launch.claude_path, &self.launch.settings_path])?;
-        let stored: Vec<&str> = task.launch_args.iter().map(String::as_str).collect();
-        check_launch(&stored)?;
+        // The first prompt was sent by the first launch. A resume reuses the options only,
+        // so a `#` in that prompt must not block the resume.
+        let (options, _first_prompt) = split_prompt(&task.launch_args);
+        let checked: Vec<&str> = options.iter().map(String::as_str).collect();
+        check_launch(&checked)?;
         let runtime_id = RuntimeId::from_bytes(self.ids.uuid_bytes());
         let flag = match claude {
             ClaudeArg::Resume => "--resume",
             ClaudeArg::SessionId => "--session-id",
         };
-        // The first prompt was sent by the first launch. A resume reuses the options only.
-        let (options, _first_prompt) = split_prompt(&task.launch_args);
         let spec = SessionSpec {
             name: task.tmux_session.clone(),
             cwd: task.cwd.clone(),

@@ -5,6 +5,7 @@ use crate::errors::AppError;
 use crate::ports::{HookEvent, RuntimeInfo, TaskRecord};
 use crate::tasks::Tasks;
 use crate::turns::in_flight;
+use lobstah_core::channel::Phase;
 use lobstah_core::derive;
 use lobstah_core::ids::{RuntimeId, TaskId};
 use lobstah_core::naming;
@@ -65,9 +66,11 @@ impl Tasks {
             .iter()
             .find(|t| t.id == *task_id && t.runtime_id.as_ref() == Some(runtime_id))
             .ok_or(AppError::NotFound)?;
+        let mut finished = false; // no-mut: set by the one arm that marks the task done
         let written = match on_exit(States { runtime: task.runtime, turn: task.turn }, status) {
             ExitEffect::Nothing => return Ok(()),
             ExitEffect::Ended { done: true, turn } if task.lifecycle == Lifecycle::Open => {
+                finished = true;
                 self.store.set_ended(&task.id, Lifecycle::Done, Runtime::None, turn, &self.clock.now())
             }
             ExitEffect::Ended { turn, .. } => self.store.set_states(&task.id, Runtime::None, turn, &self.clock.now()),
@@ -75,6 +78,10 @@ impl Tasks {
         if written.is_ok() {
             self.close_turn_record(task, None, &self.clock.now());
             self.notifier.turn_ended(&task.id);
+            if finished {
+                self.notifier.surface_changed(&task.id, &task.title, Phase::Done);
+                self.notifier.task_done(&task.id);
+            }
         }
         written
     }
@@ -191,6 +198,7 @@ impl Tasks {
         if self.store.promote(&task.id, &title, &slug, now)? {
             // The prompt, the path and the folder are optional and the daemon has no warning log, so a failure is dropped.
             self.store.set_first_prompt(&task.id, derive::bounded(prompt, derive::PROMPT_MAX_BYTES)).ok();
+            self.notifier.surface_changed(&task.id, &title, Phase::Active);
             self.plan_folder(task, &slug).ok();
             self.make_folder_if_always(&TaskRecord { title, slug, ..task.clone() });
         }

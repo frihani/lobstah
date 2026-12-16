@@ -190,10 +190,8 @@ impl Dispatch<'_> {
             Name::Restart => return self.restart(at, &id),
             Name::Status => self.status_line(&id),
             Name::Done => match cases.complete(&id) {
-                Ok(true) => {
-                    self.flows.reply(at, DONE);
-                    DONE_HINT.to_owned()
-                }
+                // The use case tells the topic "Task marked done.", so only the hint is replied here.
+                Ok(true) => DONE_HINT.to_owned(),
                 Ok(false) => ALREADY_DONE.to_owned(),
                 Err(e) => lifecycle_error(&e).to_owned(),
             },

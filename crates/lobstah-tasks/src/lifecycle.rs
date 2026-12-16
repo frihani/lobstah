@@ -55,7 +55,12 @@ impl Tasks {
     /// Fails with [`AppError::InvalidTransition`] for an archived task, [`AppError::Working`] when the
     /// turn is `WORKING` and `force` is `No`, or with the lookup or store error.
     pub fn complete_task(&self, selector: &str, force: Force) -> Result<Moved, AppError> {
-        self.apply(selector, Action::MarkDone, force)
+        let moved = self.apply(selector, Action::MarkDone, force)?;
+        // The recover card says its own line, so only this path tells the topic.
+        if moved.changed {
+            self.notifier.task_done(&moved.task.id);
+        }
+        Ok(moved)
     }
 
     /// Archives the task and stops its session. The runtime becomes `NONE`.

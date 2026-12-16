@@ -177,6 +177,11 @@ impl<T: BotTransport + Send + Sync> Channel for TelegramChannel<T> {
         mapped(self.client.close_forum_topic(chat, thread))
     }
 
+    fn delete(&self, surface: &SurfaceRef) -> Result<(), DeliveryError> {
+        let (chat, thread) = self.place(surface)?;
+        mapped(self.client.delete_forum_topic(chat, thread))
+    }
+
     fn reopen(&self, surface: &SurfaceRef) -> Result<(), DeliveryError> {
         let (chat, thread) = self.place(surface)?;
         mapped(self.client.reopen_forum_topic(chat, thread))

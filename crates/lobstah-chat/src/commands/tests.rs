@@ -21,7 +21,7 @@ fn every_command_in_every_place_kind_calls_its_use_case_and_answers() {
         (Name::Help, "", refuse("TOP_ONLY")),
         (Name::Recover, "", seq(&["top_level", "task_at", "task_at", "offer_recover:t1"])),
         (Name::Status, "", task(&["get:t1", "queued"], status_reply())),
-        (Name::Done, "", task(&["complete:t1", &format!("reply:{DONE}")], format!("reply:{DONE_HINT}"))),
+        (Name::Done, "", task(&["complete:t1"], format!("reply:{DONE_HINT}"))),
         (Name::Archive, "", task(&["archive:t1"], format!("reply:{ARCHIVED_NOW}"))),
         (Name::Reopen, "", task(&["reopen_task:t1"], format!("reply:{REOPENED}"))),
         (Name::Stop, "", task(&["stop:t1"], format!("reply:{STOPPED}"))),

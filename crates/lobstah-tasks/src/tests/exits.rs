@@ -331,3 +331,27 @@ fn a_prompt_from_another_session_does_not_name_the_task() {
     app.hook_event(Some(&r.id), None, &event).unwrap();
     assert_eq!(row(&mem, 0).title, r.title);
 }
+
+#[derive(Default)]
+struct Seen(std::sync::Mutex<Vec<String>>);
+
+impl crate::Notifier for Seen {
+    fn surface_changed(&self, _: &TaskId, title: &str, phase: lobstah_core::channel::Phase) {
+        self.0.lock().unwrap().push(format!("{phase:?} {title}"));
+    }
+    fn task_done(&self, _: &TaskId) {
+        self.0.lock().unwrap().push("done".to_owned());
+    }
+}
+
+#[test]
+fn a_clean_exit_and_a_first_prompt_tell_the_topic() {
+    let (mem, tmux) = (Mem::default(), FakeTmux::default());
+    let seen = std::sync::Arc::new(Seen::default());
+    let app = two(&mem, &tmux).with_notifier(std::sync::Arc::clone(&seen) as std::sync::Arc<dyn crate::Notifier>);
+    prompt_event(&app, &mem, 0, Some("Fix the login bug. Then more.")).unwrap();
+    live(&mem, 0, Turn::Working);
+    exit_of(&app, &mem, 0, ExitStatus::Success).unwrap();
+    let got = seen.0.lock().unwrap().clone();
+    assert_eq!(got, ["Active Fix the login bug.", "Done Fix the login bug.", "done"]);
+}

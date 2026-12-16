@@ -1,4 +1,4 @@
-.PHONY: acceptance acceptance-stage1 acceptance-stage2 acceptance-stage3 acceptance-stage4 acceptance-stage5 acceptance-stage6 acceptance-stage7 acceptance-stage8 acceptance-stage9 acceptance-stage10 acceptance-stage11 acceptance-stage12 acceptance-stage13 acceptance-stage14 acceptance-stage15 acceptance-stage16 acceptance-stage17 acceptance-stage18 acceptance-stage19 acceptance-stage20 acceptance-stage21 acceptance-stage22 acceptance-stage23 acceptance-stage24 acceptance-stage25 acceptance-stage26 acceptance-stage27 acceptance-stage28 acceptance-stage29 acceptance-stage30 acceptance-stage31 acceptance-stage32 acceptance-stage33 acceptance-stage34 acceptance-stage35 acceptance-stage36 acceptance-stage37 acceptance-stage38 acceptance-stage39 acceptance-stage40 acceptance-stage41 acceptance-stage42 acceptance-stage43 acceptance-stage44 acceptance-stage45 acceptance-stage46 acceptance-stage47 fmt fmt-check lint test layers no-mut tx-guard check vuln ci build install
+.PHONY: acceptance acceptance-stage1 acceptance-stage2 acceptance-stage3 acceptance-stage4 acceptance-stage5 acceptance-stage6 acceptance-stage7 acceptance-stage8 acceptance-stage9 acceptance-stage10 acceptance-stage11 acceptance-stage12 acceptance-stage13 acceptance-stage14 acceptance-stage15 acceptance-stage16 acceptance-stage17 acceptance-stage18 acceptance-stage19 acceptance-stage20 acceptance-stage21 acceptance-stage22 acceptance-stage23 acceptance-stage24 acceptance-stage25 acceptance-stage26 acceptance-stage27 acceptance-stage28 acceptance-stage29 acceptance-stage30 acceptance-stage31 acceptance-stage32 acceptance-stage33 acceptance-stage34 acceptance-stage35 acceptance-stage36 acceptance-stage37 acceptance-stage38 acceptance-stage39 acceptance-stage40 acceptance-stage41 acceptance-stage42 acceptance-stage43 acceptance-stage44 acceptance-stage45 acceptance-stage46 acceptance-stage47 fmt fmt-check lint test layers no-mut tx-guard check vuln ci build install install-restart
 
 fmt:
 	cargo fmt --all
@@ -34,6 +34,10 @@ build:
 
 install:
 	cargo install --locked --force --path tools/lobstah
+
+# Installs, then restarts the running daemon with the binary just installed.
+install-restart: install
+	"$${CARGO_HOME:-$$HOME/.cargo}/bin/lobstah" restart
 
 # Set LOBSTAH_ACC_ORIGINAL=1 when LOBSTAH_BIN is the Go original. Case s07 expects the original behavior then.
 acceptance:
