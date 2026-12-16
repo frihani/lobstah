@@ -1,53 +1,108 @@
 # lobstah
 
-A local task and session manager for Claude Code.
+Run many Claude Code tasks on one machine. Control each one from a terminal or a Telegram topic.
 
-A local daemon keeps the task state in SQLite. You control a task from the terminal or from a Telegram topic.
+A local daemon keeps task state in SQLite. Each task runs the real interactive `claude` in its own tmux session.
+
+## Why lobstah
+
+I run several Claude Code sessions at once, one for each piece of work. I wanted
+each one to keep its identity: the task, its history, its folder and its place in
+my chat. I also wanted to leave my desk and keep working from my phone.
+
+Other tools take the broad route. They run many kinds of coding agents across
+machines, remote hosts and phones. Lobstah is an opinionated agent and narrow
+on purpose.
+
+- One agent: the real interactive `claude`, never a headless wrapper.
+- One machine and one user. No server and no network listener.
+- The task is the unit of work. It outlives the terminal, the agent session and
+  a daemon restart. Only the user marks it done.
+- The terminal and a Telegram threaded topic are peers. Either one drives the same task.
+- The agent has a persona and a memory, so every session starts as the same
+  assistant.
+
+## Status
+
+Early utility software. It is built for one user on one machine. Currently able
+to run on Linux and macOS.
+
+Lobstah started in February 2026 as an OpenClaw workspace for a personal
+assistant. A Go version followed in September. This Rust rewrite began in
+December.
 
 ## Features
 
-- Run many independent Claude Code tasks on one machine, each in its own tmux session.
-- Keep the real interactive `claude` as the session, not a wrapper around the API.
-- Resume work after a closed terminal or a daemon restart. `lobstah recover` shows interrupted work and resumes it after you choose.
 - Follow what Claude does through its hook events, not by reading the terminal.
-- Search finished turns and task documents with `lobstah find`.
-- Record reminders and deliver them with `lobstah maintain`.
-- Import tasks and history once from an original lobstah database.
-- Run as a systemd user service on Linux or a launchd agent on macOS. `lobstah setup` installs the service and `lobstah doctor` checks it.
+- Run as a systemd user service on Linux or a launchd agent on macOS.
+- Keeps sessions synchronized with a Telegram bot, in threaded topics.
+- Answer permission, question and plan cards from Telegram.
+- `lobstah setup` installs the service and `lobstah doctor` checks it.
+- `lobstah attach <task>` picks up any task where you left it. It joins the live session, resumes a stopped Claude session by its exact id, or reopens a done or archived task.
+- `lobstah remind` records a reminder. `lobstah maintain` delivers the due ones when you run it, by hand or from your own timer.
+- `lobstah find` to search finished turns and task documents.
+- `lobstah recover` shows interrupted work and resumes it after you choose.
 
-### Telegram
+## Requirements
 
-A Telegram forum topic is a second control surface for a task. Telegram is on by default, as in the Go build, but the daemon polls only when both ids and a token file are set. After you confirm with `y`, `lobstah setup` writes `telegram.enabled`, `telegram.user_id` and `telegram.chat_id`. Polling starts when the daemon restarts.
+- Claude Code, with `claude` on your `PATH`.
+- `tmux` for window session management
+- The Rust toolchain pinned in `rust-toolchain.toml`. With `rustup`, the first `cargo` command in the directory installs it.
+- A C compiler. SQLite is compiled from source.
 
-- A message in General creates a task and its topic. A message in a topic goes to Claude.
-- Claude's text shows in the topic as the turn runs. All text sent to Telegram passes redaction.
-- Commands: `/tasks`, `/new`, `/help`, `/status`, `/done`, `/archive`, `/reopen`, `/stop`, `/esc`, `/rename`, `/run`, `/recover` and `/restart`. Other slash commands go to Claude as typed.
-- A typing indicator shows while Claude works. The topic icon shows the task state.
-- After a daemon restart, General gets a summary of interrupted tasks.
-- Permission, question and plan cards let you answer from the phone. They are on by default and `telegram.permission_cards: false` turns them off. A card never offers always-allow. A card that ends loses its buttons. A waiting card moves to the terminal when you are active there.
-
-### Not built
-
-- A timer that runs `lobstah maintain`.
-- A status message per topic, `/star`, and the `notifications` config block.
-- `/delete` and `/purge` from Telegram. These stay in the terminal by design.
-
-## Installation
-
-### From crates.io
-
-Not yet published.
-
-### From source
-
-The repository pins Rust 1.100.0 in `rust-toolchain.toml`. With `rustup`, the first `cargo`
-command in the directory installs it. A C compiler is needed to build. SQLite is compiled from source.
+## Quick start
 
 ```sh
-git clone <repository-url>
+git clone https://github.com/frihani/lobstah
 cd lobstah
-make install   # cargo install --locked --path tools/lobstah
+make install      # cargo install --locked --force --path tools/lobstah
+lobstah setup     # install and start the daemon service, then offer the Telegram step
+lobstah new       # start a task in this directory and attach
+lobstah doctor    # check this machine
 ```
+
+Run `lobstah help` or `lobstah help <command>` for the full list.
+
+## Telegram
+
+A Telegram topic is a second control surface for a task. Tasks live as topics in your private chat with the bot.
+Polling starts only when `telegram.enabled`, both ids and a token file are set.
+
+1. Open @BotFather in Telegram and send `/newbot`. Keep the token it returns.
+2. In @BotFather, choose the bot, then Bot Settings, Threads Settings, and turn on Threaded Mode.
+3. Run `lobstah setup`. At the Telegram step, paste the token and send `/start` to the bot when asked.
+   Setup reads your user id and the chat id from that message. After you confirm with `y`, it writes the token file and the config.
+4. Setup prints a hint if Threaded Mode is still off.
+5. Restart the daemon with `lobstah restart`, then run `lobstah doctor` to check the Telegram settings.
+
+The token file is `~/.config/lobstah/telegram.token` unless `telegram.token_file` or `LOBSTAH_TELEGRAM_TOKEN_FILE` says otherwise.
+It must have mode `0600`. To set it up by hand, write the token to that file, run `chmod 600` on it, and set
+`telegram.enabled: true`, `telegram.user_id` and `telegram.chat_id` in `config.yaml`.
+
+Behavior:
+
+- A message in General creates a task and its topic. A message in a topic goes to Claude.
+- Claude's text shows in the topic as the turn runs.
+- Commands: `/tasks`, `/new`, `/help`, `/status`, `/done`, `/archive`, `/reopen`, `/stop`, `/esc`, `/rename`, `/star`, `/unstar`, `/run`, `/recover` and `/restart`. Other slash commands go to Claude as typed.
+- A typing indicator shows while Claude works. The topic icon shows the task state.
+- After a daemon restart, General gets a summary of interrupted tasks.
+- Permission, question and plan cards let you answer from the phone. `telegram.permission_cards: false` turns them off.
+  A waiting card moves to the terminal when you are active there.
+- `/delete` and `/purge` have no Telegram path. They stay in the terminal.
+
+## Security model
+
+- The daemon listens only on an owner-only Unix socket. It has no network listener.
+- The bot token lives in its own `0600` file, never in `config.yaml`, the database or the logs.
+- Telegram accepts one user in one chat. Any other sender is ignored.
+- All text sent to Telegram passes redaction.
+- A card never offers always-allow. It offers `Allow once` and `Deny` only.
+- `lobstah hook` always exits 0, so a broken daemon never blocks Claude.
+
+## Not built
+
+- A timer that runs `lobstah maintain`.
+- A status message per topic, and the `notifications` config block.
 
 ## Usage
 
@@ -58,9 +113,9 @@ An unknown command or flag exits 2. Any other failure prints `lobstah: <message>
 ### Tasks
 
 ```sh
-lobstah                                  # on a terminal, start a task here. Otherwise print help
+lobstah                                  # print help
 lobstah new [--no-attach] [--cwd <dir>] [--json] [-- <claude args>]   # start a task and attach
-lobstah lead [claude flags] "<prompt>"   # new with --model fable --agent lead and a queued first prompt, needs lead.md
+lobstah lead [claude flags] "<prompt>"   # new with --model fable --agent lead and a queued first prompt
 lobstah list [--json] [--all]            # --all adds done and archived tasks
 lobstah rename <task> <title...>
 lobstah done [<task...>] [--current] [--force]    # mark done, stop its session. No task: pick one
@@ -70,8 +125,10 @@ lobstah delete [<task...>] [--yes] [--json]   # remove rows and session, keep th
 lobstah purge [--yes] [--json]           # delete finished tasks never prompted, ask first
 lobstah keep [<task...>] [--json]        # make the task folder and task.md, print the path
 lobstah learn -t <type> [-c 1-10] [-s <source>] [--task <task>] <text...>   # append one entry to memory/YYYY-MM-DD.md in the agent workspace
-lobstah import --from <db> [--dry-run] [--skip-invalid] [--no-chat]   # copy tasks and history once
+lobstah import --from <db> [--dry-run] [--skip-invalid] [--no-chat]   # copy tasks and history once from the database of the earlier Go version
 ```
+
+`lobstah lead` needs an agent file named `lead.md` in `~/.claude/agents` or in a `.claude/agents` folder above the current directory. Without it, the command fails.
 
 `--force` stops a task while Claude is working. `--current` uses the task of this terminal. Lobstah sets `--resume` itself, so `new` refuses it in the Claude arguments.
 
@@ -102,7 +159,7 @@ lobstah settle <id> --yes|--no [note...] # record how a prediction turned out (o
 lobstah withdraw <id> [reason...]        # take back a prediction that was never a real judgment
 lobstah bets [--all]                     # list open predictions and the score; --all adds settled ones
 lobstah maintain [--dry-run] [--phase <name>] [--stale-after <days|1h+>] [--json]   # run the maintenance phases
-``
+```
 
 ### Setup and service
 
@@ -170,12 +227,12 @@ The daemon reads `config.yaml` in the config directory. A missing file means all
 | `telegram.enabled` | `true` | Turn Telegram on. |
 | `telegram.poll` | `true` | Start polling. Needs `enabled`, both ids and a token; with any of them missing the daemon starts and does not poll. `false` turns polling off. |
 | `telegram.user_id` | unset | Your Telegram user id. |
-| `telegram.chat_id` | unset | The forum chat id. |
+| `telegram.chat_id` | unset | The chat id: your private chat with the bot. |
 | `telegram.permission_cards` | `true` | Answer permission requests from Telegram. `false` turns the cards off. |
 | `telegram.token_file` | `~/.config/lobstah/telegram.token` | Path of the bot token file. |
 | `telegram.close_finished_topics_after` | `240h` | Age at which `maintain` closes the topic of a finished task. `0` turns it off. |
 | `recovery.terminal_presence` | `5m` | How long a terminal counts as active. `0` turns presence routing off. |
-| `agent.workspace` | `<config dir>/workspace` | Folder of the agent files. `LOBSTAH_AGENT_WORKSPACE` overrides it. Read by the snapshot loader; no hook uses it yet. |
+| `agent.workspace` | `<config dir>/workspace` | Folder of the agent files. `LOBSTAH_AGENT_WORKSPACE` overrides it. The `SessionStart` hook reads it. |
 | `agent.identity` | `true` | Turn the session-start snapshot on. |
 | `agent.long_term_memory` | `true` | Include `MEMORY.md`. |
 | `agent.daily_memory_days` | `2` | Days of `memory/YYYY-MM-DD.md`, today first. `0` means none. Not negative. |
@@ -198,24 +255,19 @@ When both `~/.lobstah` and the legacy `~/.config/lobstah` exist, `~/.lobstah` wi
 - `lobstah maintain` delivers due reminders, then stops reminder sessions that sit idle. A stopped task stays open.
 - A due reminder waits when its task needs recovery or its last turn failed. `maintain` says so.
 - `maintain` also queues the close of finished Telegram topics.
-- `stale` lists open tasks idle for `--stale-after` (21 days by default; a number is days, or a duration of at least `1h`). It is read-only. It uses `updated_at`, because the Rust daemon's task view has no `last_activity_at`.
+- `stale` lists open tasks idle for `--stale-after` (21 days by default; a number is days, or a duration of at least `1h`). It is read-only and uses `updated_at`.
 - `folders` lists task folders whose `Status:` line is open and whose date is older than that. It reads `workspace.tasks` and changes nothing.
 - `index` rebuilds the search index through the daemon (`search.reindex`). `links` counts `[[target]]` references in the task folders and the agent workspace and lists the top 10 dangling targets. It stores nothing. With `--dry-run`, `index` and `links` do nothing and report `skipped`.
-- A failed phase prints `failed` and the later phases still run. `bets` is not built.
-- `--phase` takes `reminders`, `idle-sessions` or `topics`. Any other phase name prints `<name>: not built`.
+- `bets` lists open predictions past their date. It never settles one.
+- A failed phase prints `failed` and the later phases still run.
+- `--phase` takes `stale`, `folders`, `index`, `links`, `bets`, `reminders`, `idle-sessions` or `topics`. Repeat it to run several.
 
 Times are UTC. No timer runs `maintain`. Run it by hand or from your own timer.
 
 ## Development
 
-```sh
-make check
-```
-
-This runs format, clippy, tests and three repo checks. The workspace has one library crate per capability in `crates/` and the `lobstah` tool in `tools/`. Read [AGENTS.md](AGENTS.md) for the
-crate map and conventions.
+Run `make check` before every commit. Read [CONTRIBUTING.md](CONTRIBUTING.md), [ARCHITECTURE.md](ARCHITECTURE.md) and [AGENTS.md](AGENTS.md).
 
 ## License
 
-Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or
-[MIT license](LICENSE-MIT) at your option.
+MIT OR Apache-2.0. See [LICENSE-MIT](LICENSE-MIT) and [LICENSE-APACHE](LICENSE-APACHE).
