@@ -135,7 +135,7 @@ lobstah import --from <db> [--dry-run] [--skip-invalid] [--no-chat]   # copy tas
 ### Sessions
 
 ```sh
-lobstah attach [<task...>] [--reopen]    # attach this terminal, resume Claude if the session is gone; no task opens the picker
+lobstah attach [<task...>]               # attach this terminal; reopen a done task, resume Claude if the session is gone; no task opens the picker
 lobstah recover [<task...>] [--yes]      # show interrupted work, then recover it or leave it paused
 lobstah stop [<task...>] [--json]        # end the session, keep the task open
 lobstah esc [<task...>] [--restart] [--json]   # Ctrl-C the current turn
@@ -187,7 +187,7 @@ lobstah runtime --task-id <id> --runtime-id <id> -- <claude...>   # run Claude i
 - `restart` sends SIGTERM to the daemon, waits up to 15 s for it to exit, then starts the user service or a detached daemon and waits up to 15 s. It never kills a tmux session. With no daemon it prints `no daemon is running, nothing to restart`.
 - Each session runs `lobstah runtime`, which runs Claude as a child process. A clean exit marks an open task done. Any other exit leaves it open.
 - `attach` needs a terminal. It joins the live session. With no live session, it starts one that resumes Claude.
-- `attach`, `stop`, `esc` and `delete` with no task open a full-screen picker on a terminal. Type to filter. Down or Enter moves to the list, Enter picks, Ctrl-A shows finished tasks (`attach` and `delete` only), Esc or Ctrl-C cancels (exit 0). Without a terminal they use the numbered selector. `attach` reopens a done or archived pick. `delete` still asks after the pick. Set `NO_COLOR` for plain output.
+- `attach`, `stop`, `esc` and `delete` with no task open a full-screen picker on a terminal. Type to filter. Down or Enter moves to the list, Enter picks, Ctrl-A shows finished tasks (`attach` and `delete` only), Esc or Ctrl-C cancels (exit 0). Without a terminal they use the numbered selector. `attach` reopens a done or archived task. `delete` still asks after the pick. Set `NO_COLOR` for plain output.
 - In the picker, Space on a row opens a preview of its recent turns and live pane. PageUp, PageDown, Up, Down, Home and End scroll; `/` or `?` searches, `n` and `N` jump; Esc, Ctrl-C or Space go back; Enter attaches.
 - In the picker, Ctrl-R renames the row (Enter saves, Esc cancels). Ctrl-D deletes it: the picker shows the turns, the folder and the age, and only a single `y` or `Y` deletes. A task with Claude working in it is refused; use `lobstah delete`. Ctrl-F searches session text through the daemon and shows each match with a snippet; press it again for the title filter.
 - `stop` never asks. `attach` resumes the task later.

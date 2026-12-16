@@ -129,7 +129,7 @@ Add a row when you add a pattern that others should copy.
   and the runtime is `STARTING` or `LIVE`. `runtime.started` and `runtime.exited` act only for the current runtime id.
 - `task.stop` saves runtime `PAUSED`, ends a `WORKING` turn in one write, then kills that task's session. It never changes the lifecycle. A repeat succeeds.
 - Attach decision is one pure function, `lobstah_core::state::plan_attach`. Order: selector errors, done or archived
-  (`TASK_DONE`, unless `reopen`), interrupted work (`RECOVERY_REQUIRED`), live session (return it), else resume.
+  (`TASK_DONE`, unless `reopen`; the CLI always sets it), interrupted work (`RECOVERY_REQUIRED`), live session (return it), else resume.
   Attach kills a session only when the exact session exists and the runtime is not `STARTING` or `LIVE`. A tmux failure kills nothing.
 - Resume starts a new session with the same name and a new runtime id. The turn is kept.
 - The boot check (`Tasks::reconcile_boot`) runs once at daemon start, before the socket serves. It asks `has-session` with the exact name

@@ -30,12 +30,7 @@ pub(crate) fn pick_allowed(task: &[String], terminal: bool) -> Result<(), Failur
 }
 
 /// Runs `attach`. It returns after tmux exits, on a cancel, or on an error.
-pub fn run(
-    task: &[String],
-    reopen: bool,
-    term: Terminal,
-    io: (&mut impl Read, &mut impl Write),
-) -> Result<ExitCode, Failure> {
+pub fn run(task: &[String], term: Terminal, io: (&mut impl Read, &mut impl Write)) -> Result<ExitCode, Failure> {
     let (input, out) = io;
     let terminal = term.stdin;
     pick_allowed(task, terminal)?;
@@ -45,7 +40,7 @@ pub fn run(
         };
         params
     } else {
-        json!({"selector": task.join(" "), "reopen": reopen})
+        json!({"selector": task.join(" "), "reopen": true})
     };
     attach_check(terminal)?;
     attach_and_hint(&call("task.attach", &params)?, out)

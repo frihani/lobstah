@@ -64,7 +64,7 @@ pub(super) fn execute(
             let default_socket = || resolve_dirs().ok().and_then(|dirs| dirs.socket().ok());
             return Ok(crate::hook_permission::run(hook_env, default_socket, stdin, out));
         }
-        Command::Attach { task, reopen } => return crate::picker::attach::run(task, *reopen, term, (stdin, out)),
+        Command::Attach { task, .. } => return crate::picker::attach::run(task, term, (stdin, out)),
         Command::Recover { task, yes } => {
             let terminal = if std::io::stdin().is_terminal() && std::io::stdout().is_terminal() {
                 recover::Terminal::Yes

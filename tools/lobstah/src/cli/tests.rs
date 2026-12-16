@@ -161,7 +161,8 @@ fn attach_needs_a_terminal_and_builds_an_exact_tmux_vector() {
     assert_eq!(attach_args("sock", &name).unwrap(), ["-L", "sock", "attach-session", "-t", "=lb-000001-p"]);
     assert_eq!(attach_args("so#ck", &name), None);
     assert_eq!(attach_args("", &name), None);
-    assert!(run_with(&["help", "attach"]).1.contains("--reopen"));
+    assert!(!run_with(&["help", "attach"]).1.contains("--reopen"));
+    assert_eq!(run_with(&["attach", "--reopen"]).0, run_with(&["attach"]).0, "the old flag is still accepted");
 }
 
 #[test]

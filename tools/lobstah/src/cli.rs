@@ -106,13 +106,13 @@ enum Command {
     },
     /// Send a Claude hook event from stdin to the daemon. Always exits 0
     Hook,
-    /// Attach this terminal to a task's session. Resumes Claude when the session is gone
+    /// Attach this terminal to a task's session. Reopens a done task and resumes Claude when the session is gone
     Attach {
         /// Task id, short id, slug or part of the title. Omit it to pick one
         #[arg(num_args = 0..)]
         task: Vec<String>,
-        /// Reopen a done or archived task first
-        #[arg(long)]
+        /// Accepted for older scripts. Attach always reopens a done or archived task
+        #[arg(long, hide = true)]
         reopen: bool,
     },
     /// Show interrupted work and recover it or leave it paused
