@@ -1,4 +1,4 @@
-//! `lobstah attach`. With a task it attaches to that task. With no task it picks one (SPEC B2).
+//! `lobstah attach`. With a task it attaches to that task. With no task it picks one.
 
 use std::io::{Read, Write};
 use std::process::ExitCode;
@@ -13,7 +13,7 @@ use crate::run_cmd::Usage;
 
 type Failure = Box<dyn std::error::Error>;
 
-/// The `task.attach` params for a pick. A done or archived task reopens (B2 rule 4). A cancel gives none.
+/// The `task.attach` params for a pick. A done or archived task reopens. A cancel gives none.
 pub(crate) fn request(picked: Option<&Value>) -> Option<Value> {
     let task = picked?;
     let reopen = !task["lifecycle"].as_str().unwrap_or("").eq_ignore_ascii_case("open");

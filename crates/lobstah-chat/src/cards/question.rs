@@ -1,4 +1,4 @@
-//! The question card (SPEC 26): one button per option of a single choice question, the note, and the tap.
+//! The question card: one button per option of a single choice question, the note, and the tap.
 //!
 //! The switch and the presence rule are the ones of permission cards. The label of an option never goes back to the
 //! channel after a tap and never to a log.

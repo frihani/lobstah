@@ -80,7 +80,7 @@ fn the_date_comes_from_the_status_line_first_then_the_updated_line() {
     let off = 0;
     let both = scan_head(&lines("Status: open - Updated 2026-03-03\nUpdated: 2026-02-02"), off);
     assert_eq!(both.updated, Some(midnight("2026-03-03")));
-    // As in Go, the first date found wins, so an earlier Updated line beats the status line.
+    // The first date found wins, so an earlier Updated line beats the status line.
     let early = scan_head(&lines("Updated: 2026-02-02\nStatus: open - Updated 2026-03-03"), off);
     assert_eq!(early.updated, Some(midnight("2026-02-02")));
     let updated = scan_head(&lines("Status: open\n**Updated**: on 2026-02-02 by me"), off);

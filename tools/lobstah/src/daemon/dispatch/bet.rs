@@ -1,4 +1,4 @@
-//! The `bet.open`, `bet.update`, `bet.settle`, `bet.withdraw` and `bet.list` methods (PARITY C5).
+//! The `bet.open`, `bet.update`, `bet.settle`, `bet.withdraw` and `bet.list` methods.
 //! No claim, rule, note or reason text is logged.
 
 use super::*;

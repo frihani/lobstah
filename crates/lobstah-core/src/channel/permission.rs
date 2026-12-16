@@ -1,4 +1,4 @@
-//! The text of a permission card (SPEC 27, 46). The summary is redacted first, shown on one line and then cut.
+//! The text of a permission card. The summary is redacted first, shown on one line and then cut.
 
 use alloc::string::String;
 use alloc::vec::Vec;

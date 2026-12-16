@@ -1,6 +1,6 @@
 //! Runtime and turn states, and the rules that Claude hook events apply to them.
 //!
-//! State names and meanings come from the project specification, sections 17.2 and 17.3.
+//! State names and their meanings.
 
 use core::fmt;
 
@@ -146,7 +146,7 @@ pub fn needs_force(now: States) -> bool {
 
 /// The turn after the session stops. A `Working` turn was cut off and becomes `Waiting`. Any other turn stays.
 ///
-/// The spec gives no value for a cut-off turn. `Waiting` means Claude is not working and the user is next.
+/// A cut-off turn is `Waiting`. It means Claude is not working and the user is next.
 pub fn end_turn(turn: Turn) -> Turn {
     if turn == Turn::Working { Turn::Waiting } else { turn }
 }

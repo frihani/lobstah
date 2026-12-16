@@ -1,4 +1,4 @@
-//! The hook output the daemon adds to the `hook.event` reply (SPEC 15, 21), as the Go build does.
+//! The hook output the daemon adds to the `hook.event` reply.
 //!
 //! `SessionStart` gives the agent snapshot as `additionalContext` and the session title. The first prompt of a
 //! task gives the task folder as `additionalContext` and the title. The text of a snapshot goes into the
@@ -31,7 +31,7 @@ pub const FAILED_LINE: &str = "lobstah: session start: the agent context was not
 const MAX_DAYS: i64 = 366;
 const DAY: i64 = 86_400;
 
-/// Go `strconv.ParseBool`. Any other text is not a value.
+/// Parses `1`, `t`, `T`, `TRUE`, `true` and `True` as true, and the `0` and `f` forms as false. Other text is not a value.
 pub fn parse_bool(text: &str) -> Option<bool> {
     match text {
         "1" | "t" | "T" | "TRUE" | "true" | "True" => Some(true),
@@ -73,7 +73,7 @@ pub struct Setup<'a> {
     pub version: &'a str,
 }
 
-/// The `hookSpecificOutput` object, or `None` when there is no text and no title. Field names are the Go tags.
+/// The `hookSpecificOutput` object, or `None` when there is no text and no title. Field names are the Claude hook names.
 pub fn hook_output(event: &str, context: &str, title: &str) -> Option<Value> {
     if context.is_empty() && title.is_empty() {
         return None;
@@ -119,7 +119,7 @@ pub fn session_start(setup: &Setup<'_>, cfg: &Agent, task: (&str, &str), folder:
     hook_output("SessionStart", &context, title)
 }
 
-/// Go `%q` for a title: double quotes, with `\"`, `\\`, `\n`, `\r`, `\t` and `\xNN` for other control bytes.
+/// Quotes a title: double quotes, with `\"`, `\\`, `\n`, `\r`, `\t` and `\xNN` for other control bytes.
 fn go_quote(text: &str) -> String {
     let body: String = text
         .chars()

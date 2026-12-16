@@ -1,9 +1,7 @@
 //! Task lifecycle states and the legal moves between them.
 //!
-//! The rules come from the project specification, not yet published.
-//! The specification says archive "moves the task to ARCHIVED" and names no source
-//! state. The original implementation allows `OPEN -> ARCHIVED` and `DONE -> ARCHIVED`, and
-//! reopens from `DONE` and `ARCHIVED`. This code follows it.
+//! Archive allows `OPEN -> ARCHIVED` and `DONE -> ARCHIVED`.
+//! Reopen works from `DONE` and `ARCHIVED`.
 
 use core::fmt;
 
@@ -17,7 +15,7 @@ pub enum Lifecycle {
 
 /// An explicit user action that can change the lifecycle.
 ///
-/// A crash, a Claude `Stop` or a tmux exit is never an action (spec 17.1).
+/// A crash, a Claude `Stop` or a tmux exit is never an action.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
     MarkDone,
@@ -42,7 +40,7 @@ pub struct IllegalTransition {
 }
 
 impl Lifecycle {
-    /// The stored name of the state, as written in the spec.
+    /// The stored name of the state.
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Open => "OPEN",
@@ -84,7 +82,7 @@ impl core::error::Error for IllegalTransition {}
 
 /// Applies `action` to a task in state `from`.
 ///
-/// A repeated action succeeds with [`Outcome::AlreadyThere`] (a rule from the project specification).
+/// A repeated action succeeds with [`Outcome::AlreadyThere`].
 ///
 /// # Errors
 ///

@@ -1,4 +1,4 @@
-//! The rewrite of a leading flag before clap parses the arguments (PARITY C6.3).
+//! The rewrite of a leading flag before clap parses the arguments.
 
 /// `-v` becomes `--version`. Any other first argument that starts with `-`, except the help and version flags, runs `new`.
 pub(super) fn rewrite(args: &[String]) -> Vec<String> {
@@ -9,7 +9,7 @@ pub(super) fn rewrite(args: &[String]) -> Vec<String> {
         Some((first, _)) if first.starts_with('-') && !is_builtin(first) => {
             std::iter::once("new".to_owned()).chain(split_new_args(args)).collect()
         }
-        // `new fix the bug` gives Claude the words as its first prompt, as the Go build did.
+        // `new fix the bug` gives Claude the words as its first prompt.
         Some((first, rest)) if first == "new" => std::iter::once(first.clone()).chain(split_new_args(rest)).collect(),
         _ => args.to_vec(),
     }

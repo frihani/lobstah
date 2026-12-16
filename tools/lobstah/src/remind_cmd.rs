@@ -1,6 +1,6 @@
-//! `lobstah remind`, `lobstah reminders` and `lobstah unremind` (SPEC 68.5 to 68.7). Part 1: no firing, no delivery.
+//! `lobstah remind`, `lobstah reminders` and `lobstah unremind`. Part 1: no firing, no delivery.
 //!
-//! The time rules are UTC (see DESIGN.md). Every error exits 1, a usage error too. Stored text is cleaned
+//! The time rules are UTC. Every error exits 1, a usage error too. Stored text is cleaned
 //! before it is printed, on the success path and on the error path.
 
 use std::error::Error;

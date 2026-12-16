@@ -1,7 +1,7 @@
 //! The channel-neutral pure rules, with no network and no storage (`no_std`).
 //!
-//! 1. Outgoing text: `Outgoing` redacts on construction, and `split` cuts it by UTF-16 units (SPEC 81.4).
-//! 2. Topic titles: `Title` redacts, adds the tick or wastebasket prefix and fits the name limit (SPEC 28).
+//! 1. Outgoing text: `Outgoing` redacts on construction, and `split` cuts it by UTF-16 units.
+//! 2. Topic titles: `Title` redacts, adds the tick or wastebasket prefix and fits the name limit.
 //! 3. The kinds of an inbound message, the state icon, the command list and button labels.
 //! 4. Commands, reply keys, display, handover, nudge, permission, plan, question and typing rules.
 

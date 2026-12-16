@@ -1,8 +1,8 @@
-//! Photo rules (SPEC 79): the size limit, the caption cut. Pure, no I/O.
+//! Photo rules: the size limit, the caption cut. Pure, no I/O.
 
 use lobstah_core::channel::{Outgoing, split};
 
-/// The most bytes of a photo file: 10 MiB (SPEC 79.2 rule 4).
+/// The most bytes of a photo file: 10 MiB.
 pub const MAX_PHOTO_BYTES: u64 = 10_485_760;
 /// The most UTF-16 units in a photo caption. Telegram cuts at 1024.
 pub const CAPTION_UNITS: usize = 1024;
@@ -13,7 +13,7 @@ pub const fn over_limit(len: u64) -> bool {
     len > MAX_PHOTO_BYTES
 }
 
-/// The caption: redacted first (DECISIONS 28), then cut to `CAPTION_UNITS`. An empty caption gives `None`.
+/// The caption: redacted first, then cut to `CAPTION_UNITS`. An empty caption gives `None`.
 ///
 /// The photo bytes are not text and never pass redaction. Only this caption does.
 #[must_use]

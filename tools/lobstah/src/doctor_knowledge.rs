@@ -1,4 +1,4 @@
-//! The `doctor` Knowledge checks: the search index and the recorded predictions (PARITY C5).
+//! The `doctor` Knowledge checks: the search index and the recorded predictions.
 //!
 //! Both need the daemon and neither is needed to run a session, so none of them fails. They ok, warn or skip.
 

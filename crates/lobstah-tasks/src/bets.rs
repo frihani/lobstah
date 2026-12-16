@@ -1,4 +1,4 @@
-//! Predictions (PARITY C5): the rows, the port and the errors. The use cases are in `bets_cases`.
+//! Predictions: the rows, the port and the errors. The use cases are in `bets_cases`.
 //!
 //! No claim, rule, note or reason text ever reaches a log or a `Debug` print.
 

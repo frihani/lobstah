@@ -1,4 +1,4 @@
-//! The Telegram step of `setup` (SPEC 60). It polls in this process, never in the daemon.
+//! The Telegram step of `setup`. It polls in this process, never in the daemon.
 //!
 //! The ids change only after a local `y`. No message goes to anyone. The token reaches no output.
 //! A typed token stays in memory until that `y`. Then the token file is written first, and `config.yaml` second.

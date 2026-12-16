@@ -1,4 +1,4 @@
-//! The `reminders` table (SPEC 68.2). Part 1 inserts, lists, finds and cancels. Nothing fires a row.
+//! The `reminders` table. Part 1 inserts, lists, finds and cancels. Nothing fires a row.
 
 use super::SqliteStore;
 use lobstah_core::ids::TaskId;

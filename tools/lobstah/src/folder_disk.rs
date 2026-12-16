@@ -12,9 +12,9 @@ use lobstah_core::taskmd::MAX_READ_BYTES;
 use lobstah_tasks::{AppError, FolderDisk, MoveFail, MoveReq, Probe};
 use rustix::fs::OFlags;
 
-/// The directory mode, as the Go original.
+/// The directory mode for a task folder.
 const DIR_MODE: u32 = 0o755;
-/// The `task.md` mode, as the Go original.
+/// The `task.md` mode for a task file.
 const FILE_MODE: u32 = 0o644;
 
 /// Writes through the real disk. `home` is refused as a tasks root.

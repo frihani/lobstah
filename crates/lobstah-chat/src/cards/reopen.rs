@@ -1,4 +1,4 @@
-//! The reopen card (SPEC 30): a text for a done or archived task asks first, and the tap decides.
+//! The reopen card: a text for a done or archived task asks first, and the tap decides.
 //!
 //! One open reopen card per task: a newer text cancels the older card, so one tap never sends two texts.
 //! The text sits in the card payload, local only. It is never logged, never in an action id, never sent back.

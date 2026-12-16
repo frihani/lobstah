@@ -1,4 +1,4 @@
-//! `lobstah bet`, `update`, `settle`, `withdraw` and `bets` (PARITY C5). Each is a thin call to the daemon.
+//! `lobstah bet`, `update`, `settle`, `withdraw` and `bets`. Each is a thin call to the daemon.
 //!
 //! The daemon is the one writer. `--by` and every shown date use the local zone. Every error exits 1.
 
@@ -25,7 +25,7 @@ type Failure = Box<dyn Error>;
 type Off<'a> = &'a dyn Fn(i64) -> i64;
 type Call<'a> = &'a dyn Fn(&str, &Value) -> Result<Value, Failure>;
 
-/// The words of one prediction command. Each command parses its own flags so its errors match the spec.
+/// The words of one prediction command. Each command parses its own flags.
 #[derive(Args, Debug)]
 #[command(disable_help_flag = true)]
 pub struct BetWords {

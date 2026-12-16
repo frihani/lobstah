@@ -1,4 +1,4 @@
-//! `lobstah delete`: report what a delete removes, ask, then delete (SPEC section 31.1).
+//! `lobstah delete`: report what a delete removes, ask, then delete.
 //!
 //! Two daemon calls, never one. The task folder is kept: the daemon removes database rows and ends the session.
 

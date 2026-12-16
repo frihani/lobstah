@@ -1,4 +1,4 @@
-//! The fallback scan of the task folders, used when the search index cannot answer (PARITY C6.4).
+//! The fallback scan of the task folders, used when the search index cannot answer.
 //!
 //! It reads only regular files inside the task directory, never follows a link, and never prints a control character.
 

@@ -74,7 +74,7 @@ pub struct Notify {
     pub log: Log,
     /// True only for a loopback base: the test RPC may queue text.
     pub allow_text: bool,
-    /// The receipt text of SPEC 23.1.
+    /// The receipt text.
     pub ack_text: String,
     pub chat_id: i64,
     /// How long a permission card stays answerable, in milliseconds.

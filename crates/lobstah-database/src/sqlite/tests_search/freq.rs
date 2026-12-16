@@ -1,4 +1,4 @@
-//! Document frequency of a term (Go `TermDocFreq`): every row kind counts, the term is one quoted phrase.
+//! Document frequency of a term: every row kind counts, the term is one quoted phrase.
 
 use super::*;
 

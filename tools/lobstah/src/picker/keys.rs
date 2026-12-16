@@ -1,4 +1,4 @@
-//! The list key machine (SPEC B2 rule 25, B3, B4). Pure: `step` takes a state and a key, and returns the
+//! The list key machine. Pure: `step` takes a state and a key, and returns the
 //! new state and what the caller must do. `decode` turns raw bytes into keys.
 
 use super::filter::{backspace, type_into};
@@ -115,7 +115,7 @@ fn decode_from(bytes: &[u8], timed_out: bool, keys: Vec<Key>) -> Decoded {
         return match escape(bytes, timed_out) {
             Escape::Incomplete => Decoded::NeedMore,
             Escape::Esc if rest.is_empty() => Decoded::Keys(with(Key::Esc)),
-            // An escape run the picker does not handle is dropped, not typed (Go, B2 rule 26).
+            // An escape run the picker does not handle is dropped, not typed.
             Escape::Esc => Decoded::Keys(keys),
             Escape::Up => decode_from(bytes.get(3..).unwrap_or_default(), timed_out, with(Key::Up)),
             Escape::Down => decode_from(bytes.get(3..).unwrap_or_default(), timed_out, with(Key::Down)),

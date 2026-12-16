@@ -1,4 +1,4 @@
-//! History data and the plain lines of the preview pane (SPEC B7). Pure. Every text is stripped of control
+//! History data and the plain lines of the preview pane. Pure. Every text is stripped of control
 //! characters and escape sequences first, so stored text can never move the cursor or inject input.
 
 use std::iter::Peekable;

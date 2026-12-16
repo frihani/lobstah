@@ -1,4 +1,4 @@
-//! The run loop of the full picker (SPEC B2, B9). The terminal, the daemon and the clock are arguments, so a test
+//! The run loop of the full picker. The terminal, the daemon and the clock are arguments, so a test
 //! needs no terminal and no daemon. The guard restores the terminal on every return, including an error.
 
 use std::error::Error;
@@ -28,7 +28,7 @@ pub struct Deps<'a> {
     pub color: bool,
 }
 
-/// Raw mode could not start. Nothing was drawn, so the caller uses the line selector (B2 rule 3).
+/// Raw mode could not start. Nothing was drawn, so the caller uses the line selector.
 #[derive(Debug)]
 pub struct RawFailed(pub io::Error);
 
@@ -141,7 +141,7 @@ fn event_loop<T: Tty>(tty: &mut T, state: State, deps: &Deps<'_>) -> Result<Opti
     }
 }
 
-/// Space on a row: the preview pane (B7). Esc, Ctrl-C and Space go back to the list; Enter resumes the task.
+/// Space on a row: the preview pane. Esc, Ctrl-C and Space go back to the list; Enter resumes the task.
 fn open_preview<T: Tty>(state: &State, row: usize, tty: &mut T, deps: &Deps<'_>) -> Result<Flow, Failure> {
     let Some(item) = state.tasks.get(row) else { return Ok(Flow::Back) };
     let args = serde_json::json!({ "selector": item.id, "pane": true });

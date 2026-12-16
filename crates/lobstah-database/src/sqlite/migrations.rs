@@ -18,7 +18,7 @@ pub(super) const MIGRATIONS: &[&str] = &[
         updated_at TEXT NOT NULL
     ) STRICT;
     CREATE INDEX tasks_short_id ON tasks (short_id);",
-    // The turn starts as NEW, as the spec names it. Rows written before this slice hold NONE.
+    // The turn starts as NEW. Older rows hold NONE and are converted.
     "ALTER TABLE tasks ADD COLUMN runtime_id TEXT NOT NULL DEFAULT '';
     UPDATE tasks SET turn = 'NEW' WHERE turn = 'NONE';",
     // Empty text means not done. Rows already done get their last update time.
@@ -45,7 +45,7 @@ pub(super) const MIGRATIONS: &[&str] = &[
     CREATE INDEX task_replies_task ON task_replies (task_id, seq);",
     // The first prompt of a task, at most 4096 bytes, for `task.md`. It is read only by `keep`. Empty text means none.
     "ALTER TABLE tasks ADD COLUMN first_prompt TEXT NOT NULL DEFAULT '';",
-    // 1 when the folder was adopted from the Go original at import. `keep` then never writes its `task.md`.
+    // 1 when the folder was adopted from an imported database. `keep` then never writes its `task.md`.
     "ALTER TABLE tasks ADD COLUMN adopted INTEGER NOT NULL DEFAULT 0;",
     // One row per turn: the prompt and the reply, for later search. A deleted task takes its turns along.
     "CREATE TABLE turns (
@@ -58,7 +58,7 @@ pub(super) const MIGRATIONS: &[&str] = &[
         ended_at TEXT NOT NULL DEFAULT ''
     ) STRICT;
     CREATE INDEX turns_task ON turns (task_id, id);",
-    // One row per reminder (SPEC 68.2). Empty text means unset. A deleted task takes its reminders along.
+    // One row per reminder. Empty text means unset. A deleted task takes its reminders along.
     // Part 1 stores the rows only. Nothing fires them. `stop_when_idle` on the task is not stored yet.
     "CREATE TABLE reminders (
         id TEXT PRIMARY KEY,
@@ -77,7 +77,7 @@ pub(super) const MIGRATIONS: &[&str] = &[
     ) STRICT;
     CREATE INDEX reminders_task ON reminders (task_id);
     CREATE INDEX reminders_due ON reminders (due_at);",
-    // The input queue and the injection markers (SPEC 22, 23, 39). A deleted task takes both along.
+    // The input queue and the injection markers. A deleted task takes both along.
     // The marker holds the normalized text, not a hash: the workspace has no SHA-256 crate.
     "CREATE TABLE queued_inputs (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -98,16 +98,16 @@ pub(super) const MIGRATIONS: &[&str] = &[
         created_at TEXT NOT NULL
     ) STRICT;
     CREATE INDEX injection_markers_task ON injection_markers (task_id, id);",
-    // 1 when the session should stop once it is idle after a reminder (SPEC 68.9). Firing sets it. A typed prompt clears it.
+    // 1 when the session should stop once it is idle after a reminder. Firing sets it. A typed prompt clears it.
     "ALTER TABLE tasks ADD COLUMN stop_when_idle INTEGER NOT NULL DEFAULT 0 CHECK (stop_when_idle IN (0, 1));",
-    // The last own-session hook event or injection of a task (SPEC 39), for the idle stop. Empty means none: no old task is idle.
+    // The last own-session hook event or injection of a task, for the idle stop. Empty means none: no old task is idle.
     "ALTER TABLE tasks ADD COLUMN last_activity_at TEXT NOT NULL DEFAULT '';",
-    // The next Telegram update offset: one row, written before an update is handled (TELEGRAM_PLAN section 2).
+    // The next Telegram update offset: one row, written before an update is handled.
     "CREATE TABLE telegram_state (
         id INTEGER PRIMARY KEY CHECK (id = 1),
         next_offset INTEGER NOT NULL
     ) STRICT;",
-    // One forum topic per task (TELEGRAM_PLAN slice T3). `closed` is written only after Telegram confirms.
+    // One forum topic per task. `closed` is written only after Telegram confirms.
     // `recreate_ok_at` is the earliest time (Unix ms) a gone topic may be replaced: 0 for a first topic,
     // -1 for a replacement until a send, an edit, a close or a reopen of it is confirmed.
     "CREATE TABLE telegram_topics (
@@ -122,7 +122,7 @@ pub(super) const MIGRATIONS: &[&str] = &[
     ) STRICT;",
     // The Telegram outbox: redacted text only. Times are Unix milliseconds. `group_id` ties the chunks of one message.
     // A `farewell` row outlives its task: `task_id` is NULL, it holds the chat and thread itself (`text` is the title)
-    // and `step` counts the calls done: 0 message, 1 relabel, 2 close (SPEC 31.1).
+    // and `step` counts the calls done: 0 message, 1 relabel, 2 close.
     "CREATE TABLE telegram_outbox (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         task_id TEXT REFERENCES tasks(id) ON DELETE CASCADE,
@@ -140,7 +140,7 @@ pub(super) const MIGRATIONS: &[&str] = &[
         created_at INTEGER NOT NULL
     ) STRICT;
     CREATE INDEX telegram_outbox_task ON telegram_outbox (task_id, state, id);",
-    // Telegram inline-button cards (TELEGRAM_PLAN slice T6). `payload` stays local: for `run` it lists the offered command
+    // Telegram inline-button cards. `payload` stays local: for `run` it lists the offered command
     // lines as stored. An outbox row may carry a keyboard (redacted labels and callback data) and the card it belongs to.
     "CREATE TABLE telegram_cards (
         id INTEGER PRIMARY KEY,
@@ -156,7 +156,7 @@ pub(super) const MIGRATIONS: &[&str] = &[
     CREATE INDEX telegram_cards_task ON telegram_cards (task_id, kind, state);
     ALTER TABLE telegram_outbox ADD COLUMN keyboard TEXT;
     ALTER TABLE telegram_outbox ADD COLUMN card_id INTEGER REFERENCES telegram_cards(id) ON DELETE SET NULL;",
-    // Interactions (TELEGRAM_PLAN slice T7a): one row per permission request of Claude. `summary` is local only.
+    // Interactions: one row per permission request of Claude. `summary` is local only.
     // `answer` is set by the one conditional update that moves `state` from `pending`. The Telegram card message is
     // stored on the row, so the committed CHECK of `telegram_cards` stays as it is. An outbox row may carry the id.
     "CREATE TABLE interactions (
@@ -182,7 +182,7 @@ pub(super) const MIGRATIONS: &[&str] = &[
     ALTER TABLE interactions ADD COLUMN payload TEXT;",
     // The topic icon last set, as `Icon::code`. 0 means not known: the icon pass sets it at its next run.
     "ALTER TABLE telegram_topics ADD COLUMN icon INTEGER NOT NULL DEFAULT 0;",
-    // Channel tables (CHANNEL_PLAN slice S1): the four `telegram_*` tables get `channel_*` names and a `channel` column.
+    // Channel tables: the four `telegram_*` tables get `channel_*` names and a `channel` column.
     // Existing rows are Telegram rows. Renames rewrite the foreign keys that point at the tables. Indexes are
     // recreated under new names. `channel_state` holds one cursor row per channel: it is rebuilt, rows copied first.
     "ALTER TABLE telegram_cards RENAME TO channel_cards;
@@ -201,7 +201,7 @@ pub(super) const MIGRATIONS: &[&str] = &[
     ) STRICT;
     INSERT INTO channel_state (channel, next_offset) SELECT 'telegram', next_offset FROM telegram_state;
     DROP TABLE telegram_state;",
-    // Channel ids as text (CHANNEL_PLAN slice S2a). `chat_id`, `thread_id`, `message_id` become `area_ref`, `thread_ref`,
+    // Channel ids as text. `chat_id`, `thread_id`, `message_id` become `area_ref`, `thread_ref`,
     // `message_ref` TEXT, `next_offset` becomes the text `cursor`. An outbox 0 (none) becomes ''. Each table is
     // copied, dropped and renamed. The outbox goes first to a holding table without foreign keys: dropping `channel_cards`
     // then cannot null `card_id`. The outbox sequence is carried so a deleted top id is never reused.
@@ -288,11 +288,11 @@ pub(super) const MIGRATIONS: &[&str] = &[
     INSERT INTO channel_state_n (channel, cursor) SELECT channel, CAST(next_offset AS TEXT) FROM channel_state;
     DROP TABLE channel_state;
     ALTER TABLE channel_state_n RENAME TO channel_state;",
-    // Interaction ids as text, the `cleared` column, the `slack` source, `channel_seen` (CHANNEL_PLAN slice S2b).
+    // Interaction ids as text, the `cleared` column, the `slack` source, `channel_seen`.
     super::migration25::SQL,
     // The session title Claude reported, kept until the task is done or archived. NULL means none.
     "ALTER TABLE tasks ADD COLUMN pending_title TEXT;",
-    // The predictions: `bets` and `bet_forecasts`, as the Go original ends with them.
+    // The predictions: `bets` and `bet_forecasts`.
     super::migration27::SQL,
     // The star a person pinned on a task. RFC 3339 text. NULL means not starred.
     "ALTER TABLE tasks ADD COLUMN starred_at TEXT;",

@@ -1,12 +1,12 @@
-//! `lobstah maintain` (SPEC 68.13). The `stale`, `folders`, `index`, `links`, `bets`, `reminders` and `idle-sessions` phases are built.
+//! `lobstah maintain`. The `stale`, `folders`, `index`, `links`, `bets`, `reminders` and `idle-sessions` phases are built.
 //! A person runs it: no timer starts it.
 //!
-//! `--phase <name>` runs one phase. Repeat it to run several: they run in the order of the spec, each once. `--stale-after <days|duration>` sets the idle threshold, 21 days by default.
+//! `--phase <name>` runs one phase. Repeat it to run several: they run in the fixed order, each once. `--stale-after <days|duration>` sets the idle threshold, 21 days by default.
 //! `--json` prints one line: `{"started_at", "dry_run", "phases": {<name>: <result>}}`. The `stale`, `folders`, `index`
 //! and `links` results are `{"name", "outcome", "duration", "summary", "findings", "error"}` (empty fields left out).
 //! `reminders` and `idle-sessions` keep the daemon result. JSON escapes control characters.
 //! Text output: the digest of each new phase (`all`), the finding lines and the summary line of the others,
-//! then `skipped` on a dry run (the spec's outcome word).
+//! then `skipped` on a dry run.
 
 use std::error::Error;
 use std::io::Write;
@@ -34,7 +34,7 @@ type Failure = Box<dyn Error>;
 #[path = "maintain_cmd_bets.rs"]
 mod bets;
 
-/// The phases in the order of the spec.
+/// The phases in the fixed order.
 const PHASES: [&str; 8] = ["stale", "folders", "index", "links", "bets", "reminders", "idle-sessions", "topics"];
 
 /// The arguments of `maintain`.
@@ -65,11 +65,11 @@ pub struct MaintainCli {
 struct Plan {
     dry_run: bool,
     json: bool,
-    /// The phases named with `--phase`, in the order of the spec and each once. Empty means every phase.
+    /// The phases named with `--phase`, in the fixed order and each once. Empty means every phase.
     only: Vec<&'static str>,
     reminders: bool,
     idle: bool,
-    /// The topic sweep (SPEC 28). It prints only when it queued a close, or when `--phase topics` names it.
+    /// The topic sweep. It prints only when it queued a close, or when `--phase topics` names it.
     topics: bool,
 }
 
@@ -96,7 +96,7 @@ fn prompt_of(view: &Value) -> String {
     clean(view["prompt"].as_str().unwrap_or_default(), Highlight::Off)
 }
 
-/// The finding lines and the summary of the reminders phase (SPEC 68.13).
+/// The finding lines and the summary of the reminders phase.
 fn reminder_lines(got: &Value, dry_run: bool) -> Vec<String> {
     let (fired, recover, failed) = (titles(got, "fired"), titles(got, "needs_recover"), titles(got, "turn_failed"));
     let mut lines: Vec<String> = fired // no-mut: the rest is appended
@@ -125,7 +125,7 @@ fn reminder_lines(got: &Value, dry_run: bool) -> Vec<String> {
     lines
 }
 
-/// The finding lines and the summary of the idle-sessions phase (SPEC 68.13). Titles are cleaned.
+/// The finding lines and the summary of the idle-sessions phase. Titles are cleaned.
 fn idle_lines(got: &Value, dry_run: bool) -> Vec<String> {
     let stopped = titles(got, "stopped");
     let mut lines: Vec<String> = stopped // no-mut: the summary is appended

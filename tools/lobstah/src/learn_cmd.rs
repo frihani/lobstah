@@ -1,4 +1,4 @@
-//! `lobstah learn`: append one typed entry to the daily memory file of the agent workspace (SPEC 4.1.4).
+//! `lobstah learn`: append one typed entry to the daily memory file of the agent workspace.
 //!
 //! `execute` takes the workspace root and the local day as arguments. Only `run` reads the environment and the clock.
 
@@ -23,7 +23,7 @@ const MAX_CHARS: usize = 2000;
 const FILE_MODE: u32 = 0o600;
 const DIR_MODE: u32 = 0o700;
 
-/// The arguments of `learn`. The command reads its own flags so every error text is the Go text.
+/// The arguments of `learn`. The command reads its own flags.
 #[derive(Args, Debug)]
 #[command(disable_help_flag = true)]
 pub struct LearnArgs {

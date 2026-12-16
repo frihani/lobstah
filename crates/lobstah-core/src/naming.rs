@@ -14,7 +14,7 @@ pub fn short_id(id: &TaskId) -> ShortId {
     id.short_id()
 }
 
-/// The title used when nothing else is left (spec section 20, step 7).
+/// The title used when nothing else is left.
 pub fn untitled(short: &str) -> String {
     format!("Untitled task {short}")
 }
@@ -32,13 +32,13 @@ pub fn slug(title: &str, short: &str) -> String {
     if trimmed.is_empty() { slug(&untitled(short), short) } else { String::from(trimmed) }
 }
 
-/// Longest title in characters (spec section 20, step 6).
+/// Longest title in characters.
 pub const TITLE_MAX: usize = 72;
 
 /// How many numbered suffixes `unique_slug` tries before it gives up.
 const SLUG_TRIES: usize = 1000;
 
-/// Collapses whitespace and caps the title at [`TITLE_MAX`] characters (spec section 20, steps 1, 5, 6).
+/// Collapses whitespace and caps the title at [`TITLE_MAX`] characters.
 /// An empty result means the caller uses [`untitled`].
 pub fn clean_title(raw: &str) -> String {
     let joined = raw.split_whitespace().collect::<Vec<_>>().join(" ");

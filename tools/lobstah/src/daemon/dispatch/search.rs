@@ -1,4 +1,4 @@
-//! The `search.*` methods (SPEC 72.7). They take no task lock. The query text is never logged.
+//! The `search.*` methods. They take no task lock. The query text is never logged.
 
 use super::*;
 use lobstah_core::search::{self, Hit, TaskHit, TaskKey};

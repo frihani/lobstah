@@ -1,4 +1,4 @@
-//! The reopen card: the ported tests of the old tool file, on the neutral flow.
+//! The reopen card: tests on the neutral flow.
 
 use lobstah_core::input::Route;
 use lobstah_tasks::{AppError, CardRow, Sent};

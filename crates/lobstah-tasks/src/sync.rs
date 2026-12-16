@@ -1,7 +1,7 @@
-//! Sync: bring recorded runtime state in line with the live tmux sessions (SPEC section 78).
+//! Sync: bring recorded runtime state in line with the live tmux sessions.
 //!
-//! Built: tier 2 (rules 3 to 7, 15, 19) and tier 4 rule 11. Not built: tier 3 (no stored interactions or
-//! tool operations), tier 1 (no Telegram) and tier 4 rule 12 (no last activity time is stored).
+//! Built: the runtime check against tmux and the turn repair. Not built: stored interactions or
+//! tool operations, Telegram checks and the last activity time (none is stored).
 
 use crate::errors::AppError;
 use crate::ports::{LiveSession, RuntimeInfo, TaskRecord};
@@ -16,18 +16,18 @@ pub struct SyncReport {
     pub interrupted: Vec<TaskRecord>,
     /// Report-only warnings.
     pub contradictions: Vec<String>,
-    /// Short ids of tasks whose runtime write failed. They are skipped and not in `interrupted` (rule 15).
+    /// Short ids of tasks whose runtime write failed. They are skipped and not in `interrupted`.
     pub runtime_failed: Vec<String>,
-    /// Short ids of tasks whose turn write failed. The runtime is written and the task is reported (rule 19).
+    /// Short ids of tasks whose turn write failed. The runtime is written and the task is reported.
     pub turn_failed: Vec<String>,
 }
 
-/// The change tier 2 makes to one task.
+/// The change the runtime check makes to one task.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Fix {
     pub runtime: Runtime,
     pub recovery: Recovery,
-    /// The turn is cut off and becomes ERROR (rule 7).
+    /// The turn is cut off and becomes ERROR.
     pub stuck: bool,
 }
 
@@ -121,7 +121,7 @@ impl Tasks {
 
     /// Writes the runtime and recovery states, then ERROR for a stuck turn.
     ///
-    /// Returns whether the turn write went through (true when none was needed). A failed turn write is not an error (rule 19).
+    /// Returns whether the turn write went through (true when none was needed). A failed turn write is not an error.
     fn apply_fix(&self, task: &TaskRecord, fix: Fix) -> Result<bool, AppError> {
         let now = self.clock.now();
         let info = RuntimeInfo {

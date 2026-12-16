@@ -3,7 +3,7 @@
 //! A fat file (transitions up to 2037, as Debian and Ubuntu ship) gives the exact offset. A slim file lists
 //! transitions only up to about 2007. After its last transition, or when it lists none, the POSIX rule in the
 //! footer gives the offset (`hook_zone_rule.rs`). A footer that is empty or not supported gives the last type
-//! (the first type when none is listed). A missing or bad file means UTC, as in Go.
+//! (the first type when none is listed). A missing or bad file means UTC.
 
 use std::path::{Path, PathBuf};
 

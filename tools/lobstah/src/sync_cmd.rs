@@ -1,4 +1,4 @@
-//! `lobstah sync`: match recorded runtime state to the live tmux sessions (SPEC sections 32.4 and 78).
+//! `lobstah sync`: match recorded runtime state to the live tmux sessions.
 
 use std::error::Error;
 use std::io::Write;
@@ -35,7 +35,7 @@ fn task_lines(list: &Value) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// The text for a daemon result (SPEC 78.2 rules 3 to 8).
+/// The text for a daemon result.
 fn text(got: &Value) -> String {
     let dry = got["dry_run"].as_bool() == Some(true);
     let interrupted = task_lines(&got["interrupted"]);

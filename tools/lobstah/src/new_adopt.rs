@@ -1,4 +1,4 @@
-//! `lobstah new --resume <id>`: the task adopts an existing Claude session (PARITY C6.1).
+//! `lobstah new --resume <id>`: the task adopts an existing Claude session.
 
 use serde_json::{Value, json};
 

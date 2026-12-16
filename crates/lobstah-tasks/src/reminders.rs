@@ -1,4 +1,4 @@
-//! Reminders, part 1 (SPEC 68.2 to 68.4, 68.11, 68.12): create, list and cancel. Nothing fires and nothing is delivered.
+//! Reminders, part 1: create, list and cancel. Nothing fires and nothing is delivered.
 //!
 //! Lock order: the one `changing` lock, then the store's own lock. Create and cancel take `changing`. List does not.
 //! No prompt text ever reaches a log or a `Debug` print.
@@ -120,7 +120,7 @@ pub trait ReminderStore: Send + Sync {
     /// Fails with [`AppError::Storage`].
     fn mark_fired(&self, id: &str, via: &str, now: &str) -> Result<bool, AppError>;
 
-    /// Writes the `stop_when_idle` flag of the task (SPEC 68.9).
+    /// Writes the `stop_when_idle` flag of the task.
     ///
     /// # Errors
     ///
@@ -233,8 +233,8 @@ fn due_text(due_at: &str) -> Result<String, ReminderError> {
 }
 
 impl Tasks {
-    /// Creates a pending reminder for the task. The check order is the spec's: prompt, due time, selector, rule, task.
-    /// A due time in the past is accepted. Any lifecycle is accepted: firing reopens a done task (SPEC 68.8).
+    /// Creates a pending reminder for the task. The check order is: prompt, due time, selector, rule, task.
+    /// A due time in the past is accepted. Any lifecycle is accepted: firing reopens a done task.
     ///
     /// # Errors
     ///

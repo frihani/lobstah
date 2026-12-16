@@ -1,4 +1,4 @@
-//! The `queued_inputs` and `injection_markers` tables (SPEC 22, 23, 39).
+//! The `queued_inputs` and `injection_markers` tables.
 
 use super::SqliteStore;
 use lobstah_core::ids::TaskId;

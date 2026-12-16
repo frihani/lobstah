@@ -1,4 +1,4 @@
-//! The terminal layer (SPEC B9): raw mode, size and restore behind a small trait.
+//! The terminal layer: raw mode, size and restore behind a small trait.
 //! In raw mode `OPOST` is off, so every line ends with `\r\n`. A guard restores the terminal on drop.
 
 use std::io;

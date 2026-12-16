@@ -1,4 +1,4 @@
-//! Permission interactions: the use cases behind the `PermissionRequest` hook (SPEC 27).
+//! Permission interactions: the use cases behind the `PermissionRequest` hook.
 //! The wait itself is in the hook process. These calls return at once and hold the task guard only for a store write.
 
 use crate::errors::AppError;

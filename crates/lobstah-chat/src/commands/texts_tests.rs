@@ -1,4 +1,4 @@
-//! The fixed lines and the list shaping: the ported tests of the old `telegram_command.rs` and `telegram_restart.rs`.
+//! The fixed lines and the list shaping.
 
 use lobstah_core::channel::Outgoing;
 use lobstah_tasks::AppError;

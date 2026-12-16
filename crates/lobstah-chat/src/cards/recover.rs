@@ -1,4 +1,4 @@
-//! The recover list and the recover card (SPEC 28, 33): a list of interrupted tasks and a card with three buttons.
+//! The recover list and the recover card: a list of interrupted tasks and a card with three buttons.
 //!
 //! The card is stored with kind `run` and payload `recover-card`. A tap is checked with no write, taken atomically,
 //! its buttons cleared, and only then acted on. The unlocked recovery read is a fast path only. Mark Done runs the
@@ -50,7 +50,7 @@ pub const LIST_MAX: usize = 20;
 pub enum MarkDone {
     /// The task is done. The line says whether this tap changed it.
     Done(&'static str),
-    /// The task no longer waits for a recovery decision.
+    /// The task does not wait for a recovery decision.
     NotNeeded,
     /// The use case failed. The line says why.
     Failed(&'static str),

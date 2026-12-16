@@ -1,4 +1,4 @@
-//! The `bets` phase of `lobstah maintain` (SPEC 68.13, PARITY C5): open predictions past their date.
+//! The `bets` phase of `lobstah maintain`: open predictions past their date.
 //!
 //! It only reads `bet.list`. It never settles a bet: time must not write an outcome.
 
@@ -24,7 +24,7 @@ fn plural(n: i64, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
 
-/// How long ago, in the words of the Go `humanAge`.
+/// How long ago.
 fn age(secs: i64) -> String {
     let (days, hours, mins) = (secs / DAY, secs / HOUR, secs / MINUTE);
     if days >= 14 {

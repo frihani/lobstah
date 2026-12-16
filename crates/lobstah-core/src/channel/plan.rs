@@ -1,4 +1,4 @@
-//! The text of a plan approval card (SPEC 27, 46). The plan is redacted first, then cut to fit one message.
+//! The text of a plan approval card. The plan is redacted first, then cut to fit one message.
 
 use alloc::string::String;
 use alloc::vec::Vec;

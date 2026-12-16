@@ -32,7 +32,7 @@ const PING_LIMIT: Duration = Duration::from_secs(1);
 const UNIT: &str = "lobstah.service";
 const LABEL: &str = "com.lobstah.daemon";
 /// Commands that start a daemon first. `find`, `maintain`, `doctor`, `hook`, `setup`, `import`, `run`,
-/// `runtime`, `daemon`, `restart` and `version` do not, as in the Go build.
+/// `runtime`, `daemon`, `restart` and `version` do not.
 const WANTS_DAEMON: [&str; 20] = [
     "new",
     "lead",

@@ -1,10 +1,10 @@
-//! The `ExitPlanMode` answer of the `PermissionRequest` hook (SPEC 27).
+//! The `ExitPlanMode` answer of the `PermissionRequest` hook.
 //!
-//! Contract with Claude Code, from the Go original `internal/interaction/interaction.go`: `ApprovePlan` (lines 197 to
-//! 208) builds a `PermissionRequest` output whose `decision` has `behavior: "allow"`, `updatedInput` (the tool's own
-//! input, line 202) and `updatedPermissions` with one entry `{type: "setMode", mode: "default", destination:
-//! "session"}` (line 204). The plan text is `input["plan"]` (line 267) and the path is `input["planFilePath"]`
-//! (line 272). An approve is printed from this process's own stdin input. Every other outcome prints nothing.
+//! Contract with Claude Code: an approve prints a `PermissionRequest` output whose `decision` has
+//! `behavior: "allow"`, `updatedInput` (the tool's own input) and `updatedPermissions` with one entry
+//! `{type: "setMode", mode: "default", destination: "session"}`. The plan text is `input["plan"]` and
+//! the path is `input["planFilePath"]`.
+//! The output is built from this process's own stdin input. Every other outcome prints nothing.
 
 use std::path::Path;
 use std::time::Duration;

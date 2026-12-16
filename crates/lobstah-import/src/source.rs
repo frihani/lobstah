@@ -167,7 +167,7 @@ fn telegram(conn: &Connection) -> rusqlite::Result<(Vec<GoTopic>, Option<String>
     Ok((topics, offset))
 }
 
-/// Reads the open copy. `None` when the file is not an original lobstah database.
+/// Reads the open copy. `None` when the file is not a Go-version database.
 fn query(conn: &Connection) -> rusqlite::Result<Option<Snapshot>> {
     let app: i64 = conn.query_row("PRAGMA application_id", [], |r| r.get(0))?;
     let mut names = conn.prepare("SELECT name FROM sqlite_master WHERE type = 'table'")?; // no-mut: query_map needs &mut Statement
@@ -284,7 +284,7 @@ fn open_copy(scratch: &Scratch, files: &[Option<Vec<u8>>; 3]) -> Result<Connecti
 ///
 /// # Errors
 ///
-/// Fails when the source is missing, is not SQLite, is not an original lobstah database, cannot be read or changed during the read.
+/// Fails when the source is missing, is not SQLite, is not a Go-version database, cannot be read or changed during the read.
 pub fn read(from: &Path, state_dir: &Path) -> Result<Snapshot, ImportError> {
     let files = read_files(from).map_err(|e| {
         let kind =

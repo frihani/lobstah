@@ -1,4 +1,4 @@
-//! The search index tables (SPEC 72.4): the FTS5 rows, the turn record, the file record and the state record.
+//! The search index tables: the FTS5 rows, the turn record, the file record and the state record.
 //! Every method is one transaction. The text is stored as received (decision 27) and never logged.
 
 use super::{SearchDb, SqliteStore};
@@ -6,7 +6,7 @@ use lobstah_core::search::{self, IndexRow, Kind};
 use lobstah_tasks::{AppError, Delta, DocRows, Found, IndexState, SearchStore, StoreFail, TurnData, TurnSource};
 use rusqlite::{Connection, Transaction, TransactionBehavior, params, params_from_iter};
 
-/// Finished turns of existing tasks. A turn with no task has no row (72.3 rule 4).
+/// Finished turns of existing tasks. A turn with no task has no row.
 const FINISHED: &str = "SELECT t.id, t.task_id, k.title, t.prompt, t.reply, t.started_at, t.ended_at
     FROM turns t JOIN tasks k ON k.id = t.task_id WHERE t.state <> 'IN_PROGRESS'";
 
@@ -125,8 +125,8 @@ pub(super) fn fail(e: &rusqlite::Error) -> StoreFail {
     }
 }
 
-/// Document frequency, as Go `TermDocFreq`: every row that matches the term as one quoted phrase.
-/// A double quote inside the term is doubled, so the phrase cannot end early. Go does not escape, and its terms hold none.
+/// Document frequency: every row that matches the term as one quoted phrase.
+/// A double quote inside the term is doubled, so the phrase cannot end early.
 fn term_rows(conn: &Connection, term: &str) -> Result<u64, StoreFail> {
     let phrase = format!("\"{}\"", term.replace('"', "\"\""));
     let n: i64 = conn

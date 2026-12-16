@@ -2,7 +2,7 @@
 //!
 //! Hook events are the only source of truth about what Claude does.
 //! The command always exits 0, so a broken daemon never blocks Claude.
-//! `SessionStart` and the first `UserPromptSubmit` get hook output from the daemon reply (SPEC 15, 21):
+//! `SessionStart` and the first `UserPromptSubmit` get hook output from the daemon reply:
 //! the agent snapshot, the session title and the task folder, as `additionalContext`. `Stop` has none.
 
 use std::ffi::OsString;

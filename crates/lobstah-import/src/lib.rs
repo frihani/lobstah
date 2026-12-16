@@ -1,4 +1,5 @@
-//! The one-time import of an original lobstah database: plan in memory, then print or apply.
+//! The one-time import of a Lobstah database: plan in memory, then print or apply.
+//! "Go" in this crate names the source format: the database of the earlier Go version of Lobstah.
 
 mod bets;
 mod chat;
@@ -43,7 +44,7 @@ pub enum Chat {
 }
 
 pub struct Options {
-    /// The original database file.
+    /// The database file of the earlier Go version.
     pub from: PathBuf,
     /// The target state directory. The import writes `state.db` here.
     pub state_dir: PathBuf,

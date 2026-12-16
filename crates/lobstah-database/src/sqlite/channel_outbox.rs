@@ -1,4 +1,4 @@
-//! The `channel_outbox` table (TELEGRAM_PLAN slice T3). The outbox holds redacted text only:
+//! The `channel_outbox` table. The outbox holds redacted text only:
 //! every write takes an [`Outgoing`]. Times are Unix milliseconds. The table cascades with the task.
 
 use super::SqliteStore;
@@ -8,7 +8,7 @@ use lobstah_core::channel::ids::{AreaId, ChannelName, ThreadId};
 use lobstah_tasks::{AppError, ChannelOutbox, Enqueued, NewRows, OutboxRow, RowCard, Target};
 use rusqlite::{OptionalExtension, params};
 
-/// The most queued messages one task keeps (SPEC 81.4 rule 4). A message is one group of chunk rows.
+/// The most queued messages one task keeps. A message is one group of chunk rows.
 /// A full queue drops its oldest whole message of plain text. A topic-state row is never dropped for the cap.
 pub const OUTBOX_CAP_PER_TASK: usize = 200;
 /// The most sent rows kept per channel, for the event key check.

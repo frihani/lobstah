@@ -1,11 +1,11 @@
-//! Reminder firing (SPEC 68.8, 68.10) and the `stop_when_idle` flag (SPEC 68.9 rules 1 and 2). Only `fire_due` calls it.
+//! Reminder firing and the `stop_when_idle` flag. Only `fire_due` calls it.
 //!
 //! Lock order: the one `changing` lock, taken per reminder, then the store's own lock.
 //! The reminder is re-read under the lock first. A cancelled or fired one is skipped before any write.
 //! Write order, because delivery is at most once (see `deliver.rs`): reopen if done, then the conditional fired mark,
 //! then the queue write, then the paste or the resume. A daemon stop after the mark and before the queue write loses
-//! the prompt. It never delivers twice, because a fired reminder never fires again. This is the opposite of the
-//! spec text "queue first, then mark", which would deliver twice if the daemon stopped between the two writes.
+//! the prompt. It never delivers twice, because a fired reminder never fires again. The reverse order, "queue first,
+//! then mark", would deliver twice if the daemon stopped between the two writes.
 //! The queue has room (checked under the lock) before the mark, so a full queue leaves the reminder pending.
 //! A resume is ready at the own-session `SessionStart` hook: `after_start` pastes a queued reminder then, and no timer runs.
 //! No reminder text reaches a log or an error.
@@ -45,7 +45,7 @@ enum Outcome {
 }
 
 impl Tasks {
-    /// Fires the pending reminders that are due at `now`, oldest first, at most [`FIRE_BATCH_MAX`]. See SPEC 68.8.
+    /// Fires the pending reminders that are due at `now`, oldest first, at most [`FIRE_BATCH_MAX`].
     /// With `dry_run` it classifies and writes nothing. One failing reminder is logged and skipped.
     ///
     /// # Errors
@@ -83,7 +83,7 @@ impl Tasks {
         Ok(report)
     }
 
-    /// One reminder, under the lock. `None` means skipped: the reminder is no longer pending or the mark lost a race.
+    /// One reminder, under the lock. `None` means skipped: the reminder is not pending or the mark lost a race.
     fn fire_one(&self, row: &ReminderRow, now: &str, dry_run: bool) -> Result<Option<(Outcome, TaskRecord)>, AppError> {
         let Some(fresh) = self.still_pending(row)? else {
             return Ok(None);
@@ -131,7 +131,7 @@ impl Tasks {
         Ok(Some((Outcome::Fired(via), task)))
     }
 
-    /// The one-time nudge (SPEC 68.8). Once the notifier queued it, the adapter sets `stuck_notified_at`.
+    /// The one-time nudge. Once the notifier queued it, the adapter sets `stuck_notified_at`.
     /// A row that has the mark sends nothing. The notifier sends nothing for a task with no topic, so the next run retries.
     fn nudge(&self, row: &ReminderRow, task: &TaskRecord, reason: &str) {
         if row.stuck_notified_at.is_empty() {
@@ -197,7 +197,7 @@ impl Tasks {
         })
     }
 
-    /// On `UserPromptSubmit`: a prompt that is not a reminder means a person works in the session (SPEC 68.9 rule 2).
+    /// On `UserPromptSubmit`: a prompt that is not a reminder means a person works in the session.
     pub(crate) fn clear_idle_flag(&self, task: &TaskRecord, source: Option<&str>) {
         if source != Some("reminder") && self.store.stop_when_idle(&task.id) == Ok(true) {
             self.store.set_stop_when_idle(&task.id, false).ok();
@@ -207,7 +207,7 @@ impl Tasks {
     /// On the own-session `SessionStart`: schedules the paste of the head if it is a reminder or a Telegram prompt.
     /// A Telegram row never sets `stop_when_idle`: the first prompt is a normal prompt, and `clear_idle_flag` clears the flag when it submits.
     /// The paste runs after the hook reply (see `delayed`).
-    /// A resume never resends the first prompt (DECISIONS 25), so the queue holds the only prompt to send.
+    /// A resume never resends the first prompt, so the queue holds the only prompt to send.
     pub(crate) fn after_start(&self, task: &TaskRecord, before: States, next: States) -> States {
         let clean =
             task.lifecycle == Lifecycle::Open && recovery_after_hook(task.recovery, next.runtime) == Recovery::None;

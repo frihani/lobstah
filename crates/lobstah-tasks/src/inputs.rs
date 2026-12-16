@@ -1,4 +1,4 @@
-//! The stored input queue and the injection markers (SPEC 22, 23, 39). Rows and the store port.
+//! The stored input queue and the injection markers. Rows and the store port.
 //!
 //! The marker holds the normalized text itself, not a hash: the workspace has no SHA-256 crate.
 //! The match is exact. No text ever reaches a log, a `Debug` print or an error.

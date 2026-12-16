@@ -1,9 +1,9 @@
-//! The class of a send failure: retry, topic gone, ignore or drop (SPEC 81.4 rule 9, SPEC 48).
-//! SPEC 81.4 does not define the classification. The table below is ours.
+//! The class of a send failure: retry, topic gone, ignore or drop.
+//! The table below defines the classification.
 
-/// The Bot API texts that mean a topic no longer exists. Compared ignoring case.
+/// The Bot API texts that mean a topic is gone. Compared ignoring case.
 /// `MESSAGE THREAD NOT FOUND` is the `sendMessage` answer and `TOPIC_ID_INVALID` the `editForumTopic` answer.
-/// Both come from the Go original. `TOPIC_DELETED` is our addition and is not verified against Telegram.
+/// `TOPIC_DELETED` is not verified against Telegram.
 pub const TOPIC_GONE_TEXTS: [&str; 3] = ["MESSAGE THREAD NOT FOUND", "TOPIC_ID_INVALID", "TOPIC_DELETED"];
 /// The text of a close or reopen that asks for the state a topic already has. It counts as success.
 const NOT_MODIFIED: &str = "TOPIC_NOT_MODIFIED";

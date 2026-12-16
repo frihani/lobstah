@@ -1,4 +1,4 @@
-//! The "Earlier work that matches this" block of a `UserPromptSubmit` hook (A1), as the Go build does.
+//! The "Earlier work that matches this" block of a `UserPromptSubmit` hook.
 //!
 //! The budget is a checked deadline: it is read before each store call and once at the end. A running
 //! query is not cancelled, so the worst case is the budget plus one store call. No call refreshes the index,

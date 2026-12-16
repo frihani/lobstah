@@ -4,7 +4,7 @@ use crate::{AppError, TaskRecord, Tasks};
 
 impl Tasks {
     /// Stars (`on`) or unstars the task that `selector` matches. `now` is the star time. `updated_at` does not change.
-    /// Starring a starred task replaces the time, as Go `SetTaskStarred` does.
+    /// Starring a starred task replaces the time.
     ///
     /// # Errors
     ///

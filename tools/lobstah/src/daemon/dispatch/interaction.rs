@@ -1,4 +1,4 @@
-//! The `interaction.open` and `interaction.outcome` methods (SPEC 27). No tool input is logged.
+//! The `interaction.open` and `interaction.outcome` methods. No tool input is logged.
 
 use super::*;
 use lobstah_tasks::Outcome;

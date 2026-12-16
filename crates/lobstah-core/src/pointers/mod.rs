@@ -1,4 +1,4 @@
-//! Pointers to earlier work (PARITY_SPEC A1, rules 9 to 23): the pure half of the Go `internal/app/pointers.go`.
+//! Pointers to earlier work: the pure half.
 //!
 //! The caller owns the clock, the index and the config gate. Nothing here does IO.
 
@@ -15,7 +15,7 @@ mod tests;
 pub const BUDGET_MS: u64 = 250;
 /// Most lines in the block.
 pub const MAX_POINTERS: usize = 3;
-/// Fewest terms worth a search (rule 13).
+/// Fewest terms worth a search.
 pub const MIN_TERMS: usize = 2;
 /// Most terms read from a prompt.
 pub const MAX_TERMS: usize = 8;
@@ -23,7 +23,7 @@ pub const MAX_TERMS: usize = 8;
 pub const TERM_FRACTION_DIVISOR: u64 = 10;
 /// Most terms in the AND query.
 pub const AND_TERMS: usize = 3;
-/// Fewest terms that may reach the AND query (rule 16).
+/// Fewest terms that may reach the AND query.
 pub const MIN_AND_TERMS: usize = 2;
 /// Rows to ask the index for: `MAX_POINTERS` plus two spare.
 pub const SEARCH_LIMIT: usize = MAX_POINTERS + 2;
@@ -33,7 +33,7 @@ const HEADER: &str = "## Earlier work that matches this\n\
 Task folders whose text matches what you were just asked. Nobody has read\n\
 them yet, and they may be irrelevant. Open one only if it looks useful.\n\n";
 
-/// Words too common to discriminate (rule 12).
+/// Words too common to discriminate.
 const STOPWORDS: [&str; 49] = [
     "the", "and", "for", "with", "that", "this", "from", "have", "has", "was", "are", "you", "our", "can", "not",
     "but", "all", "any", "get", "let", "lets", "please", "need", "want", "would", "should", "could", "what", "when",
@@ -53,7 +53,7 @@ fn is_word_char(c: char) -> bool {
     c.is_alphabetic() || c.is_numeric() || c == '-' || c == '_'
 }
 
-/// The words of a prompt worth searching for (rules 9 to 12). At most [`MAX_TERMS`], in prompt order.
+/// The words of a prompt worth searching for. At most [`MAX_TERMS`], in prompt order.
 #[must_use]
 pub fn terms(prompt: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new(); // no-mut: filled word by word
@@ -62,7 +62,7 @@ pub fn terms(prompt: &str) -> Vec<String> {
             break;
         }
         let word = field.trim_matches(['-', '_']).to_lowercase();
-        // Byte length, as Go `len(word)`.
+        // Byte length.
         if word.len() < 4 || STOPWORDS.contains(&word.as_str()) || out.contains(&word) {
             continue;
         }
@@ -73,20 +73,20 @@ pub fn terms(prompt: &str) -> Vec<String> {
     out
 }
 
-/// True when a term list is long enough to search (rules 13 and 16).
+/// True when a term list is long enough to search.
 #[must_use]
 pub fn enough(terms: &[String]) -> bool {
     terms.len() >= MIN_TERMS
 }
 
-/// [`terms`], or `None` when fewer than [`MIN_TERMS`] remain (rule 13).
+/// [`terms`], or `None` when fewer than [`MIN_TERMS`] remain.
 #[must_use]
 pub fn usable_terms(prompt: &str) -> Option<Vec<String>> {
     Some(terms(prompt)).filter(|t| enough(t))
 }
 
 /// The most rows a term may match: `max(1, floor(index_size / 10))`.
-/// Go computes `int(float64(size) * 0.10)`. The double 0.1 is above one tenth, so the product never rounds below
+/// The code computes `int(float64(size) * 0.10)`. The double 0.1 is above one tenth, so the product never rounds below
 /// an integer, and the floor equals integer division by 10.
 #[must_use]
 pub const fn ceiling(index_size: u64) -> u64 {
@@ -94,7 +94,7 @@ pub const fn ceiling(index_size: u64) -> u64 {
     if c < 1 { 1 } else { c }
 }
 
-/// Keeps the terms that discriminate, rarest first, at most [`AND_TERMS`] (rules 15 and 16).
+/// Keeps the terms that discriminate, rarest first, at most [`AND_TERMS`].
 /// `counted` holds `(term, document frequency)`. The caller leaves out a term whose lookup failed.
 /// Returns `None` when the index is empty or fewer than [`MIN_AND_TERMS`] remain.
 #[must_use]
@@ -109,15 +109,15 @@ pub fn distinctive(counted: &[(String, u64)], index_size: u64) -> Option<Vec<Str
     (out.len() >= MIN_AND_TERMS).then_some(out)
 }
 
-/// The FTS5 query: each term a quoted phrase, joined with ` AND ` (rule 17).
-/// A term holds only letters, digits, `-` and `_`, so no double quote can reach the phrase. Go does not escape either.
+/// The FTS5 query: each term a quoted phrase, joined with ` AND `.
+/// A term holds only letters, digits, `-` and `_`, so no double quote can reach the phrase.
 #[must_use]
 pub fn query(terms: &[String]) -> String {
     let quoted: Vec<String> = terms.iter().map(|t| format!("\"{t}\"")).collect();
     quoted.join(" AND ")
 }
 
-/// The context block (rules 19 to 23), or `None` when no hit qualifies.
+/// The context block, or `None` when no hit qualifies.
 /// A hit counts when its kind is `doc`, its path is not empty, and its path does not start with `task_path`
 /// (the check is off when `task_path` is empty). No trailing newline.
 #[must_use]

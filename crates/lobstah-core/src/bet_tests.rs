@@ -1,4 +1,4 @@
-//! Scoring tests. The numbers are the ones of the Go tests in `internal/db/bets_test.go`.
+//! Scoring tests.
 
 use super::*;
 
@@ -22,7 +22,7 @@ fn one(list: &[Scored], domain: Domain) -> Calibration {
     calibrations(list).into_iter().find(|c| c.domain == domain).unwrap()
 }
 
-/// Go `TestCalibrationScoresBrier`: risk calls 0.9 held and 0.8 missed, plus one open architecture call.
+/// Brier score of two risk calls plus one open architecture call.
 #[test]
 fn test_calibration_scores_brier() {
     let list = [
@@ -41,7 +41,7 @@ fn test_calibration_scores_brier() {
     assert_eq!(calibrations(&list).len(), 2, "effort has nothing and is dropped");
 }
 
-/// Go `TestBrierEnds`.
+/// Brier scores at the ends: sure calls that hold, and sure calls that miss.
 #[test]
 fn test_brier_ends() {
     for (conf, held, want) in [(0.99, true, 0.0001), (0.99, false, 0.9801), (0.5, true, 0.25)] {
@@ -50,7 +50,7 @@ fn test_brier_ends() {
     }
 }
 
-/// Go `TestTimeWeightedBrierRewardsUpdatingEarly`: 0.3 on day 0, then 0.9, settled on day 30 as held.
+/// A bet that moves 0.3 on day 0, then 0.9, and settles on day 30 as held.
 fn moved_on(day: f64) -> Calibration {
     let d = 86_400.0;
     let path = alloc::vec![Forecast { confidence: 0.3, at: 0.0 }, Forecast { confidence: 0.9, at: day * d }];
@@ -75,7 +75,7 @@ fn test_time_weighted_brier_rewards_updating_early() {
     assert_eq!((early.revised, late.revised), (1, 1));
 }
 
-/// Go `TestUnrevisedBetScoresAsPlainSquaredError`.
+/// A bet never revised scores as plain squared error.
 #[test]
 fn test_unrevised_bet_scores_as_plain_squared_error() {
     let mut bet = plain(Domain::Effort, 0.8, Some(false)); // no-mut: set below
@@ -94,7 +94,7 @@ fn three_settled_bets_give_exact_brier_final_said_and_actual() {
         plain(Domain::Risk, 0.6, Some(true)),
     ];
     let risk = one(&list, Domain::Risk);
-    // (0.01 + 0.49 + 0.16) / 3
+    // / 3
     assert!(near(risk.brier, 0.22) && near(risk.final_brier, 0.22));
     assert!(near(risk.mean_confidence, 0.7333333333333333));
     assert!(near(risk.accuracy, 2.0 / 3.0));

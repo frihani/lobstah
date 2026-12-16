@@ -1,4 +1,4 @@
-//! The preview pane (SPEC B7). Pure: `frame` draws one string, `step` applies one key. The terminal loop is in
+//! The preview pane. Pure: `frame` draws one string, `step` applies one key. The terminal loop is in
 //! `run`. Counts are runes. Scroll keys: PageUp, PageDown, Up, Down, Home, End; `/` and `?` search, `n` and `N`
 //! jump; Esc, Ctrl-C or Space go back to the list; Enter resumes the task.
 

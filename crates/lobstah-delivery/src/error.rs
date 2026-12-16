@@ -11,7 +11,7 @@ pub enum DeliveryError {
         /// How long to wait before the next try.
         after_ms: u64,
     },
-    /// The surface or message no longer exists.
+    /// The surface or message is gone.
     Gone,
     /// The state asked for is already in place. The caller counts the call as done.
     Unchanged,

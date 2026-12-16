@@ -1,4 +1,4 @@
-//! Ctrl-R: rename the task under the cursor in place (B8). Enter saves, Esc and Ctrl-C leave with no call.
+//! Ctrl-R: rename the task under the cursor in place. Enter saves, Esc and Ctrl-C leave with no call.
 //! An empty or unchanged title makes no call. A daemon error shows one line and the edit stays open.
 
 use serde_json::json;

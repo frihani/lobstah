@@ -1,4 +1,4 @@
-//! Rules 9 to 23 of PARITY_SPEC A1. Cases marked "Go" come from `internal/app/pointers_test.go`.
+//! Tests for the earlier-work pointer rules.
 
 use super::*;
 use alloc::borrow::ToOwned;
@@ -38,7 +38,7 @@ fn rule10_reads_at_most_eight() {
 #[test]
 fn rule11_drops_short_by_bytes() {
     assert_eq!(terms("abc abcd"), s(&["abcd"]));
-    // Two letters, four bytes: Go keeps it.
+    // Two letters, four bytes: it is kept.
     assert_eq!(terms("éé"), s(&["éé"]));
 }
 
@@ -118,7 +118,7 @@ fn rule16_fewer_than_two_gives_none() {
 
 #[test]
 fn rule15_ceiling_boundary_table() {
-    // Go: int(float64(n) * 0.10), at least 1. Checked against Python floats for n up to 20 million.
+    // Rule: int(float64(n) * 0.10), at least 1. Checked against Python floats for n up to 20 million.
     let table = [(0, 1), (1, 1), (9, 1), (10, 1), (19, 1), (20, 2), (99, 9), (100, 10), (101, 10), (1_000, 100)];
     for (size, want) in table {
         assert_eq!(ceiling(size), want, "size {size}");
@@ -185,7 +185,7 @@ fn rule22_line_shape() {
 #[test]
 fn rule23_acceptance8_block_matches_go_byte_for_byte() {
     let hits = [doc("Title one", "/t/one/doc.md"), doc("Title two", "/t/two/doc.md")];
-    // The fixture is built from the Go literals by script.
+    // The fixture is built from literals by script.
     assert_eq!(block(&hits, "/t/me").as_deref(), Some(include_str!("golden_block.txt")));
     assert!(!include_str!("golden_block.txt").ends_with('\n'));
 }

@@ -4,7 +4,7 @@
 
 use alloc::string::String;
 
-/// The template when the config has none. Spec section 11.
+/// The template when the config has none.
 pub const DEFAULT_TEMPLATE: &str = "{date}-{slug}";
 
 /// The longest name a folder can have on common file systems.
@@ -75,7 +75,7 @@ pub fn render(template: &str, created_at: &str, slug: &str) -> Result<String, &'
     Ok(name)
 }
 
-/// Checks a template with a sample time and slug. The template must hold `{slug}`, as in the Go original.
+/// Checks a template with a sample time and slug. The template must hold `{slug}`.
 ///
 /// # Errors
 ///

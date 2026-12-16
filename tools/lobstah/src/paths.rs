@@ -64,7 +64,7 @@ impl Dirs {
     /// `~/.local/state/lobstah`.
     ///
     /// An override may start with `~/` or be `~`. Any other relative override is an error.
-    /// A relative `XDG_*` value is ignored, as the XDG spec says. An empty override is unset.
+    /// A relative `XDG_*` value is ignored. An empty override is unset.
     ///
     /// # Errors
     ///

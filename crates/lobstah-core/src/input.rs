@@ -1,4 +1,4 @@
-//! Input routing (SPEC 22) and the injection marker text (SPEC 23). Pure rules: no IO, no clock.
+//! Input routing and the injection marker text. Pure rules: no IO, no clock.
 
 use crate::recur::parse_due;
 use crate::state::{Recovery, Runtime, Turn};
@@ -8,7 +8,7 @@ use alloc::string::String;
 /// Most pending inputs one task holds. A send past it is refused.
 pub const QUEUE_MAX: usize = 100;
 
-/// Seconds a marker lives. The spec says "short"; this build uses 10 minutes.
+/// Seconds a marker lives. It is 10 minutes.
 pub const MARKER_TTL_SECS: i64 = 600;
 
 /// Sources a queued input or a marker may carry.
@@ -45,7 +45,7 @@ impl Route {
     }
 }
 
-/// Picks the route. The first matching rule of SPEC 22 wins: done, interrupted work, no live runtime, then the turn.
+/// Picks the route. The first matching rule wins: done, interrupted work, no live runtime, then the turn.
 #[must_use]
 pub fn route(lifecycle: Lifecycle, recovery: Recovery, turn: Turn, runtime: Runtime) -> Route {
     if lifecycle != Lifecycle::Open {
@@ -88,7 +88,7 @@ const OPEN: &str = "<pasted_content id=\"";
 const CLOSE: &str = "</pasted_content>";
 
 /// Removes one `<pasted_content id="...">...</pasted_content>` envelope that wraps the whole text.
-/// Anything else is returned as is. The spec gives no exact form; this is the assumed one.
+/// Anything else is returned as is.
 #[must_use]
 pub fn strip_envelope(text: &str) -> &str {
     let trimmed = text.trim();

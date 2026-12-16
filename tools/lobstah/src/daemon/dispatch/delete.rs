@@ -1,4 +1,4 @@
-//! The `task.delete` method (SPEC section 31.1). The folder is never touched: this reads it only to report.
+//! The `task.delete` method. The folder is never touched: this reads it only to report.
 
 use super::*;
 

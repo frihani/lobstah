@@ -1,4 +1,4 @@
-//! The `reminder.create`, `reminder.list`, `reminder.cancel`, `reminder.fire_due` and `reminder.stop_idle` methods (SPEC 68.11, 68.12).
+//! The `reminder.create`, `reminder.list`, `reminder.cancel`, `reminder.fire_due` and `reminder.stop_idle` methods.
 //! No prompt text and no id text is logged.
 
 use super::*;
@@ -48,7 +48,7 @@ fn code_of(e: &ReminderError) -> ErrorCode {
     }
 }
 
-/// The reminder view (SPEC 68.12). A field that is empty is left out.
+/// The reminder view. A field that is empty is left out.
 fn view_json(item: &ReminderItem) -> Value {
     let r = &item.row;
     let mut out = json!({ // no-mut: optional fields follow
@@ -131,12 +131,12 @@ pub(super) fn fire_due_response(tasks: &Tasks, id: &str, params: &Value) -> Resp
     })
 }
 
-/// The topic sweep (SPEC 28). `queued` counts the closes handed to the send loop, which closes each topic later.
+/// The topic sweep. `queued` counts the closes handed to the send loop, which closes each topic later.
 pub(super) fn sweep_response(tasks: &Tasks, id: &str) -> Response {
     with_params(id, &json!({}), |_: FireParams| Ok(json!({"queued": tasks.sweep_topics()})))
 }
 
-/// The idle stop (SPEC 68.9, 68.11). The threshold comes from the daemon's own environment, never from the caller.
+/// The idle stop. The threshold comes from the daemon's own environment, never from the caller.
 /// `LOBSTAH_IDLE_STOP_SECS` is for the e2e harness. The client query runs on the daemon's tmux socket.
 pub(super) fn stop_idle_response(tasks: &Tasks, id: &str, params: &Value) -> Response {
     with_params(id, params, |p: FireParams| {

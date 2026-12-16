@@ -1,4 +1,4 @@
-//! `lobstah esc`: interrupt the current turn of a task (SPEC sections 31.3 and 77).
+//! `lobstah esc`: interrupt the current turn of a task.
 
 use std::error::Error;
 use std::io::{Read, Write};

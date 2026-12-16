@@ -1,4 +1,4 @@
-//! Active hand-over (SPEC 27): a card waits for a tap and the owner types at the terminal, so the card ends.
+//! Active hand-over: a card waits for a tap and the owner types at the terminal, so the card ends.
 //! The hook polls `interaction.outcome` twice a second. The check runs there, at most once a second per card.
 
 use super::*;

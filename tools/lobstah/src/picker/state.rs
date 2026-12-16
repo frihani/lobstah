@@ -1,6 +1,6 @@
 //! The picker state: the tasks, the filter, the scope and the cursor. Pure, no terminal.
 //! Every change returns a new value. A change of query or scope puts the cursor on row 0 and the
-//! focus on the input, as Go does (taskpicker.go:359-381).
+//! focus on the input.
 
 use super::filter::{Fields, Scope, filter_tasks};
 
@@ -113,7 +113,7 @@ impl State {
         Self { query, ..self }.reset()
     }
 
-    /// Toggles between open tasks and the wide scope. `include_done` limits the wide scope (B4 rule 3).
+    /// Toggles between open tasks and the wide scope. `include_done` limits the wide scope.
     #[must_use]
     pub fn with_scope_toggled(self) -> Self {
         let wide = if self.include_done { Scope::ByActivityWithDone } else { Scope::ByActivity };

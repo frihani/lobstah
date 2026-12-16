@@ -1,4 +1,4 @@
-//! `lobstah purge`: list the empty initiated tasks, ask, then delete them (SPEC section 31.2, first half).
+//! `lobstah purge`: list the empty initiated tasks, ask, then delete them.
 //!
 //! Two daemon calls, never one. The confirmed call sends the exact full ids it listed. Only this command calls
 //! `task.purge`. Old Telegram topics are not handled. Task folders are kept: the daemon removes rows and sessions.

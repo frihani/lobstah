@@ -79,7 +79,7 @@ struct Mem {
 }
 
 impl Mem {
-    /// Marks the folder of the task as adopted from the Go original.
+    /// Marks the folder of the task as adopted from an imported database.
     fn set_adopted(&self, id: &TaskId) {
         self.adopted.lock().unwrap().push(id.clone());
     }

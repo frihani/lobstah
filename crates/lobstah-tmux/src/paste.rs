@@ -18,7 +18,7 @@ use crate::wait::wait_for_exit;
 const CALL_LIMIT: Duration = Duration::from_secs(5);
 
 /// Pause between the paste and the Enter of a text paste. Claude's terminal UI can read an Enter that follows a
-/// bracketed paste at once as part of the paste. The text then sits in the input box unsent. Go sends it at once.
+/// bracketed paste at once as part of the paste. The text then sits in the input box unsent.
 pub const PASTE_SETTLE: Duration = Duration::from_millis(300);
 
 /// Longest line this layer sends, in bytes.

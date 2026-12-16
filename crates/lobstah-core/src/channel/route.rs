@@ -1,4 +1,4 @@
-//! The kinds and facts of one inbound update (SPEC 19, 22, 28). Pure: it reads kinds and ids, never a text.
+//! The kinds and facts of one inbound update. Pure: it reads kinds and ids, never a text.
 
 /// The kind of one update. Anything the bot does not use is `Other`, a channel post included.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

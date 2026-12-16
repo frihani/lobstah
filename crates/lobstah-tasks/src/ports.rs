@@ -153,7 +153,7 @@ pub trait TaskStore: Send + Sync + crate::idle::StoreParts {
     /// Fails with [`AppError::Storage`].
     fn task_paths(&self) -> Result<Vec<(TaskId, String)>, AppError>;
 
-    /// Imported tasks with no planned path, with the path the Go original kept. Empty when nothing was imported.
+    /// Imported tasks with no planned path, with the path the import recorded. Empty when nothing was imported.
     ///
     /// # Errors
     ///
@@ -162,7 +162,7 @@ pub trait TaskStore: Send + Sync + crate::idle::StoreParts {
         Ok(Vec::new())
     }
 
-    /// Stores the path of a task that has none, and marks the folder as adopted from the Go original.
+    /// Stores the path of a task that has none, and marks the folder as adopted from an imported database.
     ///
     /// # Errors
     ///
@@ -171,14 +171,14 @@ pub trait TaskStore: Send + Sync + crate::idle::StoreParts {
         Err(AppError::Storage)
     }
 
-    /// True when the folder of the task was adopted from the Go original. Every store must answer: there is no default.
+    /// True when the folder of the task was adopted from an imported database. Every store must answer: there is no default.
     ///
     /// # Errors
     ///
     /// Fails with [`AppError::NotFound`] or [`AppError::Storage`].
     fn is_adopted(&self, id: &TaskId) -> Result<bool, AppError>;
 
-    /// True when the task came from the Go import (it has a row in the import history). Every store must answer.
+    /// True when the task came from an import (it has a row in the import history). Every store must answer.
     ///
     /// # Errors
     ///
@@ -373,7 +373,7 @@ pub trait Tmux: Send + Sync {
 /// A key the daemon may press. The set is closed: tmux gets a fixed name, never text from a caller.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Key {
-    /// Control and C, the interrupt of section 31.3.
+    /// Control and C, the interrupt.
     CtrlC,
 }
 

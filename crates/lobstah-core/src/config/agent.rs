@@ -1,14 +1,14 @@
-//! The `agent:` block (SPEC 21). It sets what the session-start snapshot holds.
+//! The `agent:` block. It sets what the session-start snapshot holds.
 
 use alloc::string::String;
 
 use super::telegram::integer;
 use super::{Config, ConfigError, boolean, text};
 
-/// The default cap for `USER.md`, as in the Go build.
+/// The default cap for `USER.md`.
 pub const DEFAULT_USER_MAX_CHARS: i64 = 4000;
 
-/// The keys of the block, with the Go defaults.
+/// The keys of the block.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Agent {
     /// Overrides the workspace folder. `None` means `<config dir>/workspace`.
@@ -48,7 +48,7 @@ fn limit(key: &'static str, reason: &'static str) -> Result<(), ConfigError> {
     Err(ConfigError { key, line: 0, reason })
 }
 
-/// The checks across keys, as in the Go `Validate`. The caps matter only when identity is on.
+/// The checks across keys. The caps matter only when identity is on.
 pub(super) fn validate(a: &Agent) -> Result<(), ConfigError> {
     if a.daily_memory_days < 0 {
         return limit("agent.daily_memory_days", "the value must not be negative");

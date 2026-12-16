@@ -6,7 +6,7 @@ use crate::tasks::Tasks;
 use lobstah_core::folder;
 use lobstah_core::ids::TaskId;
 
-/// The Go default of `tasks.archive_dir`.
+/// The default of `tasks.archive_dir`.
 pub const DEFAULT_ARCHIVE: &str = "{tasks}/archive/{yyyy}";
 
 /// Tells whether a path is already taken on disk. The daemon passes an `lstat` check.
@@ -57,7 +57,7 @@ impl FolderPlan {
         Self { disk: Some(disk), always, ..self }
     }
 
-    /// Sets the `tasks.archive_dir` text. It only tells adoption where Go archived folders are.
+    /// Sets the `tasks.archive_dir` text. It only tells adoption where imported archived folders are.
     #[must_use]
     pub fn with_archive(self, archive: String) -> Self {
         Self { archive, ..self }

@@ -1,4 +1,4 @@
-//! Forum topic and message calls (T3). Plain text only: SPEC 52 and 81.4 name no parse mode, so none is sent.
+//! Forum topic and message calls. Plain text only: no parse mode is sent.
 
 use std::time::Duration;
 
@@ -10,7 +10,7 @@ use crate::cards::Button;
 use crate::client::{BotClient, BotTransport, result_of};
 use crate::error::TelegramError;
 
-/// The timeout of one send attempt (SPEC 81.4 rule 11).
+/// The timeout of one send attempt.
 pub const SEND_TIMEOUT: Duration = Duration::from_secs(30);
 /// The timeout of the icon calls. The icon is cosmetic and must not hold the send loop.
 pub const ICON_TIMEOUT: Duration = Duration::from_secs(5);
@@ -68,7 +68,7 @@ impl<T: BotTransport> BotClient<T> {
         self.call("editForumTopic", &body).map(|_| ())
     }
 
-    /// Sets the icon of a topic. An empty `icon_id` removes the icon (Go `SetTopicIcon`). The name is not sent.
+    /// Sets the icon of a topic. An empty `icon_id` removes the icon. The name is not sent.
     ///
     /// # Errors
     ///

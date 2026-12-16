@@ -33,7 +33,7 @@ pub const BACKOFF_CAP: Duration = Duration::from_secs(60);
 pub const RETRY_AFTER_CAP: Duration = Duration::from_secs(3600);
 /// The longest single rest step. It ends early on the stop flag.
 pub const STOP_STEP: Duration = Duration::from_millis(200);
-/// The one message a deleted task's surface gets. SPEC gives no wording.
+/// The one message a deleted task's surface gets.
 const FAREWELL_TEXT: &str = "This task was deleted.";
 /// The wait when nothing is queued. A wake ends it at once.
 const IDLE_WAIT: Duration = Duration::from_secs(3600);

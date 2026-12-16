@@ -1,4 +1,4 @@
-//! The text of the prediction commands: usage, one bet, the list and the score (PARITY C5).
+//! The text of the prediction commands: usage, one bet, the list and the score.
 
 use lobstah_core::bet::{NOISE_BELOW, percent};
 use serde_json::Value;

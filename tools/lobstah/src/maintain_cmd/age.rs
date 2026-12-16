@@ -29,7 +29,7 @@ pub(super) fn human_age(secs: i64) -> String {
     }
 }
 
-/// A duration as Go prints it, to whole milliseconds: `0s`, `250ms`, `1.5s`, `30m0s`, `2h0m0s`.
+/// A duration printed to whole milliseconds: `0s`, `250ms`, `1.5s`, `30m0s`, `2h0m0s`.
 pub(super) fn go_duration(millis: i64) -> String {
     let (sign, total) = if millis < 0 { ("-", millis.unsigned_abs()) } else { ("", millis.unsigned_abs()) };
     if total == 0 {
@@ -48,7 +48,7 @@ pub(super) fn go_duration(millis: i64) -> String {
     }
 }
 
-/// Reads a Go duration such as `168h`, `1h30m` or `1.5h` into milliseconds. `None` for any other text.
+/// Reads a duration such as `168h`, `1h30m` or `1.5h` into milliseconds. `None` for any other text.
 fn parse_go_duration(text: &str) -> Option<i64> {
     let (negative, body) = match text.as_bytes().first() {
         Some(b'-') => (true, text.get(1..)?),
@@ -65,7 +65,7 @@ fn parse_go_duration(text: &str) -> Option<i64> {
     Some(if negative { -total } else { total })
 }
 
-/// Milliseconds in one unit, for the units Go accepts and `maintain` needs.
+/// Milliseconds in one unit, for the units that `maintain` needs.
 fn unit_millis(unit: &str) -> Option<i64> {
     match unit {
         "ms" => Some(1),
@@ -102,8 +102,8 @@ fn units(rest: &str, acc: i64) -> Option<i64> {
     units(next, acc.checked_add(millis)?)
 }
 
-/// Reads `--stale-after`: a whole number of days (at least 1), or a Go duration of at least one hour.
-/// The result is in seconds. The errors carry the exact text of the original.
+/// Reads `--stale-after`: a whole number of days (at least 1), or a duration of at least one hour.
+/// The result is in seconds.
 pub(super) fn parse_stale_after(text: &str) -> Result<i64, String> {
     if let Ok(days) = text.parse::<i64>() {
         return match days.checked_mul(DAY) {

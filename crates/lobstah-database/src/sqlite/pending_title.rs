@@ -4,7 +4,7 @@ use lobstah_core::ids::TaskId;
 use lobstah_tasks::AppError;
 use rusqlite::{Connection, params};
 
-/// Stores the title. Empty text stores NULL, as the Go original does.
+/// Stores the title. Empty text stores NULL.
 pub(super) fn set(conn: &Connection, id: &TaskId, title: &str) -> Result<(), AppError> {
     let value = (!title.is_empty()).then_some(title);
     let sql = "UPDATE tasks SET pending_title = ?1 WHERE id = ?2";

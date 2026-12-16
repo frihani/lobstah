@@ -1,4 +1,4 @@
-//! `task.send_photo` (SPEC 79.2). The daemon reads the file, not the client (rule 8: only the path goes over RPC).
+//! `task.send_photo`. The daemon reads the file, not the client: only the path goes over RPC.
 //!
 //! The caption passes redaction and the 1024 unit cut. The photo bytes are not text and never pass redaction.
 //! Every check runs before the network call. No lock is held during the file read or the network call.
@@ -43,7 +43,7 @@ fn kind_of(meta: &std::fs::Metadata) -> Kind {
     }
 }
 
-/// The refusal for what stat found, or `None` when the file may be read. SPEC 79.2 rule 4.
+/// The refusal for what stat found, or `None` when the file may be read.
 fn stat_refusal(path: &str, kind: Kind, len: u64) -> Option<String> {
     if matches!(kind, Kind::Dir) {
         Some(format!("{path} is a directory"))

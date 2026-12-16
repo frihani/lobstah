@@ -1,7 +1,7 @@
-//! Idle-session stop (SPEC 68.9 rules 3 to 7) and the stored activity time. Only `reminder.stop_idle` stops here.
+//! Idle-session stop and the stored activity time. Only `reminder.stop_idle` stops here.
 //!
 //! The activity time is the last own-session hook event handled by `hook_event` (not `MessageDisplay`) or the last successful injection of `task.send`.
-//! The spec names the field but not the rule, so this is the smallest one. An empty or unreadable time is never a candidate.
+//! The stop rule is the smallest one that works. An empty or unreadable time is never a candidate.
 //! Lock order: the one `changing` lock, taken per task, then the store's own lock. The tmux client query runs under the lock.
 //! A task is stopped only after a second read under the lock. No title or prompt text reaches a log.
 
@@ -97,7 +97,7 @@ pub struct IdleStopped {
 }
 
 impl Tasks {
-    /// Stops the idle sessions that a reminder woke, at most [`IDLE_BATCH_MAX`] candidates. See SPEC 68.9.
+    /// Stops the idle sessions that a reminder woke, at most [`IDLE_BATCH_MAX`] candidates.
     /// Without a stored activity time older than `cfg.secs` a task is never touched.
     /// With `dry_run` it reports the same tasks and writes nothing. One failing task is logged and skipped.
     ///
@@ -124,7 +124,7 @@ impl Tasks {
         Ok(stopped)
     }
 
-    /// Every stored condition of rule 3. The live session itself is checked under the lock.
+    /// Every stored condition of the stop rule. The live session itself is checked under the lock.
     fn is_candidate(&self, task: &TaskRecord, now_secs: i64, limit: u64) -> bool {
         let limit = i64::try_from(limit).unwrap_or(i64::MAX);
         // The compare ignores the offset and the fraction: only the daemon writes this time, in UTC.

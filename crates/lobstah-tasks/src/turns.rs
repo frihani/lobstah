@@ -15,7 +15,7 @@ use std::sync::Mutex;
 /// Most bytes of a prompt or a reply the record keeps, cut on a character boundary.
 pub const TURN_TEXT_MAX: usize = 65536;
 
-/// Where a turn stands. The names are the spec's (section 72.3 and the Go original).
+/// Where a turn stands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TurnState {
     InProgress,

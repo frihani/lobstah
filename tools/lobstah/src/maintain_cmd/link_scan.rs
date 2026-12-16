@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-/// The longest run after the first character of a target: `{0,120}` in the original pattern.
+/// The longest run after the first character of a target: `{0,120}`.
 const TARGET_TAIL_MAX: usize = 120;
 /// How many dangling targets the report lists.
 pub(super) const TOP_DANGLING: usize = 10;

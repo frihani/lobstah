@@ -1,15 +1,15 @@
-//! Full-text search rules (SPEC section 72): which rows exist, how a query is rewritten, how hits rank and fold.
+//! Full-text search rules: which rows exist, how a query is rewritten, how hits rank and fold.
 //! No IO. The engine and the disk live in other crates.
 
 use alloc::borrow::ToOwned;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-/// Marker byte before a matched term (72.6, snippet rule 1).
+/// Marker byte before a matched term.
 pub const OPEN: char = '\u{1}';
 /// Marker byte after a matched term.
 pub const CLOSE: char = '\u{2}';
-/// Most bytes of a document the index reads (72.3 rule 7).
+/// Most bytes of a document the index reads.
 pub const DOC_MAX_BYTES: usize = 65536;
 /// Words of context in a snippet.
 pub const SNIPPET_TOKENS: u32 = 18;
@@ -43,7 +43,7 @@ impl Kind {
         [Self::Prompt, Self::Reply, Self::Doc].into_iter().find(|k| k.as_str() == text)
     }
 
-    /// The row weight (72.3).
+    /// The row weight.
     #[must_use]
     pub fn weight(self) -> f64 {
         match self {
@@ -75,7 +75,7 @@ impl core::fmt::Debug for IndexRow {
     }
 }
 
-/// Removes both marker bytes (72.3 rule 10).
+/// Removes both marker bytes.
 #[must_use]
 pub fn strip_markers(text: &str) -> String {
     text.chars().filter(|c| *c != OPEN && *c != CLOSE).collect()
@@ -90,7 +90,7 @@ fn row(kind: Kind, lineage: &str, title: &str, body: &str, path: &str, stamp: &s
     Some(IndexRow { kind, lineage: lineage.to_owned(), title, body, path: path.to_owned(), stamp: stamp.to_owned() })
 }
 
-/// The rows of one finished turn (72.3 rules 1, 3, 10). The caller skips `IN_PROGRESS` turns (rule 2).
+/// The rows of one finished turn. The caller skips `IN_PROGRESS` turns.
 /// The stamp is the end time, else the start time.
 #[must_use]
 pub fn turn_rows(task: &str, title: &str, prompt: &str, reply: &str, started: &str, ended: &str) -> Vec<IndexRow> {
@@ -101,20 +101,20 @@ pub fn turn_rows(task: &str, title: &str, prompt: &str, reply: &str, started: &s
         .collect()
 }
 
-/// The row of one document (72.3 rules 8, 10). `folder` is the cleaned folder path.
+/// The row of one document. `folder` is the cleaned folder path.
 #[must_use]
 pub fn doc_row(folder: &str, name: &str, path: &str, text: &str, modified_ns: i64) -> Option<IndexRow> {
     let stamp = rfc3339(modified_ns.div_euclid(1_000_000_000));
     row(Kind::Doc, folder, name, text, path, &stamp)
 }
 
-/// True for a folder name the index reads: not empty and not starting with a dot (72.3 rule 6).
+/// True for a folder name the index reads: not empty and not starting with a dot.
 #[must_use]
 pub fn is_doc_folder(name: &str) -> bool {
     !name.is_empty() && !name.starts_with('.')
 }
 
-/// True for a file name that matches `*.md` (72.3 rule 5).
+/// True for a file name that matches `*.md`.
 #[must_use]
 pub fn is_doc_file(name: &str) -> bool {
     name.ends_with(".md")
@@ -134,7 +134,7 @@ fn is_word(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
 
-/// Wraps each bare term with a non-word character in double quotes (72.6 rules 2 to 4).
+/// Wraps each bare term with a non-word character in double quotes.
 /// A trailing `*` stays outside. Quoted text, spaces, parentheses, commas and plain words pass through.
 #[must_use]
 pub fn rewrite_query(query: &str) -> String {
@@ -168,7 +168,7 @@ pub fn rewrite_query(query: &str) -> String {
     out
 }
 
-/// The invalid-request text for a query the engine rejects (72.6 rule 5). `detail` has no engine prefix.
+/// The invalid-request text for a query the engine rejects. `detail` has no engine prefix.
 #[must_use]
 pub fn invalid_message(query: &str, detail: &str) -> String {
     let quoted: String = query
@@ -190,19 +190,19 @@ pub fn engine_detail(message: &str) -> &str {
     message.strip_prefix("fts5: ").unwrap_or(message)
 }
 
-/// Rows to read from the engine before folding (72.6 ranking rule 3).
+/// Rows to read from the engine before folding.
 #[must_use]
 pub fn scan_rows(limit: usize) -> usize {
     limit.saturating_mul(25).max(200)
 }
 
-/// A limit of zero or less means the default (72.6 ranking rule 6).
+/// A limit of zero or less means the default.
 #[must_use]
 pub fn effective_limit(limit: Option<i64>, default: usize) -> usize {
     limit.and_then(|l| usize::try_from(l).ok()).filter(|l| *l > 0).unwrap_or(default)
 }
 
-/// The snippet text: the body match, else the title match, then folded onto one line (72.6 snippet rules 3 to 5).
+/// The snippet text: the body match, else the title match, then folded onto one line.
 /// Markers stay only when `highlight` is set.
 #[must_use]
 pub fn pick_snippet(body: &str, title: &str, highlight: bool) -> String {
@@ -240,7 +240,7 @@ fn sort_best<T>(list: &mut [T], score: impl Fn(&T) -> f64) {
     list.sort_by(|a, b| score(b).total_cmp(&score(a)));
 }
 
-/// Flips the sign, applies the weight, keeps the best row per lineage, sorts and cuts (72.6 ranking rules 1 to 7).
+/// Flips the sign, applies the weight, keeps the best row per lineage, sorts and cuts.
 /// A tie keeps the row seen first.
 #[must_use]
 pub fn rank(raw: Vec<RawHit>, limit: usize) -> Vec<Hit> {
@@ -284,7 +284,7 @@ pub struct TaskHit {
     pub score: f64,
 }
 
-/// Maps hits to tasks by id or cleaned folder path, drops the rest, keeps the best per task (72.7).
+/// Maps hits to tasks by id or cleaned folder path, drops the rest, keeps the best per task.
 /// A tie keeps the first seen.
 #[must_use]
 pub fn map_tasks(hits: &[Hit], tasks: &[TaskKey<'_>], limit: usize) -> Vec<TaskHit> {

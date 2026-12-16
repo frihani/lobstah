@@ -19,7 +19,7 @@ pub fn truncate(s: &str, n: usize) -> String {
 }
 
 /// The age from `since` to `now`, both in epoch seconds: `Ns` under a minute, `Nm` under an hour, `Nh` under a day, else `Nd`.
-/// The count is cut, not rounded. A `since` after `now` gives a negative seconds count, as in Go.
+/// The count is cut, not rounded. A `since` after `now` gives a negative seconds count.
 #[must_use]
 pub fn age(since: i64, now: i64) -> String {
     let d = now.saturating_sub(since);

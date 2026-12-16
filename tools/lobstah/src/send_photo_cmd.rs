@@ -1,4 +1,4 @@
-//! `lobstah send-photo <path> [caption]` (SPEC 79.3): send one image to the Telegram topic of this task.
+//! `lobstah send-photo <path> [caption]`: send one image to the Telegram topic of this task.
 
 use std::error::Error;
 use std::io::Write;
@@ -42,7 +42,7 @@ fn plan(words: &[String], cwd: &str) -> Result<(String, String), Failure> {
 ///
 /// # Errors
 ///
-/// Fails with the rule 2 text outside a managed terminal, the usage line without arguments, and the daemon error.
+/// Fails with the managed-terminal text outside a managed terminal, the usage line without arguments, and the daemon error.
 pub fn run(args: &PhotoArgs, env: &HookEnv, out: &mut impl Write) -> Result<(), Failure> {
     if env.task_id.is_empty() {
         return Err(OUTSIDE.into());

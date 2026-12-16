@@ -1,6 +1,6 @@
-//! The session-start snapshot (SPEC 21): who the agent is and what it remembers.
+//! The session-start snapshot: who the agent is and what it remembers.
 //!
-//! This is the pure half of the Go `internal/agent` package. The caller reads the files and passes
+//! This is the pure half of the session-start snapshot. The caller reads the files and passes
 //! their text in. Nothing here touches the disk or the clock.
 
 use alloc::borrow::ToOwned;
@@ -87,7 +87,7 @@ fn cap(value: i64) -> usize {
     usize::try_from(value).unwrap_or(0)
 }
 
-/// The per-file limit, as in the Go `Load`: a positive user cap below the general one wins for `USER.md`.
+/// The per-file limit: a positive user cap below the general one wins for `USER.md`.
 fn limit_for(config: &Agent, user: bool) -> usize {
     let general = cap(config.bootstrap_max_chars);
     let user_cap = cap(config.user_max_chars);

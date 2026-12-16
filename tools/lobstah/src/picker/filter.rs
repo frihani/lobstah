@@ -1,7 +1,7 @@
-//! Type-to-filter (SPEC B3). Pure: no terminal, no clock.
+//! Type-to-filter. Pure: no terminal, no clock.
 
 /// Which tasks the picker shows. `Open` keeps the input order. The other two sort by activity, newest first.
-/// This folds the two Go flags (`scopeAll`, `includeDone`): scopeAll false with includeDone true is `Open`.
+/// This folds the scope and the done flag: scope off with done on is `Open`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Scope {
     /// Open tasks only, in input order.

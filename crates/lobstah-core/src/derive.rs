@@ -1,11 +1,11 @@
-//! The title a first prompt gives a task (spec section 20). Pure rules, no IO.
+//! The title a first prompt gives a task. Pure rules, no IO.
 
 use alloc::string::String;
 use alloc::vec::Vec;
 
 use crate::naming;
 
-/// Fewest characters a first sentence needs to be used alone (spec section 20, step 3).
+/// Fewest characters a first sentence needs to be used alone.
 const SENTENCE_MIN: usize = 12;
 
 /// Longest slice of a prompt that `lobstah hook` sends to the daemon, in bytes.

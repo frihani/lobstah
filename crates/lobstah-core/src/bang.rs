@@ -1,8 +1,8 @@
-//! The `! command` lines in one assistant reply (spec section 69). Pure rules, no IO.
+//! The `! command` lines in one assistant reply. Pure rules, no IO.
 //!
-//! The Go original read a line that starts with `! `, removed one pair of wrapping backticks and joined
-//! a line that ends in a backslash. It missed a line in a list item. It set no length cap.
-//! This parser is stricter: when a line is in doubt, it offers nothing. A later slice pastes the result into a shell.
+//! A line starts with `! `, may wrap in one pair of backticks, and may end in a backslash that joins the next line.
+//! A line in a list item and any line over the length cap are ignored.
+//! The parser is strict: when a line is in doubt, it offers nothing. The result may reach a shell.
 
 use alloc::string::String;
 use alloc::vec::Vec;

@@ -1,4 +1,4 @@
-//! Presence routing (SPEC 26): whether someone is at the terminal of a task. A pure rule on plain numbers.
+//! Presence routing: whether someone is at the terminal of a task. A pure rule on plain numbers.
 
 /// True when a terminal had input within `window_s` seconds of `now_s`.
 ///

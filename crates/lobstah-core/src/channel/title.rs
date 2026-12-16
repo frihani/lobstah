@@ -1,19 +1,19 @@
-//! Forum topic titles (SPEC 28, "Topic naming"): the tick prefix, the length limit and the cleaning.
+//! Forum topic titles: the tick prefix, the length limit and the cleaning.
 
 use alloc::string::String;
 
 use super::outgoing::Outgoing;
 
-/// The prefix of a done or archived task. SPEC 28 uses the check mark and a space.
+/// The prefix of a done or archived task. It is the check mark and a space.
 pub const DONE_PREFIX: &str = "\u{2713} ";
-/// The prefix of a deleted task: the wastebasket and a space (SPEC 31.1).
+/// The prefix of a deleted task: the wastebasket and a space.
 pub const DELETED_PREFIX: &str = "\u{1F5D1} ";
 /// The most UTF-16 units a topic name keeps. Telegram's limit is 128 characters. Whether it counts UTF-16 units is
 /// not verified, so the stricter rule applies.
 pub const TITLE_UNITS: usize = 128;
 const FALLBACK: &str = "Untitled";
 
-/// What a task's topic shows. Archived is the only phase that closes the topic (SPEC 28, "Closing a topic").
+/// What a task's topic shows. Archived is the only phase that closes the topic.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Phase {
     Active,

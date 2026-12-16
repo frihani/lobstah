@@ -1,4 +1,4 @@
-//! Ctrl-F deep search (B5). The query goes to `search.tasks` after a pause in typing. The call is synchronous:
+//! Ctrl-F deep search. The query goes to `search.tasks` after a pause in typing. The call is synchronous:
 //! the loop waits `DEBOUNCE` for a key, and when none comes it asks once. A key waits at most one call.
 
 use std::time::Duration;

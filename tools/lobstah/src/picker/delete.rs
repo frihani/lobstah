@@ -1,4 +1,4 @@
-//! Ctrl-D: delete the task under the cursor in place (B8). It cannot be undone, so it asks first.
+//! Ctrl-D: delete the task under the cursor in place. It cannot be undone, so it asks first.
 //!
 //! The same daemon call as `lobstah delete`: a preview, then `confirm` and never `force`. A task with
 //! Claude working in it is refused, as the command asks a second question for it. Only a single `y` or `Y`
@@ -15,7 +15,7 @@ use super::state::{Item, State};
 use super::text::{BOLD, DIM, age, styled};
 use super::tty::Tty;
 
-/// The facts the daemon reports, as one line (B8 rule 8).
+/// The facts the daemon reports, as one line.
 pub(super) fn summary(report: &Value, now: i64) -> String {
     let turns = report["turns"].as_u64().unwrap_or(0);
     let path = report["task_path"].as_str().unwrap_or_default();

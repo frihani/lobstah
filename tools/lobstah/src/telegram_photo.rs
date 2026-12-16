@@ -1,5 +1,5 @@
 //! What `task.send_photo` needs from the Telegram side: the client and the store.
-//! The Telegram thread sets it once at start. The photo path has no outbox and no retry (SPEC 79.2 rule 10).
+//! The Telegram thread sets it once at start. The photo path has no outbox and no retry.
 
 use std::sync::Arc;
 

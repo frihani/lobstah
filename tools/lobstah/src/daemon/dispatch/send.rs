@@ -1,5 +1,5 @@
-//! `task.send`: routes a text into a task (SPEC 22, 23). The spec names no RPC for it, so the name,
-//! and the params `task`, `text` and `source`, are this build's own. No text is logged or put in an error.
+//! `task.send`: routes a text into a task. The name, the params `task`, `text` and `source`,
+//! are this build's own. No text is logged or put in an error.
 
 use super::*;
 use lobstah_core::input::Route;

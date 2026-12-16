@@ -79,7 +79,7 @@ pub fn load(config_dir: &Path, home: Option<&str>) -> Loaded {
     load_file(&config_dir.join(FILE_NAME), home)
 }
 
-/// The `tasks.archive_dir` text. A missing key, a blank value or any read problem gives the Go default.
+/// The `tasks.archive_dir` text. A missing key, a blank value or any read problem gives the default.
 pub fn archive_dir(config_dir: &Path) -> String {
     read_bounded(&config_dir.join(FILE_NAME))
         .ok()
@@ -89,7 +89,7 @@ pub fn archive_dir(config_dir: &Path) -> String {
         .unwrap_or_else(|| "{tasks}/archive/{yyyy}".to_owned())
 }
 
-/// `tasks.archive_folder` and `tasks.rename_folder`. A missing key means on, as in the Go original. A read problem means off.
+/// `tasks.archive_folder` and `tasks.rename_folder`. A missing key means on. A read problem means off.
 pub fn move_flags(config_dir: &Path) -> MoveCfg {
     let parsed = read_bounded(&config_dir.join(FILE_NAME)).ok().and_then(|text| config::parse(&text).ok());
     parsed.map_or(MoveCfg::default(), |c| MoveCfg {

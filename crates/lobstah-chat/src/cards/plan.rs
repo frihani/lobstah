@@ -1,4 +1,4 @@
-//! The plan approval card (SPEC 27): the card with two buttons, the note, and the tap.
+//! The plan approval card: the card with two buttons, the note, and the tap.
 //!
 //! The switch and the presence rule are the ones of permission cards. A tap resolves with one conditional update
 //! bound to the kind `plan`. No plan text or path goes to a log.

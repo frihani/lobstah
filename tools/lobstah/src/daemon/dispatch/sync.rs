@@ -9,7 +9,7 @@ struct SyncParams {
     dry_run: bool,
 }
 
-/// `task.sync`. A failed session list is `INTERNAL` with a fixed prefix. Empty fields are left out (SPEC 78.1).
+/// `task.sync`. A failed session list is `INTERNAL` with a fixed prefix. Empty fields are left out.
 pub(super) fn sync_response(tasks: &Tasks, id: &str, params: &Value) -> Response {
     let raw = if params.is_null() { json!({}) } else { params.clone() };
     let p: SyncParams = match serde_json::from_value(raw) {
@@ -43,7 +43,7 @@ pub(super) fn sync_response(tasks: &Tasks, id: &str, params: &Value) -> Response
     }
 }
 
-/// One warning line per task whose tier 2 write failed. It names the short id only (SPEC 78 rules 15 and 19).
+/// One warning line per task whose tier 2 write failed. It names the short id only.
 fn log_failed(report: &SyncReport) {
     let log = log_sink();
     for short in &report.runtime_failed {

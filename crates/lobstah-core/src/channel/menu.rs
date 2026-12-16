@@ -1,4 +1,4 @@
-//! The command list (Go `LobstahCommands`, `ClaudeCommands`). One list, built beside the dispatcher table.
+//! The command list. One list, built beside the dispatcher table.
 
 /// One menu entry: a command name without the slash, and its description.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -11,7 +11,7 @@ const fn item(name: &'static str, text: &'static str) -> Item {
     Item { name, text }
 }
 
-/// Commands the dispatcher handles (`command.rs`). Texts are Go's where the command exists in Go.
+/// Commands the dispatcher handles (`command.rs`).
 pub const LOBSTAH: [Item; 15] = [
     item("tasks", "List open tasks"),
     item("new", "Start a new task"),
@@ -39,7 +39,7 @@ pub const CLAUDE: [Item; 5] = [
     item("cost", "Claude: show token usage and cost"),
 ];
 
-/// Names that must never be in the menu: Go-only commands, danger commands and Claude commands that end or switch the session.
+/// Names that must never be in the menu: danger commands and Claude commands that end or switch the session.
 pub const NEVER: [&str; 8] = ["delete", "purge", "exit", "quit", "login", "logout", "resume", "start"];
 
 #[cfg(test)]

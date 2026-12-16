@@ -1,6 +1,6 @@
 //! The Telegram side of the command menu: the scopes and the Bot API limits. Pure.
 
-/// The scopes the menu is written to, in order. Go writes both (`api.go` `InstallCommandMenu`).
+/// The scopes the menu is written to, in order.
 pub const SCOPES: [&str; 2] = ["all_private_chats", "default"];
 /// Telegram's limit for a command name.
 pub const NAME_MAX: usize = 32;

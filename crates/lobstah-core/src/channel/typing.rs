@@ -1,11 +1,11 @@
-//! The typing indicator rules (Go `ShowsActivity`, `TypingRefreshInterval`). Pure: `now` is passed in.
+//! The typing indicator rules. Pure: `now` is passed in.
 
 use crate::state::{Runtime, Turn};
 use crate::task::Lifecycle;
 
 /// The `sendChatAction` action. Telegram shows it for about five seconds.
 pub const ACTION: &str = "typing";
-/// The time between two passes. Go refreshes every 4 s.
+/// The time between two passes. The refresh is every 4 s.
 pub const PERIOD_MS: i64 = 4_000;
 /// The most topics one pass reads from the store.
 pub const PASS_MAX: usize = 20;

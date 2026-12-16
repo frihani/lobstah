@@ -1,9 +1,9 @@
-//! The state marker of a task, shown by a channel as a topic icon (Go `topicIconEmoji`, `resolveTopicIcon`).
+//! The state marker of a task, shown by a channel as a topic icon.
 
 use crate::state::Turn;
 use crate::task::Lifecycle;
 
-/// What a marker shows. Go has the same five choices: no icon, working, needs you, error and done.
+/// What a marker shows. The five choices are no icon, working, needs you, error and done.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Icon {
     Default,
@@ -11,7 +11,7 @@ pub enum Icon {
     NeedsYou,
     Error,
     Done,
-    /// A starred task. It wins over every other icon (Go `resolveTopicIcon`, `topic_icon.go:50`).
+    /// A starred task. It wins over every other icon.
     Star,
 }
 
@@ -30,7 +30,7 @@ impl Icon {
     }
 }
 
-/// The icon of a task. Go ignores the runtime, so does this rule. Done and archived win, then the turn counts.
+/// The icon of a task. The runtime does not count. Done and archived win, then the turn counts.
 #[must_use]
 pub const fn icon_for(lifecycle: Lifecycle, turn: Turn) -> Icon {
     match lifecycle {

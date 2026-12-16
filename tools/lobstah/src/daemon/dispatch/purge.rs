@@ -1,4 +1,4 @@
-//! The `task.purge` method (SPEC section 31.2, first half). Only the CLI calls it. No disk access: no folder is touched.
+//! The `task.purge` method. Only the CLI calls it. No disk access: no folder is touched.
 
 use super::*;
 

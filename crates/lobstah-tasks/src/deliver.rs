@@ -55,7 +55,7 @@ pub(crate) enum Delivery {
 }
 
 impl Tasks {
-    /// Sends a text into a task: paste it now, or queue it. See SPEC 22.
+    /// Sends a text into a task: paste it now, or queue it.
     ///
     /// The routes `needs_reopen`, `needs_recovery` and `resume_then_inject` are refused and write nothing.
     /// A paste first queues the text, then pastes the oldest input, so a text refused before the pane loses nothing. A row can still be lost: see the module doc.

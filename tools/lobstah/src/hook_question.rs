@@ -1,11 +1,10 @@
-//! The `AskUserQuestion` answer of the `PreToolUse` hook (SPEC 26).
+//! The `AskUserQuestion` answer of the `PreToolUse` hook.
 //!
-//! Contract with Claude Code, from the Go original `internal/interaction/interaction.go` (`UpdatedInput`,
-//! lines 119 to 131, and `AnswerQuestion`, lines 216 to 222): the hook prints
+//! Contract with Claude Code: the hook prints
 //! `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","updatedInput":{...}}}`.
 //! `updatedInput` is the original tool input, unchanged, plus `answers`: an object from the question text to the
-//! chosen option label (`QuestionAnswers`, lines 90 to 93). Claude allows 1 to 4 questions with 2 to 4 options
-//! (line 52). One question, or two to four asked one after the other, all single choice with fitting options.
+//! chosen option label. Claude allows 1 to 4 questions with 2 to 4 options
+//! One question, or two to four asked one after the other, all single choice with fitting options.
 //! Anything else, and every failure, prints nothing, so Claude draws its own prompt.
 
 use std::path::Path;

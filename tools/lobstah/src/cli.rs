@@ -123,9 +123,9 @@ enum Command {
         #[arg(long)]
         yes: bool,
     },
-    /// Copy tasks and history once from an original lobstah database. Run it with no daemon
+    /// Copy tasks and history once from the database of the earlier Go version. Run it with no daemon
     Import {
-        /// The original database file
+        /// The database file of the Go version (lobstah.db)
         #[arg(long)]
         from: PathBuf,
         /// Report what would be copied and write nothing

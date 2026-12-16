@@ -1,4 +1,4 @@
-//! The fixed texts of the snapshot, copied from the Go build (`internal/agent/agent.go`).
+//! The fixed texts of the snapshot.
 
 /// Opens the block.
 pub const BEGIN_MARKER: &str = "<<<BEGIN_LOBSTAH_CONTEXT>>>";

@@ -1,4 +1,4 @@
-//! `lobstah stop`: end the Claude runtime of a task and keep the task open (SPEC section 31).
+//! `lobstah stop`: end the Claude runtime of a task and keep the task open.
 
 use std::error::Error;
 use std::io::{Read, Write};

@@ -1,8 +1,7 @@
 //! One full snapshot, compared byte for byte.
 //!
-//! The expected text follows `Workspace.Load` in `internal/agent/agent.go` (lines 190 to 270) with
-//! the two fixed texts pasted from the Go source. The Go test `TestLoadRendersTheWorkspace` only
-//! checks pieces, so this text was derived by reading the Go code, not by running it.
+//! The expected text is written out by hand, including
+//! the two fixed texts. It is not produced by the code under test.
 
 use alloc::borrow::ToOwned;
 use alloc::string::String;

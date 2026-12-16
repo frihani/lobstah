@@ -1,5 +1,5 @@
 //! The command menu values of Telegram. The install is neutral, in `lobstah_chat::sweeps`.
-//! It is written once when polling starts. Never `deleteMyCommands`. Go does not read the menu first.
+//! It is written once when polling starts. Never `deleteMyCommands`.
 
 use lobstah_chat::sweeps::install_menu;
 use lobstah_core::channel::menu::{CLAUDE, Item, LOBSTAH};

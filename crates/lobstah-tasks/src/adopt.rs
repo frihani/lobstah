@@ -1,6 +1,6 @@
-//! Adopts the Go folder of an imported task. Nothing is created, moved or written on disk.
+//! Adopts the folder of an imported task. Nothing is created, moved or written on disk.
 //!
-//! A Go path is adopted only when it is a direct child of the tasks root, or sits in the archive folder of that root
+//! An imported path is adopted only when it is a direct child of the tasks root, or sits in the archive folder of that root
 //! (`tasks.archive_dir` as `{tasks}/<static parts and {yyyy}/{mm}>`, then one folder name).
 //! It must also be an existing directory that is not a symlink.
 
@@ -58,7 +58,7 @@ fn chosen<'a>(
 }
 
 impl Tasks {
-    /// Adopts the Go folder of every imported task that has no path yet. Returns how many it adopted.
+    /// Adopts the folder of every imported task that has no path yet. Returns how many it adopted.
     ///
     /// It is idempotent: one query, then one `lstat` per candidate. A failure adopts nothing.
     pub fn adopt_imported(&self) -> usize {

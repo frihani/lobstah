@@ -1,4 +1,4 @@
-//! `lobstah find`: search turns and documents through the daemon (SPEC 72.8). With no daemon or no index it scans the task folders.
+//! `lobstah find`: search turns and documents through the daemon. With no daemon or no index it scans the task folders.
 
 use std::cell::Cell;
 use std::error::Error;
@@ -34,7 +34,7 @@ const MARK_ON: &str = "\u{1b}[1;33m";
 const MARK_OFF: &str = "\u{1b}[0m";
 const INDENT: &str = "           ";
 
-/// The arguments of `find`. The command parses its own words so its errors match the spec.
+/// The arguments of `find`. The command parses its own words.
 #[derive(Args, Debug)]
 #[command(disable_help_flag = true)]
 pub struct FindArgs {

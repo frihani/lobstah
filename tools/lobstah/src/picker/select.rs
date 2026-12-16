@@ -1,4 +1,4 @@
-//! The numbered line selector (SPEC B1) and the pick by activity. Input and output are arguments,
+//! The numbered line selector and the pick by activity. Input and output are arguments,
 //! and the daemon call is a closure, so no test needs a terminal or a daemon.
 //! A cancel is `None`: the caller prints nothing and exits 0 (decision 10).
 

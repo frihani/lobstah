@@ -1,4 +1,4 @@
-//! The topic sweep use case (SPEC 28). Only `lobstah maintain` calls it, through the daemon. No timer calls it.
+//! The topic sweep use case. Only `lobstah maintain` calls it, through the daemon. No timer calls it.
 
 use crate::tasks::Tasks;
 use lobstah_core::search;

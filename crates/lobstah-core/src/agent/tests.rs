@@ -1,4 +1,4 @@
-//! Ports of the Go cases in `internal/agent/agent_test.go`, plus the budget edges.
+//! Cases for the snapshot, plus the budget edges.
 
 use alloc::borrow::ToOwned;
 use alloc::string::String;

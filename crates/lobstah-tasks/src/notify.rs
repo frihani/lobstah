@@ -42,11 +42,11 @@ pub trait Notifier: Send + Sync {
     /// The task was marked done. The adapter tells its topic. The default says nothing.
     fn task_done(&self, _id: &TaskId) {}
 
-    /// The task is about to be deleted. Its topic, if it has one, gets a farewell that outlives the task (SPEC 31.1).
+    /// The task is about to be deleted. Its topic, if it has one, gets a farewell that outlives the task.
     /// The caller holds the task guard and has not yet removed the rows. Nothing creates a topic. A topic is deleted only where it cannot be closed.
     fn task_deleted(&self, _id: &TaskId, _title: &str) {}
 
-    /// An input with source `telegram` reached Claude. The task's topic gets the receipt (SPEC 23.1).
+    /// An input with source `telegram` reached Claude. The task's topic gets the receipt.
     fn input_delivered(&self, _id: &TaskId) {}
 
     /// A delayed paste of an input with source `telegram` failed before any text reached Claude.
@@ -120,14 +120,14 @@ pub trait Notifier: Send + Sync {
     /// The turn of the task ended or the session went away. Its pending interactions are cancelled.
     fn turn_ended(&self, _id: &TaskId) {}
 
-    /// A due reminder cannot run. `text` is the finished nudge (SPEC 68.8). The adapter queues it to the task's topic,
+    /// A due reminder cannot run. `text` is the finished nudge. The adapter queues it to the task's topic,
     /// then sets `stuck_notified_at` of reminder `reminder`. It returns true only when the text is queued.
     /// With no topic it sends nothing and marks nothing. The default sends nothing.
     fn reminder_stuck(&self, _id: &TaskId, _reminder: &str, _text: &str) -> bool {
         false
     }
 
-    /// The topic sweep (SPEC 28). The adapter queues the close of the topic of each task finished before the window,
+    /// The topic sweep. The adapter queues the close of the topic of each task finished before the window,
     /// at `now_s` Unix seconds, at most a fixed number per call. It returns how many closes it queued.
     fn sweep_finished_topics(&self, _now_s: i64) -> usize {
         0

@@ -1,6 +1,6 @@
-//! The `PermissionRequest` hook: ask the daemon for a Telegram card, then poll until it is answered (SPEC 27).
+//! The `PermissionRequest` hook: ask the daemon for a Telegram card, then poll until it is answered.
 //!
-//! Contract with Claude Code, from the Go original `internal/interaction/interaction.go`: a decision is printed as
+//! Contract with Claude Code: a decision is printed as
 //! `{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"|"deny"}}}`. An allow
 //! carries no `updatedPermissions`, so it is allow once. No output means no decision, and Claude asks in the terminal.
 //! The wait is a loop of short calls, so the daemon never holds a request open and no lock is held.

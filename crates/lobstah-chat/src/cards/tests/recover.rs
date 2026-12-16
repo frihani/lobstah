@@ -1,4 +1,4 @@
-//! The recover list and card: the ported tests of the old tool file, on the neutral flow.
+//! The recover list and card: tests on the neutral flow.
 //!
 //! Old name to new name, with the Telegram input each case stood for:
 //! - `the_buttons_are_in_order_with_their_data`: same name. `c:4:N` is `Recover:4:N` here.

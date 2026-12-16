@@ -1,4 +1,4 @@
-//! The `doctor` identity checks (PARITY C6.5 items 1 to 4): isolation, the injected snapshot, its budget and its files.
+//! The `doctor` identity checks: isolation, the injected snapshot, its budget and its files.
 //!
 //! They print names, sizes and counts. They never print the content of an identity or memory file.
 

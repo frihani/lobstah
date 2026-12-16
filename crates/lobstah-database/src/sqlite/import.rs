@@ -1,4 +1,4 @@
-//! The one-time import: task rows and verbatim copies of seven Go tables, in one transaction.
+//! The one-time import: task rows and verbatim copies of seven history tables, in one transaction.
 
 use lobstah_core::channel::ids::ChannelName;
 use lobstah_core::ids::TaskId;
@@ -11,13 +11,13 @@ use super::pending_title;
 use super::rows::insert_row;
 use super::star;
 
-/// The Go tables that are copied, and the only table names the import accepts.
+/// The history tables that are copied, and the only table names the import accepts.
 pub const HISTORY_TABLES: [&str; 7] =
     ["tasks", "claude_sessions", "runtimes", "turns", "checkpoints", "telegram_topics", "daemon_state"];
 
 const PREFIX: &str = "import_go_";
 
-/// One Go table to copy: its columns with declared types, and every row.
+/// One history table to copy: its columns with declared types, and every row.
 #[derive(Clone, Debug)]
 pub struct HistoryTable {
     /// A name from [`HISTORY_TABLES`].
@@ -68,7 +68,7 @@ pub struct ChatImport {
     pub cursor: Option<(ChannelName, String)>,
 }
 
-/// The Go prediction rows, as plain values in a fixed column order.
+/// The prediction rows, as plain values in a fixed column order.
 /// A bet row is: id, claim, domain, confidence, task_id, opened_at, due_at, resolved_at, outcome, note,
 /// withdrawn_at, resolves. A forecast row is: bet_id, confidence, stated_at, reason.
 #[derive(Clone, Debug, Default)]

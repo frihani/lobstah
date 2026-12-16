@@ -1,4 +1,4 @@
-//! The pure rules of the Telegram step of `setup` (SPEC 60): the prompts, the `/start` match and the identity pick.
+//! The pure rules of the Telegram step of `setup`: the prompts, the `/start` match and the identity pick.
 
 use lobstah_telegram::{BaseUrl, Incoming};
 

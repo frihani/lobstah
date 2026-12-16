@@ -106,7 +106,7 @@ fn any_failure_does_nothing_and_answers_its_fixed_line() {
     assert_eq!(wire.events(), ["answer Could not recover."]);
     assert_eq!(desk.logs(), ["chat-a: the card take failed"]);
     assert!(desk.calls().is_empty());
-    // A task that no longer needs recovery, and a failed state read, run no use case.
+    // A task that needs no recovery, and a failed state read, run no use case.
     for state in [Some((Lifecycle::Done, R::None)), None] {
         let (store, wire) = (self::store(), FakeWire::new());
         let desk = FakeDesk { state, ..FakeDesk::new(&[]) };

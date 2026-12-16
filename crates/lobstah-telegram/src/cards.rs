@@ -1,4 +1,4 @@
-//! Inline-button calls (T6): the keyboard of a card, the callback answer and the clearing of buttons.
+//! Inline-button calls: the keyboard of a card, the callback answer and the clearing of buttons.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};

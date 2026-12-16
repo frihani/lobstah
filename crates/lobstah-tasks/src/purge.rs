@@ -1,4 +1,4 @@
-//! `purge`, first half: delete empty initiated tasks (SPEC section 31.2). Nothing here touches the disk.
+//! `purge`, first half: delete empty initiated tasks. Nothing here touches the disk.
 
 use crate::errors::AppError;
 use crate::ports::TaskRecord;
@@ -28,7 +28,7 @@ pub fn eligible(task: &TaskRecord, prompted: Prompted) -> bool {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Purged {
     pub deleted: Vec<TaskRecord>,
-    /// Ids that are unknown, not a full id, no longer eligible or repeated. Nothing was changed for them.
+    /// Ids that are unknown, not a full id, not eligible or repeated. Nothing was changed for them.
     pub skipped: Vec<String>,
     /// Tasks that were eligible and could not be removed. They are kept.
     pub failed: Vec<TaskRecord>,

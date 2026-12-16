@@ -1,4 +1,4 @@
-//! The `channel_cards` table: inline-button cards (TELEGRAM_PLAN slice T6).
+//! The `channel_cards` table: inline-button cards.
 //!
 //! A card is `open` until one tap (`used`) or a replacement (`cancelled`). `take` is one atomic update.
 //! `payload` is local only and never sent. The outbox row of a card holds the keyboard.

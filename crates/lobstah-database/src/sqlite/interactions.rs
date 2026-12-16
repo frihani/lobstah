@@ -1,4 +1,4 @@
-//! The `interactions` table: one row per permission, question or plan request of Claude (TELEGRAM_PLAN slice T7a).
+//! The `interactions` table: one row per permission, question or plan request of Claude.
 //!
 //! A row is `pending` until one conditional update resolves it (first response wins), or it is `cancelled` or
 //! `expired`. `summary` is local only. No function here logs.

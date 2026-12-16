@@ -1,4 +1,4 @@
-//! The `recovery:` block. Only `terminal_presence` is read today (SPEC 26).
+//! The `recovery:` block. Only `terminal_presence` is read today.
 
 use super::{Config, ConfigError, Scalar, scalar};
 
@@ -48,7 +48,7 @@ fn run(s: &str, bare: bool) -> Option<(u128, &str)> {
     Some((ns, rest))
 }
 
-/// The total nanoseconds of a Go duration string or a bare number of seconds.
+/// The total nanoseconds of a duration string or a bare number of seconds.
 fn nanos(v: &str) -> Option<u128> {
     let bare = !v.is_empty() && v.chars().all(|c| c.is_ascii_digit() || c == '.');
     let mut rest = v.strip_prefix('+').unwrap_or(v); // no-mut: the loop consumes it
@@ -64,7 +64,7 @@ fn nanos(v: &str) -> Option<u128> {
     Some(total)
 }
 
-/// The window in whole seconds, rounded down, from a quoted or plain Go duration or a number of seconds.
+/// The window in whole seconds, rounded down, from a quoted or plain duration or a number of seconds.
 /// A positive value that rounds down to 0 gives 1, so only an explicit zero turns presence off.
 /// `None` for a null, a negative value, junk or an overflow: the base ignored this section, so a bad value
 /// here must never turn Telegram off.

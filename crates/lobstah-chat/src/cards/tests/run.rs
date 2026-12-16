@@ -1,4 +1,4 @@
-//! The run menu card: the ported tests of the old tool file, on the neutral flow.
+//! The run menu card: tests on the neutral flow.
 
 use std::sync::Arc;
 use std::sync::atomic::AtomicUsize;

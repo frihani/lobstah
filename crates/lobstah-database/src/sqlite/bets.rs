@@ -31,7 +31,7 @@ fn nullable(text: &str) -> Option<&str> {
     (!text.is_empty()).then_some(text)
 }
 
-/// What a write would find: settled first, then withdrawn, as Go checks them.
+/// What a write would find: settled first, then withdrawn.
 fn find(conn: &Connection, id: &str) -> Result<Change, AppError> {
     let row = conn
         .query_row("SELECT resolved_at, withdrawn_at FROM bets WHERE id = ?1", params![id], |r| {

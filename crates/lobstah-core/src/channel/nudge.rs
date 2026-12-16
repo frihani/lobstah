@@ -1,4 +1,4 @@
-//! The fixed lines of the reminder nudge (SPEC 68.8) and the due rule of the topic sweep (SPEC 28). Pure: no clock.
+//! The fixed lines of the reminder nudge and the due rule of the topic sweep. Pure: no clock.
 
 use alloc::format;
 use alloc::string::String;

@@ -33,7 +33,7 @@ pub struct MemoryStore {
 }
 
 impl MemoryStore {
-    /// Marks the folder of the task as adopted from the Go original, for tests.
+    /// Marks the folder of the task as adopted from an imported database, for tests.
     ///
     /// # Errors
     ///

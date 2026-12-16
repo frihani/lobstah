@@ -1,4 +1,4 @@
-//! Predictions (PARITY C5): the domain names, the confidence rules and the scoring math. No IO.
+//! Predictions: the domain names, the confidence rules and the scoring math. No IO.
 //!
 //! A bet is a claim with a confidence stated before the answer is known. The score is the Brier score,
 //! taken across the whole life of each forecast so that an early revision pays.

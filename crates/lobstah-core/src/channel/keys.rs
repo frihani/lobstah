@@ -1,4 +1,4 @@
-//! Durable event keys for the outbox (SPEC 51). A key holds ids only, never text.
+//! Durable event keys for the outbox. A key holds ids only, never text.
 //! The outbox key is unique across all tasks, so every key form carries the task id.
 
 use alloc::format;
@@ -17,7 +17,7 @@ pub fn loose_reply_key(task: &str, last_turn: i64, text: &str) -> String {
     format!("reply:{task}:{last_turn}:{hash:016x}")
 }
 
-/// The key of the error alert of turn `turn` (SPEC 51).
+/// The key of the error alert of turn `turn`.
 #[must_use]
 pub fn error_key(task: &str, turn: i64) -> String {
     format!("error:{task}:{turn}")

@@ -36,10 +36,10 @@ use crate::telegram_inbound::{Allowed, DbCursor};
 /// The first backoff step in milliseconds. Only a loopback base honors it, and the e2e sandbox always uses one.
 /// A value that does not parse means one second.
 pub const BACKOFF_ENV: &str = "LOBSTAH_TELEGRAM_BACKOFF_MS";
-/// The one message a topic gets when it replaces a gone one at a reopen (SPEC 28).
+/// The one message a topic gets when it replaces a gone one at a reopen.
 const REPLACED_NOTICE: &str = "The old topic was gone. This topic replaces it.";
 const JOIN_LIMIT: Duration = Duration::from_secs(2);
-/// The receipt text when `telegram.ack_text` is not set (SPEC 23.1).
+/// The receipt text when `telegram.ack_text` is not set.
 const ACK_DEFAULT: &str = "\u{1f99e} Ok";
 
 /// True when the place holds Telegram numbers.

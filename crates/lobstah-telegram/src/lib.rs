@@ -1,4 +1,4 @@
-//! The Telegram Bot API adapter. Slices T1 and T2: the token file, the base URL policy, `getMe` and the long poll.
+//! The Telegram Bot API adapter: the token file, the base URL policy, `getMe` and the long poll.
 //!
 //! The token has no `Debug` and no `Display`. Only `Token::with_text` reads it, and only this crate can call it.
 //! No error text holds a URL, a token or a response body.

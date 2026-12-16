@@ -1,4 +1,4 @@
-//! Migration 25 (CHANNEL_PLAN slice S2b): interaction ids as text, an explicit `cleared` mark, the `slack` source, `channel_seen`.
+//! Migration 25: interaction ids as text, an explicit `cleared` mark, the `slack` source, `channel_seen`.
 
 /// The outbox goes to a holding table first: dropping `interactions` then cannot null `interaction_id`.
 /// Every table is copied with explicit columns and ids kept. Sequences are carried so no top id is reused.

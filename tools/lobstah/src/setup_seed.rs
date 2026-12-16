@@ -1,4 +1,4 @@
-//! The setup step that seeds the agent workspace with starter files (SPEC A5). It never overwrites a file.
+//! The setup step that seeds the agent workspace with starter files. It never overwrites a file.
 
 use std::fs::{self, DirBuilder, OpenOptions};
 use std::io::{self, Write};
@@ -14,7 +14,7 @@ use crate::{agent_files, output};
 const FILE_MODE: u32 = 0o600;
 const DIR_MODE: u32 = 0o700;
 
-/// The starter files, in the order the Go build writes them. `BOOTSTRAP.md` is left out on purpose.
+/// The starter files. `BOOTSTRAP.md` is left out on purpose.
 const TEMPLATES: [(&str, &str); 4] = [
     ("AGENTS.md", include_str!("templates/AGENTS.md")),
     ("IDENTITY.md", include_str!("templates/IDENTITY.md")),
@@ -77,7 +77,7 @@ fn apply(out: &mut impl Write, root: &Path, mode: Mode) -> Result<(), String> {
     Ok(())
 }
 
-/// The setup step. A failure goes to stderr and never stops the rest of setup, as in the Go build.
+/// The setup step. A failure goes to stderr and never stops the rest of setup.
 pub fn step(out: &mut impl Write, mode: Mode) {
     let dirs = crate::paths::Dirs::resolve(|name| std::env::var_os(name), |path| path.is_dir());
     let result = dirs.map_err(|e| e.to_string()).and_then(|dirs| {

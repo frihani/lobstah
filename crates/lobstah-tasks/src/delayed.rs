@@ -17,7 +17,7 @@ use lobstah_core::state::{Recovery, Runtime, Turn};
 use lobstah_core::task::Lifecycle;
 use std::time::Duration;
 
-/// Wait after `SessionStart`. The Go original waits 750 ms before it drains the queue.
+/// The wait after `SessionStart` before the daemon drains the queue.
 pub const START_SETTLE: Duration = Duration::from_millis(750);
 
 /// Wait after `Stop`. Shorter: Claude has drawn its box and only its own Stop hook still runs.

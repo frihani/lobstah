@@ -1,6 +1,6 @@
 //! Removes likely secrets from text before it is written to a task folder.
 //!
-//! Pure and hand written, with no regex. It follows the rules of the Go `redact.String`: private key
+//! Pure and hand written, with no regex. It covers private key
 //! blocks, bearer tokens, authorization headers, AWS ids and secrets, `sk-` keys, GitHub and Slack tokens,
 //! Telegram bot tokens, password assignments and credentials in URLs. It is a safety net, not a guarantee.
 

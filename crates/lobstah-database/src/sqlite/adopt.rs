@@ -1,4 +1,4 @@
-//! Adoption of the Go folder of an imported task: the queries only. The disk checks are in `lobstah-tasks`.
+//! Adoption of the folder of an imported task: the queries only. The disk checks are in `lobstah-tasks`.
 
 use lobstah_core::ids::TaskId;
 use lobstah_tasks::AppError;
@@ -8,7 +8,7 @@ fn storage<T>(r: rusqlite::Result<T>) -> Result<T, AppError> {
     r.map_err(|_| AppError::Storage)
 }
 
-/// Imported tasks with no planned path, and the path the Go original kept for each. Empty without the import tables.
+/// Imported tasks with no planned path, and the path the import recorded for each. Empty without the import tables.
 pub(super) fn candidates(conn: &Connection) -> Result<Vec<(TaskId, String)>, AppError> {
     let has: i64 = storage(conn.query_row(
         "SELECT count(*) FROM pragma_table_info('import_go_tasks') WHERE name IN ('id', 'task_path')",

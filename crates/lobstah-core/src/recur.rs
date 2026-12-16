@@ -1,7 +1,7 @@
-//! Reminder recurrence rules (SPEC 68.4) and the due time forms of `lobstah remind --at` (SPEC 68.5).
+//! Reminder recurrence rules and the due time forms of `lobstah remind --at`.
 //!
 //! Every function works on seconds since the epoch and never reads the clock. The rules are in UTC.
-//! The workspace has no time zone library and bans `unsafe`, so "local time" is UTC. DESIGN.md says so.
+//! The workspace has no time zone library and bans `unsafe`, so "local time" is UTC.
 
 use alloc::format;
 use alloc::string::String;
@@ -73,7 +73,7 @@ fn hours(rest: &str) -> Result<Rule, String> {
 ///
 /// # Errors
 ///
-/// Fails with the message of SPEC 68.4. Every message starts with `recur "<rule>": `.
+/// Fails with a message that starts with `recur "<rule>": `.
 pub fn parse(rule: &str) -> Result<Rule, String> {
     let (kind, rest) = rule.split_once(':').unwrap_or((rule, ""));
     if !["daily", "weekly", "monthly", "hourly"].contains(&kind) {

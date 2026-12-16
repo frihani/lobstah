@@ -56,7 +56,7 @@ pub use run::{
 pub use store::CardStore;
 pub use tap::{Tap, Wire, decide, route};
 
-/// The expiry of a permission card: ten minutes. SPEC 26 names no value, so this is a fixed choice.
+/// The expiry of a permission card: ten minutes. The value is a fixed choice.
 pub const EXPIRY_DEFAULT_MS: i64 = 600_000;
 /// Extra time the hook waits after the expiry, so it sees the expired state.
 pub const HOOK_SLACK_MS: u64 = 15_000;

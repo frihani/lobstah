@@ -13,7 +13,7 @@ fn deep() -> State {
     })
 }
 
-// Goldens below come from a throwaway script, a transliteration of Go renderTaskList.
+// Goldens below come from a throwaway script that renders the list.
 
 #[test]
 fn normal_list_color() {

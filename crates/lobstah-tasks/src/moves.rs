@@ -95,7 +95,7 @@ impl Tasks {
 
     /// After an archive: moves the folder into the archive dir and sets `Status: done`. The caller holds the lock.
     ///
-    /// The archive dir uses the task creation time in UTC, as the Go original does.
+    /// The archive dir uses the task creation time in UTC.
     pub(crate) fn archive_folder(&self, task: &TaskRecord, now: &str) {
         let Some(plan) = &self.folders else { return };
         let path = self.stored_path(task);

@@ -11,7 +11,7 @@ pub const ROWS_MAX: usize = 50;
 /// The wait after a failed sticker list call before the next try. A good list stays for the life of the daemon.
 pub const FETCH_RETRY_MS: i64 = 300_000;
 
-/// The emoji to look up in the sticker list. Empty means Telegram's default icon (Go `topicIconEmoji`).
+/// The emoji to look up in the sticker list. Empty means Telegram's default icon.
 #[must_use]
 pub const fn emoji(icon: Icon) -> &'static str {
     match icon {

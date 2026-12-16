@@ -1,4 +1,4 @@
-//! Slash commands of one message (SPEC 28). Pure: it splits the text and never keeps it.
+//! Slash commands of one message. Pure: it splits the text and never keeps it.
 
 /// A command this bot knows. `/delete`, `/purge` and permission changes have no arm: they parse as `Unknown`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

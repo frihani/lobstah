@@ -1,4 +1,4 @@
-//! Slash commands from Telegram (SPEC 28 to 31). The dispatch and the neutral lines are in `lobstah_chat::commands`.
+//! Slash commands from Telegram. The dispatch and the neutral lines are in `lobstah_chat::commands`.
 //!
 //! This file holds the Telegram words, and the use cases the commands call, as `Cases` over `Handler`.
 //! `/delete`, `/purge`, a free-text `/run` and permission changes have no arm and never go to Claude.

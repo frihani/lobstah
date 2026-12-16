@@ -1,4 +1,4 @@
-//! Search snippets with match markers: `\x01` opens a hit and `\x02` closes it (SPEC B6).
+//! Search snippets with match markers: `\x01` opens a hit and `\x02` closes it.
 
 use super::text::{BOLD, YELLOW, styled};
 
@@ -115,7 +115,7 @@ mod tests {
 
     #[test]
     fn a_hit_renders_bold_yellow() {
-        // Go also resets after plain text when `base` is empty, so the check is a substring.
+        // The renderer also resets after plain text when `base` is empty, so the check is a substring.
         assert!(render_marked("a \x01allocation\x02", 0, &[], true).contains("\x1b[1m\x1b[33mallocation\x1b[0m"));
     }
 

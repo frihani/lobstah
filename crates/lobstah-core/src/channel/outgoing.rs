@@ -1,5 +1,5 @@
 //! Outgoing text. The only constructor redacts, so no raw text can reach the outbox or the wire.
-//! The split follows SPEC 81.4 rule 5, counted in UTF-16 code units as Telegram counts.
+//! The split counts UTF-16 code units, as Telegram does.
 
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -78,7 +78,7 @@ fn sentence_end(win: &str) -> Option<usize> {
         .next_back()
 }
 
-/// The break order of SPEC 81.4: paragraph, newline, sentence, whitespace, then a hard cut.
+/// The break order is paragraph, newline, sentence, whitespace, then a hard cut.
 fn cut_at(win: &str) -> usize {
     let positive = |i: &usize| *i > 0;
     win.rfind("\n\n")

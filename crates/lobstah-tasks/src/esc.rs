@@ -1,4 +1,4 @@
-//! `esc_task`: interrupts a working turn (SPEC sections 31.3 and 77, as changed by DECISIONS item 24).
+//! `esc_task`: interrupts a working turn.
 
 use lobstah_core::state::{Recovery, Runtime, Turn, end_turn};
 use lobstah_core::task::Lifecycle;

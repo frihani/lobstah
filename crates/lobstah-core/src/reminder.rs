@@ -1,4 +1,4 @@
-//! The reminder prompt wrapper (SPEC 68.3) and the reminder short id (SPEC 68.2).
+//! The reminder prompt wrapper and the reminder short id.
 
 use alloc::format;
 use alloc::string::String;

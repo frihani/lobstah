@@ -1,4 +1,4 @@
-//! Migration 27 (PARITY package 6): the prediction tables of the Go original, in their final shape.
+//! Migration 27: the prediction tables.
 
 /// `bets` holds the claim and the standing confidence. `bet_forecasts` holds every stated confidence.
 /// A withdrawn bet leaves `resolved_at` and `outcome` NULL. Times are RFC 3339 text.

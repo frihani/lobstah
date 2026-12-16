@@ -1,4 +1,4 @@
-//! The text of a question card (SPEC 26, 46). Every part is redacted first, shown on one line and then cut.
+//! The text of a question card. Every part is redacted first, shown on one line and then cut.
 
 use alloc::format;
 use alloc::string::String;

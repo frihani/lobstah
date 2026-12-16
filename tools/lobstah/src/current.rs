@@ -91,7 +91,7 @@ fn pick(list: &Value, id: &str) -> Result<Value, Failure> {
     found.cloned().ok_or_else(|| format!("no task has the id {id}").into())
 }
 
-/// The confirmation text, from the spec section "Inside a managed Claude terminal".
+/// The confirmation text.
 fn prompt_lines(task: &Value, verb: Verb) -> Vec<String> {
     let text = |k: &str| task[k].as_str().unwrap_or("").to_owned();
     let (head, action) =

@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-/// The Go tables the import reads or copies, as the original migrations leave them.
+/// The Go tables the import reads or copies.
 /// The columns of `tasks`, `claude_sessions` and `runtimes` follow `0001` and the later `ALTER` lines.
 /// `telegram_topics` and `daemon_state` follow the Go migrations (0001, 0008 to 0011). The turns and checkpoints tables carry fewer columns.
 pub const GO_SCHEMA: &str = "

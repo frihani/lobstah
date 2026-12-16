@@ -1,4 +1,4 @@
-//! The search index service (SPEC section 72.5 to 72.7): rebuild, refresh, query. The ports hold the SQL and the disk.
+//! The search index service: rebuild, refresh, query. The ports hold the SQL and the disk.
 //!
 //! No query, snippet or document text reaches a log or an error value, except the invalid-request text that goes back to the caller.
 //!
@@ -87,7 +87,7 @@ pub struct Delta {
     pub turns: Vec<TurnData>,
     /// Files to read again: their old rows go and the new row comes.
     pub upserts: Vec<DocRows>,
-    /// Files in the record and no longer on disk.
+    /// Files in the record and gone from disk.
     pub removed: Vec<String>,
 }
 
@@ -294,7 +294,7 @@ impl Search {
         self.store.apply_delta(&Delta { turns, upserts, removed }, now).map(|_| ())
     }
 
-    /// Refreshes the index (72.5), throttled to one a second. The clock starts when the refresh starts.
+    /// Refreshes the index, throttled to one a second. The clock starts when the refresh starts.
     fn refresh(&self) -> Result<(), AppError> {
         let mut gate = self.gate.lock().map_err(|_| AppError::Storage)?; // no-mut: the guard is assigned through
         let now = self.clock.now();

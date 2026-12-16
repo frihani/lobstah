@@ -46,7 +46,7 @@ fn kinds() -> Vec<Kind> {
     ]
 }
 
-/// Runs that no rule order fixes: a greedy body eats the head of the next token. See "Known gaps" in DESIGN.md.
+/// Runs that no rule order fixes: a greedy body eats the head of the next token.
 fn known_gap(a: usize, b: usize, joint: &str) -> bool {
     match (a, b) {
         (2, 3 | 4 | 12 | 14) => matches!(joint, "" | "_" | "-"),

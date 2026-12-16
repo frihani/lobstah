@@ -3,7 +3,7 @@
 use lobstah_tasks::AppError;
 use rusqlite::{Connection, params};
 
-/// The Go history tables the import copied, with the column that holds the task id.
+/// The history tables the import copied, with the column that holds the task id.
 const HISTORY: [(&str, &str); 6] = [
     ("claude_sessions", "task_id"),
     ("runtimes", "task_id"),

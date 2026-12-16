@@ -1,4 +1,4 @@
-//! The list frame (SPEC B2 rules 10 to 22). One `String`, built as Go `renderTaskList` writes it.
+//! The list frame. One `String`.
 //! Pure: color, size and the time are arguments. Lines are joined by `\r\n` because raw mode clears `OPOST`.
 
 use super::layout::{bottom_border, box_line, layout, top_border};

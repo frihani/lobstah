@@ -8,18 +8,18 @@ use super::{Config, ConfigError, Scalar, boolean, scalar, text};
 /// The keys of the block. A zero or missing id means not set.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Telegram {
-    /// Default true, as in the Go build.
+    /// Default true.
     pub enabled: bool,
     /// The poll thread starts only when this is true. Default true. An explicit false turns polling off.
     pub poll: bool,
-    /// Permission cards for `PermissionRequest` hooks (SPEC 27). Default true. An explicit false makes the hook decide nothing.
+    /// Permission cards for `PermissionRequest` hooks. Default true. An explicit false makes the hook decide nothing.
     pub permission_cards: bool,
     pub token_file: Option<String>,
     pub user_id: i64,
     pub chat_id: i64,
     /// Kept, unused.
     pub ack_text: Option<String>,
-    /// Kept as written. `close_after_s` reads it (SPEC 28).
+    /// Kept as written. `close_after_s` reads it.
     pub close_finished_topics_after: Option<String>,
     /// Kept as written, unused.
     pub purge_finished_topics_after: Option<String>,

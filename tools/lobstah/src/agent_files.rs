@@ -1,7 +1,7 @@
-//! Reads the agent workspace files for the session-start snapshot (SPEC 21). Reading is the only effect.
+//! Reads the agent workspace files for the session-start snapshot. Reading is the only effect.
 //!
 //! A name never leaves the workspace root by its own text: a `..` part or an absolute name reads as a
-//! missing file. A link is followed, as in the Go build. The text of a file is never printed or logged here.
+//! missing file. A link is followed. The text of a file is never printed or logged here.
 
 use std::fs::File;
 use std::io::Read;
@@ -28,7 +28,7 @@ fn expand(value: &str, home: Option<&str>) -> Option<PathBuf> {
     Some(full.components().filter(|c| *c != Component::CurDir).collect())
 }
 
-/// The workspace folder, as the Go build picks it: the environment value, then `agent.workspace`,
+/// The workspace folder: the environment value, then `agent.workspace`,
 /// then `<config dir>/workspace`. An empty value counts as unset.
 pub fn workspace_root(config: &Agent, env: Option<&str>, home: Option<&str>, config_dir: &Path) -> Option<PathBuf> {
     let set = env.filter(|v| !v.is_empty()).or(config.workspace.as_deref().filter(|v| !v.is_empty()));

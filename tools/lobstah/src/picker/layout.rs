@@ -1,4 +1,4 @@
-//! Layout math for the list picker (SPEC B2 rules 7, 11, 13, 14, 19, 20). Pure. Counts are runes.
+//! Layout math for the list picker. Pure. Counts are runes.
 
 use super::text::truncate;
 
@@ -63,7 +63,7 @@ pub fn box_line(w: usize, content: &str) -> String {
     format!("│ {} │", pad_right(content, w.saturating_sub(4)))
 }
 
-/// How many results fit and whether the footer fits. `rows` 0 means 24. Mirrors Go `pickerLayout`.
+/// How many results fit and whether the footer fits. `rows` 0 means 24.
 #[must_use]
 pub fn picker_layout(rows: usize, results: usize) -> (usize, bool) {
     let rows = if rows == 0 { DEFAULT_ROWS } else { rows };
@@ -102,8 +102,8 @@ pub fn layout(size: (u16, u16), results: usize, cursor: usize) -> Layout {
     }
 }
 
-/// True when a side preview pane has room. Go draws the preview full screen, so this is a new rule:
-/// at least 100 columns and 12 rows. The preview unit may change it.
+/// True when a side preview pane has room: at least 100 columns and 12 rows.
+/// A change to these numbers belongs here.
 #[must_use]
 pub fn preview_fits(size: (u16, u16)) -> bool {
     size.0 >= 100 && size.1 >= 12

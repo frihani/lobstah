@@ -1,4 +1,4 @@
-//! The prediction use cases (PARITY C5): open, update, settle, withdraw and list.
+//! The prediction use cases: open, update, settle, withdraw and list.
 //!
 //! Lock order: the one `changing` lock, then the store's own lock. List does not take `changing`.
 //! The id check is exact: a bet is found by its full id only.

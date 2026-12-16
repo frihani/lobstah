@@ -1,4 +1,4 @@
-//! `sendPhoto` (SPEC 79.2 rules 6, 9 and 10): one multipart request, no retry, no outbox.
+//! `sendPhoto`: one multipart request, no retry, no outbox.
 
 use lobstah_core::channel::Outgoing;
 

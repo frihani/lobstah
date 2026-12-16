@@ -1,4 +1,4 @@
-//! Opens the full picker for a command on a terminal, and the line selector everywhere else (SPEC B2 rule 3).
+//! Opens the full picker for a command on a terminal, and the line selector everywhere else.
 //! The daemon, the terminal and the clock are arguments. `pick_on_terminal` is the thin entry that reads
 //! the environment and opens the real terminal.
 
@@ -46,7 +46,7 @@ fn item(t: &Value, now: i64) -> Item {
     }
 }
 
-/// The tasks to pick from: every task, and an error with `empty` when none is in the scope of the command (B2 rule 2).
+/// The tasks to pick from: every task, and an error with `empty` when none is in the scope of the command.
 fn load(rpc: Rpc<'_>, include_done: bool, empty: &str) -> Result<Vec<Value>, Failure> {
     let listed = rpc("task.list", &json!({"all": true}))?;
     let tasks: Vec<Value> = listed["tasks"].as_array().cloned().unwrap_or_default();

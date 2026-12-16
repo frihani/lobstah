@@ -1,14 +1,14 @@
-//! Active hand-over (SPEC 26): a card that waits for a tap moves to the terminal when the owner comes there.
-//! A pure rule on plain numbers. The Go base re-checks presence every second (`presenceCheckInterval`,
-//! internal/app/interaction.go:162) and the first check comes one second after the wait starts (line 296).
+//! Active hand-over: a card that waits for a tap moves to the terminal when the owner comes there.
+//! A pure rule on plain numbers. The adapter re-checks presence every second.
+//! The first check comes one second after the wait starts.
 
-/// Seconds after the card opens in which terminal input never hands the card over. It is Go's first check delay.
+/// Seconds after the card opens in which terminal input never hands the card over. It matches the first check delay.
 pub const GRACE_S: i64 = 1;
 
 /// True when the card must move to the terminal.
 ///
 /// The newest client activity must be newer than the card plus [`GRACE_S`], and inside the presence window
-/// (`window_s`, the Go rule `now - activity <= window` at line 180). A zero window, no activity or older
+/// (`window_s`, the rule `now - activity <= window`). A zero window, no activity or older
 /// activity keeps the card waiting.
 #[must_use]
 pub fn hand_over(created_s: i64, newest_activity_s: Option<i64>, now_s: i64, window_s: i64) -> bool {

@@ -103,7 +103,7 @@ const GONE: AppError = AppError::InvalidInput(
 );
 
 /// The adopted folder, reported as is. It is never written. A missing folder is an error, not a new plan:
-/// a new folder would split the task from the folder of its Go history.
+/// a new folder would split the task from the folder of its imported history.
 fn adopted_folder(
     disk: &dyn FolderDisk,
     claimed: &[(lobstah_core::ids::TaskId, String)],
@@ -224,7 +224,7 @@ impl Tasks {
     fn try_mark(&self, task: &TaskRecord, done: bool, now: &str) -> Option<()> {
         let plan = self.folders.as_ref()?;
         let disk = plan.disk.as_ref()?;
-        // A folder adopted from the Go original keeps its Go header. Nothing here edits it.
+        // A folder adopted from an imported database keeps its header. Nothing here edits it.
         if self.store.is_adopted(&task.id).ok()? {
             return None;
         }
