@@ -1,10 +1,7 @@
-//! Stage 16: the task folder moves on archive, reopen and rename.
+//! The task folder moves on archive, reopen and rename.
 //! Every case runs in the sandbox, with the tasks root and an `outside` folder inside it. After each case the harness
-//! checks that both are inside the sandbox. Each test skips when `LOBSTAH_BIN` is unset or `LOBSTAH_ACC_ORIGINAL=1`:
-//! the original moves folders by its own rules, so the stage 16 cases do not apply to it.
-//! The adopted-folder rule (no move, no rename) is covered by the unit tests of `lobstah-tasks` and, through the real
-//! store and disk, by w19 to w22. Those build an import, so they also skip without `LOBSTAH_ACC_GO_BIN`.
-//! The harness adds the `Task:` line to the Go folders, so only the adopted flag can stop a move there.
+//! checks that both are inside the sandbox.
+//! The adopted-folder rule (no move, no rename) is covered by the unit tests of `lobstah-tasks`.
 
 #![expect(clippy::unwrap_used, reason = "tests may unwrap")]
 
@@ -13,7 +10,6 @@ mod common;
 use lobstah_e2e::Sandbox;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -23,10 +19,6 @@ const PROMPT: &str = "Fix the login bug on the acmeco page.";
 macro_rules! with_sandbox {
     ($sb:ident, $body:block) => {{
         let Some(bin) = common::bin() else { return };
-        if lobstah_e2e::original() {
-            let _ = std::io::stderr().write_all(b"skipped: LOBSTAH_ACC_ORIGINAL=1\n");
-            return;
-        }
         let $sb = common::sandbox(&bin);
         let _argv_log = $sb.install_fake_claude().unwrap();
         $body

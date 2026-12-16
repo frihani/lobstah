@@ -1,5 +1,5 @@
-//! Stage 5: the `recover` command (the `task.recover` RPC) and launch arguments that survive a resume.
-//! Each test skips when `LOBSTAH_BIN` is unset. No test attaches a terminal.
+//! The `recover` command (the `task.recover` RPC) and launch arguments that survive a resume.
+//! No test attaches a terminal.
 
 #![expect(clippy::unwrap_used, reason = "tests may unwrap")]
 
@@ -198,7 +198,7 @@ fn v03_leave_changes_no_state_and_attach_stays_refused() {
     let r = recover(&sb, &t.id, "leave").unwrap();
     assert_ne!(r["started"], true, "{r}");
     assert_eq!(r["notice"], "Left paused.", "{r}");
-    // The original ignores the INTERRUPTED_WORK to RESUMABLE change as an invalid transition.
+    // The change from INTERRUPTED_WORK to RESUMABLE is an invalid transition and is ignored.
     let v = view(&sb, &t.id);
     assert_eq!(v["recovery"], "INTERRUPTED_WORK", "{v}");
     assert_eq!(v["runtime"], "INTERRUPTED", "{v}");
@@ -239,17 +239,11 @@ fn v05_recover_for_a_done_task_is_refused_and_starts_nothing() {
 fn v06_the_recover_command_prints_the_report_and_leaves_the_task_paused() {
     let Some((sb, log)) = setup() else { return };
     let (t, _sid, _d) = interrupted(&sb, log, &[]);
-    // Stdin is empty. The original reads it as no decision and leaves the task alone.
-    // The Rust command has no terminal and no `--yes`, so it asks nothing and exits 2 (SPEC section 33).
+    // Stdin is empty. The command has no terminal and no `--yes`, so it asks nothing and exits 2.
     let o = sb.cli(&["recover", &t.id]).unwrap();
     assert!(o.stdout.contains("Claude was working when the runtime disappeared.\n"), "{}", o.stdout);
-    if lobstah_e2e::original() {
-        assert_eq!(o.status, Some(0), "{} {}", o.stdout, o.stderr);
-        assert!(o.stdout.ends_with("Left paused.\n"), "{}", o.stdout);
-    } else {
-        assert_eq!(o.status, Some(2), "{} {}", o.stdout, o.stderr);
-        assert!(!o.stdout.contains("Left paused"), "{}", o.stdout);
-    }
+    assert_eq!(o.status, Some(2), "{} {}", o.stdout, o.stderr);
+    assert!(!o.stdout.contains("Left paused"), "{}", o.stdout);
     assert_no_more_launches(&t.argv_log, 1);
     assert_eq!(field(&sb, &t.id, "recovery"), "INTERRUPTED_WORK");
     let none = sb.cli(&["recover", "no-such-task"]).unwrap();
@@ -304,7 +298,6 @@ fn interrupted_ids(r: &Value) -> Vec<String> {
     list.iter().map(|t| t["id"].as_str().unwrap().to_owned()).collect()
 }
 
-// Go: internal/app/recovery.go:407 (empty selector returns the summary), :461 (interrupted list).
 #[test]
 fn v10_recover_without_a_selector_lists_only_interrupted_tasks() {
     let Some((sb, log)) = setup() else { return };
@@ -318,7 +311,6 @@ fn v10_recover_without_a_selector_lists_only_interrupted_tasks() {
     assert_ne!(r["started"], true, "{r}");
 }
 
-// Go: internal/app/recovery.go:461 and internal/rpc/params.go:471 (omitted when empty).
 #[test]
 fn v11_the_summary_is_empty_when_no_task_is_interrupted() {
     let Some((sb, log)) = setup() else { return };
@@ -329,7 +321,6 @@ fn v11_the_summary_is_empty_when_no_task_is_interrupted() {
     assert!(interrupted_ids(&r).is_empty(), "{r}");
 }
 
-// Go: internal/cli/recover.go:40 (the exact text).
 #[test]
 fn v12_bare_recover_with_nothing_interrupted_says_so() {
     let Some((sb, _log)) = setup() else { return };
@@ -339,7 +330,6 @@ fn v12_bare_recover_with_nothing_interrupted_says_so() {
     assert!(o.stdout.starts_with("Nothing needs recovery.\n"), "{}", o.stdout);
 }
 
-// Go: internal/cli/recover.go:63 (the one task is picked on empty stdin), :89 (its report), :98 (no decision, left paused).
 #[test]
 fn v13_bare_recover_names_an_interrupted_task_and_starts_nothing() {
     let Some((sb, log)) = setup() else { return };
@@ -348,16 +338,11 @@ fn v13_bare_recover_names_an_interrupted_task_and_starts_nothing() {
     let o = sb.cli(&["recover"]).unwrap();
     assert_eq!(o.status, Some(0), "{} {}", o.stdout, o.stderr);
     assert!(o.stdout.contains(&title), "{title}: {}", o.stdout);
-    if lobstah_e2e::original() {
-        assert!(o.stdout.ends_with("Left paused.\n"), "{}", o.stdout);
-    } else {
-        assert!(!o.stdout.contains("Left paused"), "{}", o.stdout);
-    }
+    assert!(!o.stdout.contains("Left paused"), "{}", o.stdout);
     assert_no_more_launches(&t.argv_log, 1);
     assert_eq!(field(&sb, &t.id, "recovery"), "INTERRUPTED_WORK");
 }
 
-// Go: internal/app/recovery.go:437 and :517 (recover on any task runs the resume with the stored session id).
 #[test]
 fn v14_recover_on_a_stopped_task_resumes_the_same_session() {
     let Some((sb, log)) = setup() else { return };
@@ -374,15 +359,11 @@ fn v14_recover_on_a_stopped_task_resumes_the_same_session() {
     assert_resumes(&wait_launches(&t.argv_log, 2), 1, &sid);
     wait_field(&sb, &t.id, "runtime", "STARTING");
     let after = field(&sb, &t.id, "recovery");
-    // Observed on the original: no recovery state is ever set for a task that was not interrupted.
+    // No recovery state is set for a task that was not interrupted.
     assert_eq!((before.as_str(), after.as_str()), ("NONE", "NONE"));
 }
 
-/// New cases v15 to v20 skip for the original: it reads piped stdin and has no turn reset.
 fn rust_only() -> Option<(Sandbox, PathBuf)> {
-    if lobstah_e2e::original() {
-        return None;
-    }
     setup()
 }
 
@@ -484,7 +465,7 @@ fn v19_a_waiting_task_stays_waiting_and_a_new_task_stays_new() {
     let sid = go_live(&sb, &t);
     assert_eq!(field(&sb, &t.id, "turn"), "NEW");
     let d2 = lose_runtime(&sb, &d, &t);
-    // A task with no work in flight is classified PAUSED, not INTERRUPTED (SPEC section 32.2).
+    // A task with no work in flight is classified PAUSED, not INTERRUPTED.
     wait_field(&sb, &t.id, "runtime", "PAUSED");
     recover_and_start(&sb, &t, &sid);
     assert_eq!(field(&sb, &t.id, "turn"), "NEW");

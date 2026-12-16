@@ -1,6 +1,5 @@
-//! Stage 24: the input queue, the injection marker and `task.send` (SPEC 22, 23). No CLI command sends text in
+//! The input queue, the injection marker and `task.send`. No CLI command sends text in
 //! this build, so the cases call the RPC. The fake claude records what its pane receives and turns bracketed paste on.
-//! Each test skips when `LOBSTAH_BIN` is unset or `LOBSTAH_ACC_ORIGINAL=1`.
 
 #![expect(clippy::unwrap_used, reason = "tests may unwrap")]
 
@@ -8,7 +7,6 @@ mod common;
 
 use lobstah_e2e::Sandbox;
 use serde_json::{Value, json};
-use std::io::Write;
 use std::time::{Duration, Instant};
 
 const LIMIT: Duration = Duration::from_secs(15);
@@ -16,10 +14,6 @@ const LIMIT: Duration = Duration::from_secs(15);
 macro_rules! with_task {
     ($sb:ident, $d:ident, $t:ident, $body:block) => {{
         let Some(bin) = common::bin() else { return };
-        if lobstah_e2e::original() {
-            let _ = std::io::stderr().write_all(b"skipped: LOBSTAH_ACC_ORIGINAL=1\n");
-            return;
-        }
         let $sb = common::sandbox(&bin);
         let socket = $sb.env().iter().find(|(k, _)| k == "LOBSTAH_TMUX_SOCKET").map(|(_, v)| v.clone()).unwrap();
         assert!(socket.starts_with("acc-") && socket != "lobstah", "{socket}");

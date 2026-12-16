@@ -1,8 +1,7 @@
-//! Stage 15: `lobstah run` types a chosen command into the pane of one task as `! command`.
+//! `lobstah run` types a chosen command into the pane of one task as `! command`.
 //! The fake claude records what its pane receives, so a case can assert the exact bytes. It turns bracketed
 //! paste on, as Claude Code does, so a paste arrives between `ESC[200~` and `ESC[201~`.
 //! The terminal path (the picker and the prompt) needs a tty and is covered by unit tests only.
-//! Each test skips when `LOBSTAH_BIN` is unset or `LOBSTAH_ACC_ORIGINAL=1`.
 
 #![expect(clippy::unwrap_used, reason = "tests may unwrap")]
 
@@ -10,7 +9,6 @@ mod common;
 
 use lobstah_e2e::Sandbox;
 use serde_json::{Value, json};
-use std::io::Write;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -19,10 +17,6 @@ const LIMIT: Duration = Duration::from_secs(15);
 macro_rules! with_task {
     ($sb:ident, $t:ident, $body:block) => {{
         let Some(bin) = common::bin() else { return };
-        if lobstah_e2e::original() {
-            let _ = std::io::stderr().write_all(b"skipped: LOBSTAH_ACC_ORIGINAL=1\n");
-            return;
-        }
         let $sb = common::sandbox(&bin);
         let socket = $sb.env().iter().find(|(k, _)| k == "LOBSTAH_TMUX_SOCKET").map(|(_, v)| v.clone()).unwrap();
         assert!(socket.starts_with("acc-") && socket != "lobstah", "{socket}");

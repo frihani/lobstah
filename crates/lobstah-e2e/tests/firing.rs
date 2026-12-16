@@ -1,6 +1,5 @@
-//! Stage 25: reminder firing and `lobstah maintain` (SPEC 68.8 to 68.13), run as child processes against the sandbox daemon.
-//! The fake claude records what its pane receives. Hooks are sent by the test. Every case returns early when
-//! `LOBSTAH_BIN` is unset or `LOBSTAH_ACC_ORIGINAL=1`: the Go original has reminders, but the Rust texts and UTC times differ by design.
+//! Reminder firing and `lobstah maintain`, run as child processes against the sandbox daemon.
+//! The fake claude records what its pane receives. Hooks are sent by the test.
 
 #![expect(clippy::unwrap_used, reason = "tests may unwrap")]
 
@@ -8,7 +7,6 @@ mod common;
 
 use lobstah_e2e::{Output, Sandbox};
 use serde_json::{Value, json};
-use std::io::Write;
 use std::time::{Duration, Instant};
 
 const LIMIT: Duration = Duration::from_secs(15);
@@ -18,10 +16,6 @@ const PAST: &str = "2001-01-01T00:00:00Z";
 macro_rules! with_task {
     ($sb:ident, $d:ident, $t:ident, $body:block) => {{
         let Some(bin) = common::bin() else { return };
-        if lobstah_e2e::original() {
-            let _ = std::io::stderr().write_all(b"skipped: LOBSTAH_ACC_ORIGINAL=1\n");
-            return;
-        }
         let $sb = common::sandbox(&bin);
         let socket = $sb.env().iter().find(|(k, _)| k == "LOBSTAH_TMUX_SOCKET").map(|(_, v)| v.clone()).unwrap();
         assert!(socket.starts_with("acc-") && socket != "lobstah", "{socket}");

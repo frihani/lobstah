@@ -1,16 +1,14 @@
-//! Stage 26: the idle-session stop (SPEC 68.9 rules 3 to 7, 68.11, 68.13), run as child processes against the sandbox daemon.
+//! The idle-session stop, run as child processes against the sandbox daemon.
 //! The daemon runs with `LOBSTAH_IDLE_STOP_SECS=2`, so a test ages a task with a 3 second sleep. Hooks are sent by the test.
-//! Every case returns early when `LOBSTAH_BIN` is unset or `LOBSTAH_ACC_ORIGINAL=1`: the Rust texts and UTC times differ by design.
 //! An attached tmux client needs a terminal, so that rule is covered by the unit tests only.
 
 #![expect(clippy::unwrap_used, reason = "tests may unwrap")]
 
-#[expect(dead_code, reason = "this stage starts its own daemon")]
+#[expect(dead_code, reason = "this file starts its own daemon")]
 mod common;
 
 use lobstah_e2e::{Daemon, Output, Sandbox};
 use serde_json::{Value, json};
-use std::io::Write;
 use std::time::{Duration, Instant};
 
 const LIMIT: Duration = Duration::from_secs(15);
@@ -21,10 +19,6 @@ const FOUND: &str = "idle after a reminder, session stopped; the task is still o
 macro_rules! with_task {
     ($sb:ident, $d:ident, $t:ident, $body:block) => {{
         let Some(bin) = common::bin() else { return };
-        if lobstah_e2e::original() {
-            let _ = std::io::stderr().write_all(b"skipped: LOBSTAH_ACC_ORIGINAL=1\n");
-            return;
-        }
         let $sb = common::sandbox(&bin);
         let socket = $sb.env().iter().find(|(k, _)| k == "LOBSTAH_TMUX_SOCKET").map(|(_, v)| v.clone()).unwrap();
         assert!(socket.starts_with("acc-") && socket != "lobstah", "{socket}");

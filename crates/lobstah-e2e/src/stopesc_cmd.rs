@@ -1,5 +1,4 @@
 use crate::error::{HarnessError, refuse};
-use crate::run_cmd::guard;
 use crate::sandbox::{FORBIDDEN_SUBCOMMANDS, Output, Sandbox, unique_name, validate_env, wait_for};
 use std::fs::{self, File};
 use std::path::PathBuf;
@@ -17,13 +16,8 @@ fn args_ok(args: &[&str]) -> bool {
 impl Sandbox {
     /// Run `<binary> stop ...` or `<binary> esc ...` with stdin closed and, when `task_id` is given, `LOBSTAH_TASK_ID` set.
     ///
-    /// These commands end a session or press a key in a pane. The Go original has them too, with other rules,
-    /// so this refuses unless the binary is the Rust build (path and `version` output, as for `cli_run`).
+    /// These commands end a session or press a key in a pane.
     pub fn cli_stopesc(&self, args: &[&str], task_id: Option<&str>) -> Result<Output, HarnessError> {
-        if crate::original() {
-            return refuse("cli_stopesc is for the Rust binary only");
-        }
-        guard(self)?;
         if !args_ok(args) || !self.bin.is_absolute() {
             return refuse("cli_stopesc runs only `stop` or `esc` with an absolute binary path");
         }

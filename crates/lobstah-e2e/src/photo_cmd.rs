@@ -1,5 +1,4 @@
 use crate::error::{HarnessError, refuse};
-use crate::run_cmd::guard;
 use crate::sandbox::{FORBIDDEN_SUBCOMMANDS, Output, Sandbox, unique_name, validate_env, wait_for};
 use std::fs::{self, File};
 use std::path::PathBuf;
@@ -10,12 +9,8 @@ const LIMIT: Duration = Duration::from_secs(30);
 
 impl Sandbox {
     /// Run `<binary> send-photo ...` with stdin closed, in the `w` folder of the sandbox. When `task_id` is given,
-    /// `LOBSTAH_TASK_ID` is set for this call. It refuses the Go binary and runs only `send-photo`.
+    /// `LOBSTAH_TASK_ID` is set for this call. It runs only `send-photo`.
     pub fn cli_send_photo(&self, args: &[&str], task_id: Option<&str>) -> Result<Output, HarnessError> {
-        if crate::original() {
-            return refuse("cli_send_photo is for the Rust binary only");
-        }
-        guard(self)?;
         if args.first() != Some(&"send-photo")
             || args.iter().any(|a| FORBIDDEN_SUBCOMMANDS.contains(a))
             || !self.bin.is_absolute()

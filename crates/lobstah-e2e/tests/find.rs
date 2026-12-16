@@ -1,5 +1,4 @@
-//! Stage 22: `lobstah find` (SPEC 72.8), run as a child process against the daemon of the sandbox.
-//! The cases skip when `LOBSTAH_BIN` is unset or `LOBSTAH_ACC_ORIGINAL=1`: the Go original words some output in other ways.
+//! `lobstah find`, run as a child process against the daemon of the sandbox.
 
 #![expect(clippy::unwrap_used, reason = "tests may unwrap")]
 
@@ -7,7 +6,6 @@ mod common;
 
 use lobstah_e2e::{Output, Sandbox};
 use serde_json::{Value, json};
-use std::io::Write;
 use std::time::{Duration, Instant};
 
 const LIMIT: Duration = Duration::from_secs(20);
@@ -18,10 +16,6 @@ const ESC: char = '\u{1b}';
 macro_rules! with_sandbox {
     ($sb:ident, $body:block) => {{
         let Some(bin) = common::bin() else { return };
-        if lobstah_e2e::original() {
-            let _ = std::io::stderr().write_all(b"skipped: LOBSTAH_ACC_ORIGINAL=1\n");
-            return;
-        }
         let $sb = common::sandbox(&bin);
         let _argv_log = $sb.install_fake_claude().unwrap();
         let root = $sb.root().join("tasks-root");
@@ -216,7 +210,7 @@ fn g07_a_stored_escape_sequence_never_reaches_the_output() {
 }
 
 #[test]
-fn g08_no_query_is_a_usage_error_and_help_and_flags_follow_the_spec() {
+fn g08_no_query_is_a_usage_error_and_help_and_flags_follow_the_rules() {
     with_sandbox!(sb, {
         let o = find(&sb, &[]);
         assert_eq!(code(&o), Some(2));
@@ -246,10 +240,6 @@ fn g09_an_empty_index_warns_on_stderr_and_scans_the_task_tree() {
 #[test]
 fn g10_no_daemon_falls_back_to_the_scan_and_fails_with_no_task_directory() {
     let Some(bin) = common::bin() else { return };
-    if lobstah_e2e::original() {
-        let _ = std::io::stderr().write_all(b"skipped: LOBSTAH_ACC_ORIGINAL=1\n");
-        return;
-    }
     let sb = common::sandbox(&bin);
     let o = sb.cli_free(&["find", "anything"], &[]).unwrap();
     assert_eq!(code(&o), Some(1), "{}", o.stderr);

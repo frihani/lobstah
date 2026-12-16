@@ -1,6 +1,5 @@
-//! Stage 10: `lobstah doctor`, a read-only check of the machine. One line per check, exit 1 when a check fails.
+//! `lobstah doctor`, a read-only check of the machine. One line per check, exit 1 when a check fails.
 //! Every case runs in the sandbox with a fake `claude`, a service directory inside the sandbox and no service manager.
-//! Each test skips when `LOBSTAH_BIN` is unset or `LOBSTAH_ACC_ORIGINAL=1`. The original has no `doctor` like this one.
 
 #![expect(clippy::unwrap_used, reason = "tests may unwrap")]
 
@@ -8,7 +7,6 @@ mod common;
 
 use lobstah_e2e::{Daemon, DoctorOpts, Output, Sandbox};
 use serde_json::{Value, json};
-use std::io::Write;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 
@@ -44,10 +42,6 @@ struct Rig {
 
 fn rig() -> Option<Rig> {
     let bin = common::bin()?;
-    if lobstah_e2e::original() {
-        let _ = std::io::stderr().write_all(b"skipped: LOBSTAH_ACC_ORIGINAL=1\n");
-        return None;
-    }
     let exe = std::fs::canonicalize(&bin).unwrap();
     let sb = common::sandbox(&bin);
     script(&sb.root().join("c").join("claude"), "echo \"2.1.0 (Claude Code)\"\n");

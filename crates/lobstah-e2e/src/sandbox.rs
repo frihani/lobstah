@@ -271,7 +271,7 @@ impl Sandbox {
         Ok((mk("out")?, mk("err")?))
     }
 
-    /// The one place a binary is started. `bin` is the binary under test or the original.
+    /// The one place a binary is started.
     /// Takes a stdin and the three hook variables, added for this one call.
     pub(crate) fn spawn_with(
         &self,

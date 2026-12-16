@@ -1,7 +1,6 @@
-//! Stage 20: `lobstah purge` and `task.purge` (SPEC 31.2, first half: empty initiated tasks).
+//! `lobstah purge` and `task.purge`.
 //! An eligible task has turn NEW and is DONE or ARCHIVED. Purge never touches a task folder or any file.
-//! Every case runs in the sandbox. The cases skip when `LOBSTAH_BIN` is unset or `LOBSTAH_ACC_ORIGINAL=1`: the
-//! original also handles Telegram topics and removes folders, so these cases do not apply to it.
+//! Every case runs in the sandbox.
 
 #![expect(clippy::unwrap_used, reason = "tests may unwrap")]
 
@@ -10,7 +9,6 @@ mod common;
 use lobstah_e2e::Sandbox;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -20,10 +18,6 @@ const PROMPT: &str = "Fix the login bug on the acmeco page.";
 macro_rules! with_sandbox {
     ($sb:ident, $e:ident, $body:block) => {{
         let Some(bin) = common::bin() else { return };
-        if lobstah_e2e::original() {
-            let _ = std::io::stderr().write_all(b"skipped: LOBSTAH_ACC_ORIGINAL=1\n");
-            return;
-        }
         let $sb = common::sandbox(&bin);
         let _argv_log = $sb.install_fake_claude().unwrap();
         let $e = setup(&$sb);

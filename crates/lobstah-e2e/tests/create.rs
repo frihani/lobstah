@@ -1,6 +1,5 @@
-//! Stage 8: `lobstah new`, which creates a task from a terminal through `task.create`.
+//! `lobstah new`, which creates a task from a terminal through `task.create`.
 //! The harness has no terminal, so every case runs with output to a file. Then `new` never attaches.
-//! Each test skips when `LOBSTAH_BIN` is unset or `LOBSTAH_ACC_ORIGINAL=1`.
 
 #![expect(clippy::unwrap_used, reason = "tests may unwrap")]
 
@@ -8,7 +7,6 @@ mod common;
 
 use lobstah_e2e::Sandbox;
 use serde_json::{Value, json};
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -54,10 +52,6 @@ fn poll<T>(what: &str, mut f: impl FnMut() -> Option<T>) -> T {
 
 fn setup() -> Option<(Sandbox, PathBuf)> {
     let bin = common::bin()?;
-    if lobstah_e2e::original() {
-        let _ = std::io::stderr().write_all(b"skipped: LOBSTAH_ACC_ORIGINAL=1\n");
-        return None;
-    }
     let sb = common::sandbox(&bin);
     let log = sb.install_fake_claude().unwrap();
     Some((sb, log))

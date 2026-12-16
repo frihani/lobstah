@@ -1,6 +1,5 @@
-//! Stage 11: a task gets its title and slug from the first prompt (spec sections 18 and 20).
+//! A task gets its title and slug from the first prompt.
 //! Every case sends a real `UserPromptSubmit` through `lobstah hook`.
-//! Each test skips when `LOBSTAH_BIN` is unset or `LOBSTAH_ACC_ORIGINAL=1`: the original names tasks another way.
 
 #![expect(clippy::unwrap_used, reason = "tests may unwrap")]
 
@@ -8,7 +7,6 @@ mod common;
 
 use lobstah_e2e::{Daemon, DoctorOpts, Sandbox};
 use serde_json::{Value, json};
-use std::io::Write;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -17,10 +15,6 @@ const LIMIT: Duration = Duration::from_secs(15);
 macro_rules! with_sandbox {
     ($sb:ident, $d:ident, $body:block) => {{
         let Some(bin) = common::bin() else { return };
-        if lobstah_e2e::original() {
-            let _ = std::io::stderr().write_all(b"skipped: LOBSTAH_ACC_ORIGINAL=1\n");
-            return;
-        }
         let $sb = common::sandbox(&bin);
         let _argv_log = $sb.install_fake_claude().unwrap();
         let $d = common::started(&$sb);

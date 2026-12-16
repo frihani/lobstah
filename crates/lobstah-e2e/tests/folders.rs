@@ -1,6 +1,5 @@
-//! Stage 12: the config file and the planned task folder path (spec sections 11 and 21).
+//! The config file and the planned task folder path.
 //! The daemon plans a path at the first prompt and creates nothing on disk.
-//! Each test skips when `LOBSTAH_BIN` is unset or `LOBSTAH_ACC_ORIGINAL=1`: the original plans folders another way.
 
 #![expect(clippy::unwrap_used, reason = "tests may unwrap")]
 
@@ -8,7 +7,6 @@ mod common;
 
 use lobstah_e2e::{Daemon, DoctorOpts, Sandbox};
 use serde_json::{Value, json};
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -18,10 +16,6 @@ const MARKER: &str = "SECRET-MARKER-7f3a91";
 macro_rules! with_sandbox {
     ($sb:ident, $body:block) => {{
         let Some(bin) = common::bin() else { return };
-        if lobstah_e2e::original() {
-            let _ = std::io::stderr().write_all(b"skipped: LOBSTAH_ACC_ORIGINAL=1\n");
-            return;
-        }
         let $sb = common::sandbox(&bin);
         let _argv_log = $sb.install_fake_claude().unwrap();
         $body

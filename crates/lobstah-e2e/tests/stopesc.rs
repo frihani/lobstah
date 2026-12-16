@@ -1,9 +1,6 @@
-//! Stage 17: `lobstah stop` ends the session and keeps the task open, `lobstah esc` presses Ctrl-C and sets WAITING (SPEC 31, 31.3, 77; DECISIONS 24).
+//! `lobstah stop` ends the session and keeps the task open, `lobstah esc` presses Ctrl-C and sets WAITING.
 //! The fake claude puts its pane in raw mode and records the bytes it receives, so Ctrl-C shows as the byte 0x03.
-//! A lone ESC byte is never sent: the spec names Ctrl-C. A byte count cannot tell a second 0x03 from none, so a case compares all bytes.
-//! The Go original has both commands with other rules (a confirmation-free stop that interrupts first, an esc that waits and restarts too),
-//! and its `stop` ends sessions, so every case returns early when `LOBSTAH_ACC_ORIGINAL=1`.
-//! Each test skips when `LOBSTAH_BIN` is unset.
+//! A lone ESC byte is never sent: Ctrl-C is the key. A byte count cannot tell a second 0x03 from none, so a case compares all bytes.
 
 #![expect(clippy::unwrap_used, reason = "tests may unwrap")]
 
@@ -11,7 +8,6 @@ mod common;
 
 use lobstah_e2e::Sandbox;
 use serde_json::{Value, json};
-use std::io::Write;
 use std::time::{Duration, Instant};
 
 const LIMIT: Duration = Duration::from_secs(20);
@@ -19,10 +15,6 @@ const LIMIT: Duration = Duration::from_secs(20);
 macro_rules! with_task {
     ($sb:ident, $t:ident, $body:block) => {{
         let Some(bin) = common::bin() else { return };
-        if lobstah_e2e::original() {
-            let _ = std::io::stderr().write_all(b"skipped: LOBSTAH_ACC_ORIGINAL=1\n");
-            return;
-        }
         let $sb = common::sandbox(&bin);
         let socket = $sb.env().iter().find(|(k, _)| k == "LOBSTAH_TMUX_SOCKET").map(|(_, v)| v.clone()).unwrap();
         assert!(socket.starts_with("acc-") && socket != "lobstah", "{socket}");

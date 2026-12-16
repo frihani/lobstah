@@ -1,6 +1,5 @@
-//! Stage 21: the turn record. Each prompt and reply lands in the `turns` table of the sandbox database.
+//! The turn record. Each prompt and reply lands in the `turns` table of the sandbox database.
 //! The rows are read with `sqlite3 -readonly` on the sandbox database only. Every case runs in the sandbox.
-//! The cases skip when `LOBSTAH_BIN` is unset or `LOBSTAH_ACC_ORIGINAL=1`: the Go original has another schema.
 
 #![expect(clippy::unwrap_used, reason = "tests may unwrap")]
 
@@ -8,7 +7,6 @@ mod common;
 
 use lobstah_e2e::{Daemon, Sandbox};
 use serde_json::{Value, json};
-use std::io::Write;
 use std::time::{Duration, Instant};
 
 const LIMIT: Duration = Duration::from_secs(20);
@@ -17,10 +15,6 @@ const CUT: usize = 65536;
 macro_rules! with_sandbox {
     ($sb:ident, $d:ident, $body:block) => {{
         let Some(bin) = common::bin() else { return };
-        if lobstah_e2e::original() {
-            let _ = std::io::stderr().write_all(b"skipped: LOBSTAH_ACC_ORIGINAL=1\n");
-            return;
-        }
         let $sb = common::sandbox(&bin);
         let _argv_log = $sb.install_fake_claude().unwrap();
         let $d = common::started(&$sb);

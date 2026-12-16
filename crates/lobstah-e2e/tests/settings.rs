@@ -1,5 +1,4 @@
-//! Stage 3: the Claude settings file, the hook command in it, and the session wrapper.
-//! Each test skips when `LOBSTAH_BIN` is unset.
+//! The Claude settings file, the hook command in it, and the session wrapper.
 
 #![expect(clippy::unwrap_used, reason = "tests may unwrap")]
 
@@ -222,10 +221,6 @@ fn s06_clean_exit_marks_the_task_done_and_ends_the_session() {
 #[test]
 fn s07_failing_exit_ends_the_session() {
     // owner decision: a failing exit leaves the task open
-    if lobstah_e2e::original() {
-        exit_case(7);
-        return;
-    }
     let Some((sb, fake)) = exiting(7) else { return };
     let _d = common::started(&sb);
     let t = create(&sb);

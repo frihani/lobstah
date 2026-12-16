@@ -1,6 +1,5 @@
-//! Stage 22: the search index and `search.reindex`, `search.query`, `search.tasks` (SPEC 72.1 to 72.7).
+//! The search index and `search.reindex`, `search.query`, `search.tasks`.
 //! Every case runs in the sandbox, with a tasks root inside it. Turns come from hook events, documents from files.
-//! The cases skip when `LOBSTAH_BIN` is unset or `LOBSTAH_ACC_ORIGINAL=1`: the Go original has other RPC details.
 
 #![expect(clippy::unwrap_used, reason = "tests may unwrap")]
 
@@ -8,7 +7,6 @@ mod common;
 
 use lobstah_e2e::Sandbox;
 use serde_json::{Value, json};
-use std::io::Write;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -20,10 +18,6 @@ const THROTTLE: Duration = Duration::from_millis(1100);
 macro_rules! with_sandbox {
     ($sb:ident, $root:ident, $body:block) => {{
         let Some(bin) = common::bin() else { return };
-        if lobstah_e2e::original() {
-            let _ = std::io::stderr().write_all(b"skipped: LOBSTAH_ACC_ORIGINAL=1\n");
-            return;
-        }
         let $sb = common::sandbox(&bin);
         let _argv_log = $sb.install_fake_claude().unwrap();
         let $root = root(&$sb);
@@ -440,9 +434,6 @@ fn q15_a_deleted_task_leaves_the_index_at_the_next_rebuild() {
 #[test]
 fn q16_no_tasks_root_means_no_documents() {
     let Some(bin) = common::bin() else { return };
-    if lobstah_e2e::original() {
-        return;
-    }
     let sb = common::sandbox(&bin);
     let _argv_log = sb.install_fake_claude().unwrap();
     let _d = common::started(&sb);

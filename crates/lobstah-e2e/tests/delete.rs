@@ -1,8 +1,6 @@
-//! Stage 19: `lobstah delete` and `task.delete` (SPEC 31.1). The task folder is never removed in this slice.
+//! `lobstah delete` and `task.delete`. The task folder is never removed.
 //! Delete removes the database rows and ends the session. Every case checks that a folder stays byte for byte.
-//! Every case runs in the sandbox. The cases skip when `LOBSTAH_BIN` is unset or `LOBSTAH_ACC_ORIGINAL=1`: the original
-//! deletes the folder too and words its report in other ways, so these cases do not apply to it. The adopted case also
-//! needs `LOBSTAH_ACC_GO_BIN`. `run` is not run after a delete: the harness never runs it, so `task.attach`,
+//! Every case runs in the sandbox. `run` is not run after a delete: the harness never runs it, so `task.attach`,
 //! `task.complete`, `task.esc` and `task.stop` stand for the commands that name a missing task.
 
 #![expect(clippy::unwrap_used, reason = "tests may unwrap")]
@@ -12,7 +10,6 @@ mod common;
 use lobstah_e2e::Sandbox;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -22,10 +19,6 @@ const PROMPT: &str = "Fix the login bug on the acmeco page.";
 macro_rules! with_sandbox {
     ($sb:ident, $e:ident, $body:block) => {{
         let Some(bin) = common::bin() else { return };
-        if lobstah_e2e::original() {
-            let _ = std::io::stderr().write_all(b"skipped: LOBSTAH_ACC_ORIGINAL=1\n");
-            return;
-        }
         let $sb = common::sandbox(&bin);
         let _argv_log = $sb.install_fake_claude().unwrap();
         let $e = setup(&$sb);

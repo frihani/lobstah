@@ -3,8 +3,8 @@
 #![expect(clippy::unwrap_used, reason = "tests may unwrap")]
 
 use lobstah_e2e::{
-    CLOSED_API_BASE, ENV_KEYS, FORBIDDEN_SUBCOMMANDS, MAX_SOCKET_BYTES, Sandbox, TmuxRefusal, check_go_bin,
-    forbidden_bases, refuse_base, tmux_check, tmux_run, unique_name, validate_env,
+    CLOSED_API_BASE, ENV_KEYS, FORBIDDEN_SUBCOMMANDS, MAX_SOCKET_BYTES, Sandbox, TmuxRefusal, forbidden_bases,
+    refuse_base, tmux_check, tmux_run, unique_name, validate_env,
 };
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -203,17 +203,6 @@ fn cli_import_needs_no_daemon_but_other_commands_do() {
     let e = sb.cli(&["import", "--from", "/x"]).unwrap_err().to_string();
     assert!(!e.contains("not ready"), "{e}");
     assert!(sb.cli(&["list"]).unwrap_err().to_string().contains("not ready"));
-}
-
-#[test]
-fn go_bin_must_be_an_absolute_file() {
-    assert!(check_go_bin(Path::new("lobstah-go")).is_err());
-    assert!(check_go_bin(Path::new("/nonexistent/lobstah-go")).is_err());
-    assert!(check_go_bin(Path::new(env!("CARGO_TARGET_TMPDIR"))).is_err());
-    let file = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("go-bin-guard");
-    fs::write(&file, "x").unwrap();
-    assert!(check_go_bin(&file).is_ok());
-    fs::remove_file(&file).unwrap();
 }
 
 #[test]

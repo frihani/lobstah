@@ -1,5 +1,5 @@
 //! The star of a task: `/star` and `/unstar` in its topic, against a fake Bot API on loopback.
-//! The token, the ids and every text are made-up. Each test skips when `LOBSTAH_BIN` is unset or `LOBSTAH_ACC_ORIGINAL=1`.
+//! The token, the ids and every text are made-up.
 
 #![expect(clippy::unwrap_used, reason = "tests may unwrap")]
 
@@ -7,7 +7,6 @@ mod common;
 
 use lobstah_e2e::{FakeBot, Reply, Sandbox};
 use serde_json::{Value, json};
-use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::{Duration, Instant};
@@ -40,10 +39,6 @@ fn script(extra: Vec<Reply>) -> Vec<Reply> {
 
 fn rig(script: Vec<Reply>, body: impl FnOnce(&Sandbox, &FakeBot)) {
     let Some(bin) = common::bin() else { return };
-    if lobstah_e2e::original() {
-        let _ = std::io::stderr().write_all(b"skipped: LOBSTAH_ACC_ORIGINAL=1\n");
-        return;
-    }
     let fake = FakeBot::start(script).unwrap();
     let sb = common::sandbox(&bin).with_telegram_api_base(&fake.base()).with_telegram_backoff_ms(100);
     let config = "telegram:\n  enabled: true\n  poll: true\n  user_id: 11\n  chat_id: 22\n";

@@ -1,5 +1,4 @@
-//! Stage 2: task lifecycle with a fake `claude` and a private tmux server.
-//! Each test skips when `LOBSTAH_BIN` is unset.
+//! Task lifecycle with a fake `claude` and a private tmux server.
 
 #![expect(clippy::unwrap_used, reason = "tests may unwrap")]
 

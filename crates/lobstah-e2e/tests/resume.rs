@@ -1,5 +1,5 @@
-//! Stage 4: resume of a task's Claude session after attach, reopen, a lost session or a daemon restart.
-//! Each test skips when `LOBSTAH_BIN` is unset. The attach RPC is the call the CLI makes before it attaches a terminal.
+//! Resume of a task's Claude session after attach, reopen, a lost session or a daemon restart.
+//! The attach RPC is the call the CLI makes before it attaches a terminal.
 
 #![expect(clippy::unwrap_used, reason = "tests may unwrap")]
 
@@ -191,7 +191,7 @@ fn r04_daemon_restart_with_the_session_alive_keeps_the_session_name() {
     let Some((sb, log)) = setup() else { return };
     let d = common::started(&sb);
     let t = create(&sb, log);
-    let sid = go_live(&sb, &t);
+    go_live(&sb, &t);
     d.stop().unwrap();
     let _again = Daemon::start(&sb).unwrap();
     assert!(has_session(&sb, &t.tmux), "the restart must leave the session running");
@@ -200,19 +200,11 @@ fn r04_daemon_restart_with_the_session_alive_keeps_the_session_name() {
     assert_eq!(v["lifecycle"], "OPEN", "{v}");
     let r = attach(&sb, &t.id);
     assert_eq!(r["tmux_session"], t.tmux.as_str(), "{r}");
-    if lobstah_e2e::original() {
-        // Known defect of the original: it records the runtime as PAUSED after a restart, so attach
-        // replaces the live session and resumes. The specification says to keep the runtime LIVE.
-        assert_eq!(v["runtime"], "PAUSED", "{v}");
-        assert_eq!(r["resumed"], true, "{r} {v}");
-        assert_resumes(&wait_launches(&t.argv_log, 2), 1, &sid);
-    } else {
-        // The rewrite follows the specification: a restart keeps a live runtime LIVE and starts nothing.
-        assert_eq!(v["runtime"], "LIVE", "{v}");
-        assert_ne!(r["resumed"], true, "{r} {v}");
-        assert_no_more_launches(&t.argv_log, 1);
-        assert!(has_session(&sb, &t.tmux), "attach must not replace the live session");
-    }
+    // A restart keeps a live runtime LIVE and starts nothing.
+    assert_eq!(v["runtime"], "LIVE", "{v}");
+    assert_ne!(r["resumed"], true, "{r} {v}");
+    assert_no_more_launches(&t.argv_log, 1);
+    assert!(has_session(&sb, &t.tmux), "attach must not replace the live session");
 }
 
 #[test]
@@ -299,7 +291,7 @@ fn r08_a_session_killed_before_any_hook_is_resumed_not_recreated() {
     kill_session(&sb, &t.tmux);
     let r = attach(&sb, &t.id);
     assert_eq!(r["resumed"], true, "{r}");
-    // The wrapper had already told the daemon it started, so the original resumes.
+    // The wrapper had already told the daemon it started, so the task resumes.
     assert_resumes(&wait_launches(&t.argv_log, 2), 1, &sid);
 }
 
@@ -345,9 +337,6 @@ fn first_prompt_flow(sb: &Sandbox, log: PathBuf, claude_args: &[&str]) -> (Vec<V
 
 #[test]
 fn r10_a_resume_keeps_the_options_and_does_not_send_the_first_prompt_again() {
-    if lobstah_e2e::original() {
-        return; // The Go original appends every stored argument on resume, so it sends the prompt again.
-    }
     let Some((sb, log)) = setup() else { return };
     let _d = common::started(&sb);
     let (all, sid) = first_prompt_flow(&sb, log, &["--model", "opus", "first prompt text"]);
@@ -360,9 +349,6 @@ fn r10_a_resume_keeps_the_options_and_does_not_send_the_first_prompt_again() {
 
 #[test]
 fn r11_a_task_made_with_only_a_prompt_resumes_without_it() {
-    if lobstah_e2e::original() {
-        return; // The Go original appends every stored argument on resume, so it sends the prompt again.
-    }
     let Some((sb, log)) = setup() else { return };
     let _d = common::started(&sb);
     let (all, sid) = first_prompt_flow(&sb, log, &["only a prompt"]);

@@ -1,7 +1,6 @@
-//! Stage 14: `lobstah keep`, `task.md` and the first prompt.
+//! `lobstah keep`, `task.md` and the first prompt.
 //! The daemon makes a task folder only for `keep` or `create_folder: always`, under a tasks root inside the sandbox.
 //! The first prompt is in `task.md` and in the database by design. It must be in no CLI output, `doctor` or log.
-//! Each test skips when `LOBSTAH_BIN` is unset or `LOBSTAH_ACC_ORIGINAL=1`: the original makes folders another way.
 
 #![expect(clippy::unwrap_used, reason = "tests may unwrap")]
 
@@ -9,7 +8,6 @@ mod common;
 
 use lobstah_e2e::{Daemon, DoctorOpts, Sandbox};
 use serde_json::{Value, json};
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -19,10 +17,6 @@ const PROMPT: &str = "Fix the login bug on the acmeco page.";
 macro_rules! with_sandbox {
     ($sb:ident, $body:block) => {{
         let Some(bin) = common::bin() else { return };
-        if lobstah_e2e::original() {
-            let _ = std::io::stderr().write_all(b"skipped: LOBSTAH_ACC_ORIGINAL=1\n");
-            return;
-        }
         let $sb = common::sandbox(&bin);
         let _argv_log = $sb.install_fake_claude().unwrap();
         $body

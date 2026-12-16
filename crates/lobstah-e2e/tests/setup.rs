@@ -1,5 +1,4 @@
-//! Stage 7: `lobstah setup`, which installs the daemon as a launchd agent (macOS) or a systemd user unit (Linux).
-//! A case skips when `LOBSTAH_BIN` is unset or `LOBSTAH_ACC_ORIGINAL=1`.
+//! `lobstah setup`, which installs the daemon as a launchd agent (macOS) or a systemd user unit (Linux).
 //! Every run uses a fake service manager and a service directory inside the sandbox. No case calls a real one.
 //! Expectations follow the current OS with `cfg!(target_os)`.
 
@@ -10,7 +9,6 @@ mod common;
 use lobstah_e2e::{Sandbox, ServiceBox, SetupOpts};
 use std::collections::BTreeSet;
 use std::fs;
-use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
@@ -37,10 +35,6 @@ struct Ctx {
 
 fn ctx() -> Option<Ctx> {
     let bin = common::bin()?;
-    if lobstah_e2e::original() {
-        let _ = std::io::stderr().write_all(b"skipped: LOBSTAH_ACC_ORIGINAL=1\n");
-        return None;
-    }
     // Names a helper this file does not use, so the shared module has no dead code here.
     let _shared: fn(&Sandbox) -> lobstah_e2e::Daemon<'_> = common::started;
     let sb = common::sandbox(&bin);

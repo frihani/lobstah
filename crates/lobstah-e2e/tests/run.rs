@@ -1,6 +1,5 @@
-//! Stage 13: the run offer. A `Stop` hook carries Claude's last reply. The daemon keeps the newest 10 per task.
-//! `lobstah run --list` prints the `! command` lines found in them. `run` without `--list` is stage 15 (`tests/runsend.rs`).
-//! Each test skips when `LOBSTAH_BIN` is unset or `LOBSTAH_ACC_ORIGINAL=1`: the original has no `run --list`.
+//! The run offer. A `Stop` hook carries Claude's last reply. The daemon keeps the newest 10 per task.
+//! `lobstah run --list` prints the `! command` lines found in them. `run` without `--list` is in `tests/runsend.rs`.
 
 #![expect(clippy::unwrap_used, reason = "tests may unwrap")]
 
@@ -8,7 +7,6 @@ mod common;
 
 use lobstah_e2e::{Daemon, DoctorOpts, Sandbox};
 use serde_json::{Value, json};
-use std::io::Write;
 use std::time::{Duration, Instant};
 
 const LIMIT: Duration = Duration::from_secs(15);
@@ -16,10 +14,6 @@ const LIMIT: Duration = Duration::from_secs(15);
 macro_rules! with_task {
     ($sb:ident, $d:ident, $t:ident, $body:block) => {{
         let Some(bin) = common::bin() else { return };
-        if lobstah_e2e::original() {
-            let _ = std::io::stderr().write_all(b"skipped: LOBSTAH_ACC_ORIGINAL=1\n");
-            return;
-        }
         let $sb = common::sandbox(&bin);
         let _argv_log = $sb.install_fake_claude().unwrap();
         let $d = common::started(&$sb);
@@ -76,7 +70,7 @@ fn stop(sb: &Sandbox, t: &Task, reply: &str) {
     hook(sb, t, &json!({"hook_event_name": "Stop", "session_id": t.sid, "last_assistant_message": reply}));
 }
 
-/// `cli_run` is the one harness call that may start `run`. Every case skips for the original.
+/// `cli_run` is the one harness call that may start `run`.
 fn out_of(sb: &Sandbox, args: &[&str]) -> (Option<i32>, String, String) {
     let o = sb.cli_run(args, &[]).unwrap();
     (o.status, o.stdout, o.stderr)

@@ -1,6 +1,5 @@
-//! Stage 23: `lobstah remind`, `reminders` and `unremind` (SPEC 68.5 to 68.7), run as child processes against the sandbox daemon.
-//! The cases skip when `LOBSTAH_BIN` is unset or `LOBSTAH_ACC_ORIGINAL=1`: the Rust build differs by design (UTC times, `TASK_NOT_FOUND`, Rust texts).
-//! Times are UTC in this build (see DESIGN.md). The ambiguous short id is covered by a unit test: two ids rarely share 6 digits.
+//! `lobstah remind`, `reminders` and `unremind`, run as child processes against the sandbox daemon.
+//! Times are UTC in this build. The ambiguous short id is covered by a unit test: two ids rarely share 6 digits.
 
 #![expect(clippy::unwrap_used, reason = "tests may unwrap")]
 
@@ -8,17 +7,12 @@ mod common;
 
 use lobstah_e2e::{Output, Sandbox};
 use serde_json::{Value, json};
-use std::io::Write;
 
 const WRAP: [&str; 2] = ["scheduled reminder", "do not go looking"];
 
 macro_rules! with_sandbox {
     ($sb:ident, $body:block) => {{
         let Some(bin) = common::bin() else { return };
-        if lobstah_e2e::original() {
-            let _ = std::io::stderr().write_all(b"skipped: LOBSTAH_ACC_ORIGINAL=1\n");
-            return;
-        }
         let $sb = common::sandbox(&bin);
         let _argv_log = $sb.install_fake_claude().unwrap();
         let _d = common::started(&$sb);

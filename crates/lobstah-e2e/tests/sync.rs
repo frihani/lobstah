@@ -1,8 +1,6 @@
-//! Stage 18: `lobstah sync` and `task.sync` for tier 2 and the tier 4 session check (SPEC 32.2, 32.4, 78).
+//! `lobstah sync` and `task.sync` for tier 2 and the tier 4 session check.
 //! Tier 1 (Telegram repaint) and tier 3 (stale interactions) are not built, so `repainted` and `cleared` are never sent.
 //! Tier 4 rule 11 needs a DONE task with a live session. The daemon kills the session on done, so a unit test covers it.
-//! The Go original has `sync` with other texts and fields, so every case returns early when `LOBSTAH_ACC_ORIGINAL=1`.
-//! Each test skips when `LOBSTAH_BIN` is unset.
 
 #![expect(clippy::unwrap_used, reason = "tests may unwrap")]
 
@@ -10,7 +8,6 @@ mod common;
 
 use lobstah_e2e::Sandbox;
 use serde_json::{Value, json};
-use std::io::Write;
 use std::time::{Duration, Instant};
 
 const LIMIT: Duration = Duration::from_secs(20);
@@ -19,10 +16,6 @@ const TAGGED: &str = "#{session_name}|#{@lobstah_runtime_id}|#{@lobstah_task_id}
 macro_rules! with_sb {
     ($sb:ident, $body:block) => {{
         let Some(bin) = common::bin() else { return };
-        if lobstah_e2e::original() {
-            let _ = std::io::stderr().write_all(b"skipped: LOBSTAH_ACC_ORIGINAL=1\n");
-            return;
-        }
         let $sb = common::sandbox(&bin);
         let socket = $sb.env().iter().find(|(k, _)| k == "LOBSTAH_TMUX_SOCKET").map(|(_, v)| v.clone()).unwrap();
         assert!(socket.starts_with("acc-") && socket != "lobstah", "{socket}");
