@@ -13,7 +13,7 @@ fn mode(path: &Path) -> u32 {
 
 fn go(root: &Path, mode: Mode) -> String {
     let mut out = Vec::new(); // no-mut: apply writes into it
-    apply(&mut out, root, mode).unwrap();
+    apply(&mut out, root, "memory", &TEMPLATES, mode).unwrap();
     String::from_utf8(out).unwrap()
 }
 
@@ -70,10 +70,30 @@ fn a_failed_write_reports_the_path() {
     let t = TestDir::new();
     fs::create_dir(t.0.join("memory")).unwrap();
     fs::set_permissions(&t.0, fs::Permissions::from_mode(0o500)).unwrap();
-    let err = seed(&t.0);
+    let err = seed(&t.0, "memory", &TEMPLATES);
     fs::set_permissions(&t.0, fs::Permissions::from_mode(0o700)).unwrap();
     let e = err.unwrap_err();
     assert!(e.starts_with("write "), "{e}");
+}
+
+#[test]
+fn the_agent_files_are_written_with_no_memory_folder_and_never_overwritten() {
+    let t = TestDir::new();
+    let dir = t.0.join(".claude/agents");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("lead.md"), "mine").unwrap();
+    let mut out = Vec::new(); // no-mut: apply writes into it
+    apply(&mut out, &dir, "", &AGENTS, Mode::Apply).unwrap();
+    assert_eq!(fs::read_to_string(dir.join("lead.md")).unwrap(), "mine");
+    assert_eq!(fs::read_to_string(dir.join("worker.md")).unwrap(), AGENTS[1].1);
+    assert!(dir.join("reviewer.md").is_file());
+    assert!(!dir.join("memory").exists());
+    assert_eq!(String::from_utf8(out).unwrap().lines().count(), 2);
+}
+
+#[test]
+fn the_lead_file_names_no_model_so_the_launch_model_plans() {
+    assert!(!AGENTS[0].1.lines().any(|l| l.starts_with("model:")));
 }
 
 fn order(mode: Mode) -> Vec<String> {

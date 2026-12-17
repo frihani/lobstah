@@ -26,7 +26,7 @@ fn strings(args: &[&str]) -> Vec<String> {
 }
 
 fn plan_of(args: &[&str]) -> (Vec<String>, String) {
-    plan(&strings(args))
+    plan(&strings(args), None)
 }
 
 fn touch(path: &Path) {
@@ -49,12 +49,12 @@ fn tree() -> Tree {
 }
 
 fn check(t: &Tree) -> Result<(), String> {
-    check_agent(&Where { home: Some(&t.home), cwd: &t.cwd }).map_err(|e| e.to_string())
+    check_agent(&Where { home: Some(&t.home), cwd: &t.cwd, model: None }).map_err(|e| e.to_string())
 }
 
 fn start_in(t: &Tree, argv: &[&str]) -> (Result<ExitCode, String>, String) {
     let out = Sink::default();
-    let at = Where { home: Some(&t.home), cwd: &t.cwd };
+    let at = Where { home: Some(&t.home), cwd: &t.cwd, model: None };
     let r = start(&parse(argv), &at, &HookEnv::default(), Terminal::NONE, &mut &out);
     (r.map_err(|e| e.to_string()), out.text())
 }
@@ -82,8 +82,8 @@ fn help_after_a_double_dash_is_prompt_text() {
 
 #[test]
 fn the_usage_text_is_exact() {
-    assert_eq!(USAGE.lines().count(), 8);
-    assert!(USAGE.starts_with("lead: start a task led by Fable that delegates to Sonnet workers\n\nusage: lobstah lead [claude flags] \"<prompt>\"\n\n"));
+    assert_eq!(USAGE.lines().count(), 10);
+    assert!(USAGE.starts_with("lead: start a task whose planning session delegates to worker agents\n\nusage: lobstah lead [claude flags] \"<prompt>\"\n\n"));
     assert!(USAGE.ends_with("Use \"--\" before a prompt that starts with \"-\".\n"));
 }
 
@@ -95,7 +95,7 @@ fn no_agent_file_fails_with_the_exact_text_before_any_task_call() {
     assert_eq!(out, "");
     assert_eq!(
         MISSING,
-        "lead: no lead.md found in ~/.claude/agents or a .claude/agents folder above this directory. Create it, or start the task with `lobstah new`"
+        "lead: no lead.md found in ~/.claude/agents or a .claude/agents folder above this directory. Run `lobstah setup` to add it, or start the task with `lobstah new`"
     );
 }
 
@@ -131,8 +131,8 @@ fn the_search_stops_before_the_home_folder() {
 }
 
 #[test]
-fn the_default_launch_args_are_the_model_then_the_agent() {
-    assert_eq!(plan_of(&[]), (strings(&["--model", "fable", "--agent", "lead"]), String::new()));
+fn the_default_launch_args_are_the_agent_only() {
+    assert_eq!(plan_of(&[]), (strings(&["--agent", "lead"]), String::new()));
 }
 
 #[test]
@@ -142,33 +142,33 @@ fn a_model_flag_replaces_the_default_in_both_forms() {
         (strings(&["--agent", "lead", "--model", "opus"]), "do x".to_owned())
     );
     assert_eq!(plan_of(&["--model=opus"]).0, strings(&["--agent", "lead", "--model=opus"]));
-    assert_eq!(plan_of(&["--agent", "other"]).0, strings(&["--model", "fable", "--agent", "other"]));
+    assert_eq!(plan_of(&["--agent", "other"]).0, strings(&["--agent", "other"]));
 }
 
 #[test]
 fn a_trailing_model_with_no_value_does_not_replace_the_default() {
-    assert_eq!(plan_of(&["--model"]).0, strings(&["--model", "fable", "--agent", "lead", "--model"]));
-    assert_eq!(plan_of(&["--model="]).0, strings(&["--model", "fable", "--agent", "lead", "--model="]));
+    assert_eq!(plan_of(&["--model"]).0, strings(&["--agent", "lead", "--model"]));
+    assert_eq!(plan_of(&["--model="]).0, strings(&["--agent", "lead", "--model="]));
 }
 
 #[test]
 fn a_value_flag_keeps_its_value_out_of_the_prompt() {
     let (launch, prompt) = plan_of(&["--effort", "high", "do", "the", "thing"]);
     assert_eq!(prompt, "do the thing");
-    assert_eq!(launch[4..], strings(&["--effort", "high"])[..]);
+    assert_eq!(launch[2..], strings(&["--effort", "high"])[..]);
 }
 
 #[test]
 fn a_double_dash_sends_the_rest_to_the_prompt() {
     let (launch, prompt) = plan_of(&["--", "-dash", "prompt"]);
     assert_eq!(prompt, "-dash prompt");
-    assert_eq!(launch, strings(&["--model", "fable", "--agent", "lead"]));
+    assert_eq!(launch, strings(&["--agent", "lead"]));
 }
 
 #[test]
 fn other_flags_pass_through_and_a_lone_dash_is_a_word() {
     let (launch, prompt) = plan_of(&["--verbose", "-x", "-", "go", "  "]);
-    assert_eq!(launch[4..], strings(&["--verbose", "-x"])[..]);
+    assert_eq!(launch[2..], strings(&["--verbose", "-x"])[..]);
     assert_eq!(prompt, "- go");
     assert_eq!(plan_of(&["  ", " "]).1, "");
 }
@@ -193,5 +193,13 @@ fn clap_hands_over_leading_flags_and_the_help_flag() {
 fn a_leading_double_dash_survives_the_parser() {
     assert_eq!(parse(&["--", "-dash", "prompt"]).joined(), strings(&["--", "-dash", "prompt"]));
     assert_eq!(parse(&["a", "--", "-b"]).joined(), strings(&["a", "--", "-b"]));
-    assert_eq!(plan(&parse(&["--model", "x", "--", "-dash"]).joined()).1, "-dash");
+    assert_eq!(plan(&parse(&["--model", "x", "--", "-dash"]).joined(), None).1, "-dash");
+}
+
+#[test]
+fn the_configured_planning_model_is_the_default_and_a_flag_still_wins() {
+    let (launch, _) = plan(&strings(&["go"]), Some("opus"));
+    assert_eq!(launch, ["--model", "opus", "--agent", "lead"]);
+    let (launch, _) = plan(&strings(&["--model", "sonnet", "go"]), Some("opus"));
+    assert_eq!(launch, ["--agent", "lead", "--model", "sonnet"]);
 }

@@ -1,4 +1,4 @@
-//! `lobstah lead`: `lobstah new --model fable --agent lead` plus a queued first prompt.
+//! `lobstah lead`: `lobstah new --agent lead` plus a queued first prompt.
 
 use std::error::Error;
 use std::io::Write;
@@ -10,11 +10,11 @@ use clap::Args;
 use lobstah_claude::hooks::HookEnv;
 
 use crate::new_task::{self, Attach, Request, Terminal};
-use crate::output;
+use crate::paths::Dirs;
+use crate::{folders, output};
 
 type Failure = Box<dyn Error>;
 
-const MODEL: &str = "fable";
 const AGENT: &str = "lead";
 const AGENT_FILE: &str = "lead.md";
 const VALUE_FLAGS: [&str; 8] = [
@@ -28,17 +28,19 @@ const VALUE_FLAGS: [&str; 8] = [
     "--plugin-dir",
 ];
 
-const USAGE: &str = "lead: start a task led by Fable that delegates to Sonnet workers
+const USAGE: &str = "lead: start a task whose planning session delegates to worker agents
 
 usage: lobstah lead [claude flags] \"<prompt>\"
 
-  Same as: lobstah new --model fable --agent lead
+  Same as: lobstah new --agent lead
+  Claude's own default model plans, unless tasks.lead_model in config.yaml names one.
   The prompt is queued as the first instruction, not stored as a launch argument.
   Needs a lead.md agent file in ~/.claude/agents or a .claude/agents folder above here.
+  `lobstah setup` writes lead.md, worker.md and reviewer.md there when they are missing.
   A --model or --agent flag replaces the default. Use \"--\" before a prompt that starts with \"-\".
 ";
 
-const MISSING: &str = "lead: no lead.md found in ~/.claude/agents or a .claude/agents folder above this directory. Create it, or start the task with `lobstah new`";
+const MISSING: &str = "lead: no lead.md found in ~/.claude/agents or a .claude/agents folder above this directory. Run `lobstah setup` to add it, or start the task with `lobstah new`";
 
 /// The arguments of `lead`. Claude flags and the prompt words, as typed.
 #[derive(Args, Debug)]
@@ -60,10 +62,11 @@ impl LeadArgs {
     }
 }
 
-/// The folders the agent file is searched in.
+/// The folders the agent file is searched in, and the planning model.
 pub struct Where<'a> {
     pub home: Option<&'a Path>,
     pub cwd: &'a Path,
+    pub model: Option<&'a str>,
 }
 
 /// True when `-h` or `--help` appears before any `--`.
@@ -105,10 +108,10 @@ fn flag_value<'a>(args: &'a [String], name: &str) -> &'a str {
 }
 
 /// The launch arguments and the prompt. The prompt is never a launch argument.
-fn plan(args: &[String]) -> (Vec<String>, String) {
+fn plan(args: &[String], model: Option<&str>) -> (Vec<String>, String) {
     let (flags, prompt) = split(args);
     let mut launch = Vec::new(); // no-mut: the defaults are appended
-    for (name, value) in [("--model", MODEL), ("--agent", AGENT)] {
+    for (name, value) in model.map(|m| ("--model", m)).into_iter().chain([("--agent", AGENT)]) {
         if flag_value(&flags, name).is_empty() {
             launch.extend([name.to_owned(), value.to_owned()]);
         }
@@ -142,16 +145,18 @@ pub fn start(
         return Ok(ExitCode::SUCCESS);
     }
     check_agent(at)?;
-    let (launch, prompt) = plan(&args.joined());
+    let (launch, prompt) = plan(&args.joined(), at.model);
     let req = Request { cwd: None, claude: &launch, attach: Attach::Auto, json: false, adopt: None };
     new_task::run_with_prompt(env, &req, &prompt, term, out)
 }
 
-/// The thin entry: reads the home folder and the current folder of this process.
+/// The thin entry: reads the home folder, the current folder and the config of this process.
 pub fn run(args: &LeadArgs, env: &HookEnv, term: Terminal, out: &mut impl Write) -> Result<ExitCode, Failure> {
     let home = std::env::var_os("HOME").map(PathBuf::from);
     let cwd = std::env::current_dir().map_err(|e| format!("read the current directory: {e}"))?;
-    start(args, &Where { home: home.as_deref(), cwd: &cwd }, env, term, out)
+    let dirs = Dirs::resolve(|name| std::env::var_os(name), |path| path.is_dir()).ok();
+    let model = dirs.and_then(|d| folders::lead_model(&d.config));
+    start(args, &Where { home: home.as_deref(), cwd: &cwd, model: model.as_deref() }, env, term, out)
 }
 
 #[cfg(test)]

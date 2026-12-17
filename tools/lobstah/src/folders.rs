@@ -98,6 +98,15 @@ pub fn move_flags(config_dir: &Path) -> MoveCfg {
     })
 }
 
+/// The `tasks.lead_model` text. A missing key, a blank value or any read problem gives `None`.
+pub fn lead_model(config_dir: &Path) -> Option<String> {
+    read_bounded(&config_dir.join(FILE_NAME))
+        .ok()
+        .and_then(|text| config::parse(&text).ok())
+        .and_then(|c| c.lead_model)
+        .filter(|m| !m.trim().is_empty())
+}
+
 /// True when `tasks.create_folder` is `always`. Any read or parse problem means `on_demand`.
 pub fn create_always(config_dir: &Path) -> bool {
     read_bounded(&config_dir.join(FILE_NAME))

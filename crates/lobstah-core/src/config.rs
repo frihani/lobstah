@@ -37,6 +37,8 @@ pub struct Config {
     pub archive_folder: Option<bool>,
     pub archive_dir: Option<String>,
     pub rename_folder: Option<bool>,
+    /// The model `lobstah lead` starts the planning session with.
+    pub lead_model: Option<String>,
     pub telegram: Telegram,
     pub recovery: Recovery,
     pub agent: Agent,
@@ -205,6 +207,7 @@ fn apply(
         (Section::Tasks, "archive_folder") => ("tasks.archive_folder", 8),
         (Section::Tasks, "archive_dir") => ("tasks.archive_dir", 16),
         (Section::Tasks, "rename_folder") => ("tasks.rename_folder", 32),
+        (Section::Tasks, "lead_model") => ("tasks.lead_model", 64),
         _ => return Ok((config, keys)),
     };
     let at = |reason| ConfigError { key: name, line, reason };
@@ -234,6 +237,7 @@ fn apply(
         }
         "tasks.archive_folder" => Config { archive_folder: boolean(rest).map_err(at)?, ..config },
         "tasks.archive_dir" => Config { archive_dir: text(rest).map_err(at)?, ..config },
+        "tasks.lead_model" => Config { lead_model: text(rest).map_err(at)?, ..config },
         _ => Config { rename_folder: boolean(rest).map_err(at)?, ..config },
     };
     Ok((config, keys | bit))

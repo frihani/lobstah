@@ -115,7 +115,7 @@ An unknown command or flag exits 2. Any other failure prints `lobstah: <message>
 ```sh
 lobstah                                  # print help
 lobstah new [--no-attach] [--cwd <dir>] [--json] [-- <claude args>]   # start a task and attach
-lobstah lead [claude flags] "<prompt>"   # new with --model fable --agent lead and a queued first prompt
+lobstah lead [claude flags] "<prompt>"   # new with --agent lead and a queued first prompt
 lobstah list [--json] [--all]            # --all adds done and archived tasks
 lobstah rename <task> <title...>
 lobstah done [<task...>] [--current] [--force]    # mark done, stop its session. No task: pick one
@@ -128,7 +128,7 @@ lobstah learn -t <type> [-c 1-10] [-s <source>] [--task <task>] <text...>   # ap
 lobstah import --from <db> [--dry-run] [--skip-invalid] [--no-chat]   # copy tasks and history once from the database of the earlier Go version
 ```
 
-`lobstah lead` needs an agent file named `lead.md` in `~/.claude/agents` or in a `.claude/agents` folder above the current directory. Without it, the command fails.
+`lobstah lead` starts a planning session that splits the work, delegates it to `worker` agents and has a `reviewer` agent check each result. It needs an agent file named `lead.md` in `~/.claude/agents` or in a `.claude/agents` folder above the current directory. Without it, the command fails. `lobstah setup` writes `lead.md`, `worker.md` and `reviewer.md` to `~/.claude/agents` when they are missing, and never overwrites one. Claude's own default model plans. Set `tasks.lead_model` to name another, or pass `--model` for one task. The worker and reviewer models are set in their own files.
 
 `--force` stops a task while Claude is working. `--current` uses the task of this terminal. Lobstah sets `--resume` itself, so `new` refuses it in the Claude arguments.
 
@@ -224,6 +224,7 @@ The daemon reads `config.yaml` in the config directory. A missing file means all
 | `tasks.archive_folder` | `true` | Move the folder when a task is archived. |
 | `tasks.archive_dir` | `{tasks}/archive/{yyyy}` | Archive location. Tokens: `{tasks}`, `{yyyy}`, `{mm}`. |
 | `tasks.rename_folder` | `true` | Rename the folder when a task is renamed. |
+| `tasks.lead_model` | none | The planning model of `lobstah lead`. None means Claude's default. |
 | `telegram.enabled` | `true` | Turn Telegram on. |
 | `telegram.poll` | `true` | Start polling. Needs `enabled`, both ids and a token; with any of them missing the daemon starts and does not poll. `false` turns polling off. |
 | `telegram.user_id` | unset | Your Telegram user id. |

@@ -1,4 +1,4 @@
-//! The setup step that seeds the agent workspace with starter files. It never overwrites a file.
+//! The setup step that seeds the agent workspace and the `lobstah lead` agent files. It never overwrites a file.
 
 use std::fs::{self, DirBuilder, OpenOptions};
 use std::io::{self, Write};
@@ -22,10 +22,19 @@ const TEMPLATES: [(&str, &str); 4] = [
     ("USER.md", include_str!("templates/USER.md")),
 ];
 
+/// The Claude agent files that `lobstah lead` uses, seeded into `~/.claude/agents`.
+const AGENTS: [(&str, &str); 3] = [
+    ("lead.md", include_str!("templates/agents/lead.md")),
+    ("worker.md", include_str!("templates/agents/worker.md")),
+    ("reviewer.md", include_str!("templates/agents/reviewer.md")),
+];
+
+type Files = [(&'static str, &'static str)];
+
 /// The templates whose file is not in `root` yet. A stat error other than "not found" stops the scan.
-fn missing(root: &Path) -> io::Result<Vec<(PathBuf, &'static str)>> {
+fn missing(root: &Path, files: &Files) -> io::Result<Vec<(PathBuf, &'static str)>> {
     let mut found = Vec::new(); // no-mut: filled as the files are checked
-    for (name, body) in TEMPLATES {
+    for &(name, body) in files {
         let path = root.join(name);
         match fs::metadata(&path) {
             Ok(_) => {}
@@ -36,19 +45,19 @@ fn missing(root: &Path) -> io::Result<Vec<(PathBuf, &'static str)>> {
     Ok(found)
 }
 
-/// Makes `<root>/memory` and writes each missing template. Returns the paths it wrote.
+/// Makes `<root>/<sub>` and writes each missing file. Returns the paths it wrote.
 ///
 /// # Errors
 ///
 /// Fails when the folder or a file cannot be written. Files written before the failure stay.
-pub fn seed(root: &Path) -> Result<Vec<PathBuf>, String> {
+fn seed(root: &Path, sub: &str, files: &Files) -> Result<Vec<PathBuf>, String> {
     DirBuilder::new()
         .recursive(true)
         .mode(DIR_MODE)
-        .create(root.join("memory"))
-        .map_err(|e| format!("create the agent workspace: {e}"))?;
+        .create(root.join(sub))
+        .map_err(|e| format!("create {}: {e}", root.display()))?;
     let mut written = Vec::new(); // no-mut: filled as the files are written
-    for (path, body) in missing(root).map_err(|e| e.to_string())? {
+    for (path, body) in missing(root, files).map_err(|e| e.to_string())? {
         let made = OpenOptions::new().write(true).create_new(true).mode(FILE_MODE).open(&path);
         // no-mut: write_all needs a mutable handle
         match made.and_then(|mut f| f.write_all(body.as_bytes())) {
@@ -61,15 +70,15 @@ pub fn seed(root: &Path) -> Result<Vec<PathBuf>, String> {
 }
 
 /// The files `seed` would write. Writes nothing, and makes no folder.
-fn plan(root: &Path) -> Result<Vec<PathBuf>, String> {
-    Ok(missing(root).map_err(|e| e.to_string())?.into_iter().map(|(p, _)| p).collect())
+fn plan(root: &Path, files: &Files) -> Result<Vec<PathBuf>, String> {
+    Ok(missing(root, files).map_err(|e| e.to_string())?.into_iter().map(|(p, _)| p).collect())
 }
 
 /// Seeds `root`, or only lists the files when `mode` is a dry run. Lists go to `out`.
-fn apply(out: &mut impl Write, root: &Path, mode: Mode) -> Result<(), String> {
+fn apply(out: &mut impl Write, root: &Path, sub: &str, files: &Files, mode: Mode) -> Result<(), String> {
     let (verb, paths) = match mode {
-        Mode::Apply => ("wrote", seed(root)?),
-        Mode::DryRun => ("would write", plan(root)?),
+        Mode::Apply => ("wrote", seed(root, sub, files)?),
+        Mode::DryRun => ("would write", plan(root, files)?),
     };
     for path in paths {
         output::line(out, &format!("  {verb} {}", path.display())).map_err(|e| e.to_string())?;
@@ -79,13 +88,24 @@ fn apply(out: &mut impl Write, root: &Path, mode: Mode) -> Result<(), String> {
 
 /// The setup step. A failure goes to stderr and never stops the rest of setup.
 pub fn step(out: &mut impl Write, mode: Mode) {
+    workspace(out, mode);
+    let home = std::env::var_os("HOME").map(PathBuf::from).filter(|h| h.is_absolute());
+    let result = home
+        .ok_or("HOME is not set".to_owned())
+        .and_then(|h| apply(out, &h.join(".claude").join("agents"), "", &AGENTS, mode));
+    if let Err(e) = result {
+        let _ = output::line(&mut io::stderr(), &format!("lobstah: could not seed the agent files: {e}"));
+    }
+}
+
+fn workspace(out: &mut impl Write, mode: Mode) {
     let dirs = crate::paths::Dirs::resolve(|name| std::env::var_os(name), |path| path.is_dir());
     let result = dirs.map_err(|e| e.to_string()).and_then(|dirs| {
         let config: Agent = hook_start::read_config(&dirs.config).ok_or("the config file could not be read")?;
         let home = std::env::var("HOME").ok();
         let env = std::env::var(agent_files::WORKSPACE_ENV).ok();
         let root = agent_files::workspace_root(&config, env.as_deref(), home.as_deref(), &dirs.config);
-        apply(out, &root.ok_or("agent: no workspace path")?, mode)
+        apply(out, &root.ok_or("agent: no workspace path")?, "memory", &TEMPLATES, mode)
     });
     if let Err(e) = result {
         let _ = output::line(&mut io::stderr(), &format!("lobstah: could not seed the agent workspace: {e}"));

@@ -70,7 +70,7 @@ enum Command {
         #[arg(last = true)]
         claude: Vec<String>,
     },
-    /// Start a task led by Fable with a queued first prompt. Needs a lead.md agent file
+    /// Start a task with the lead agent and a queued first prompt. Needs a lead.md agent file
     Lead(LeadArgs),
     /// List tasks
     List {

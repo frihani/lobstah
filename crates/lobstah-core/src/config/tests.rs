@@ -40,6 +40,7 @@ tasks:
   archive_folder: true
   archive_dir: '{tasks}/archive/{yyyy}'
   rename_folder: false
+  lead_model: opus
 other: &anchor
   a: 1
 copy: *anchor
@@ -54,6 +55,7 @@ fn a_realistic_file_gives_the_known_keys() {
     assert_eq!(c.archive_folder, Some(true));
     assert_eq!(c.archive_dir.as_deref(), Some("{tasks}/archive/{yyyy}"));
     assert_eq!(c.rename_folder, Some(false));
+    assert_eq!(c.lead_model.as_deref(), Some("opus"));
 }
 
 #[test]
