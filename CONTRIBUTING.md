@@ -11,7 +11,7 @@ make e2e      # black-box suite
 make e2e T=<test file name>   # one file
 ```
 
-`make check` runs format, clippy, tests and the repo checks. `make vuln` needs `cargo-deny`.
+`make check` runs format, clippy and the tests. The tests include the repo checks in `crates/lobstah-tidy`. `make vuln` needs `cargo-deny`.
 
 ## Conventions
 

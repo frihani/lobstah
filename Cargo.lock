@@ -341,6 +341,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "lobstah-tidy"
+version = "0.1.0"
+dependencies = [
+ "proc-macro2",
+ "serde_json",
+ "syn",
+]
+
+[[package]]
 name = "lobstah-tmux"
 version = "0.1.0"
 dependencies = [

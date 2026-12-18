@@ -4,3 +4,7 @@ allow-panic-in-tests = true
 allow-print-in-tests = true
 allow-dbg-in-tests = true
 max-fn-params-bools = 1
+disallowed-methods = [
+    { path = "rusqlite::Connection::transaction", reason = "write transactions start IMMEDIATE: use write_tx in lobstah-database" },
+    { path = "rusqlite::Connection::unchecked_transaction", reason = "write transactions start IMMEDIATE: use write_tx in lobstah-database" },
+]

@@ -1,4 +1,4 @@
-.PHONY: e2e acceptance fmt fmt-check lint test layers no-mut tx-guard check vuln ci build install install-restart
+.PHONY: e2e acceptance fmt fmt-check lint test check vuln ci build install install-restart
 
 fmt:
 	cargo fmt --all
@@ -12,16 +12,7 @@ lint:
 test:
 	cargo test --locked --workspace
 
-layers:
-	./scripts/domain-rules.sh
-
-no-mut:
-	./scripts/no-mut.sh
-
-tx-guard:
-	@! grep -rnE 'unchecked_transaction\(|\.transaction\(\)' crates/*/src --include='*.rs' --exclude='tests*.rs' || { echo 'Write transactions must start IMMEDIATE: use write_tx in lobstah-database.' >&2; exit 1; }
-
-check: fmt-check lint test layers no-mut tx-guard
+check: fmt-check lint test
 
 vuln:
 	@if command -v cargo-deny >/dev/null 2>&1; then cargo deny check; \

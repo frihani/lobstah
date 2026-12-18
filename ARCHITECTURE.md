@@ -23,7 +23,7 @@ lobstah-claude ----> lobstah-rpc           (rpc has no dependencies)
 ```
 
 An arrow means "depends on". `lobstah-chat` also depends on `lobstah-tasks` and `lobstah-core`.
-`make layers` (from `scripts/domain-rules.sh`) and `deny.toml` enforce the rules.
+The `lobstah-tidy` tests and `deny.toml` enforce the rules.
 
 - `lobstah-core`: task states, hook rules, config parser, neutral chat rules. `no_std`.
 - `lobstah-tasks`: use cases (`Tasks`) and the port traits the adapters implement.
@@ -35,6 +35,7 @@ An arrow means "depends on". `lobstah-chat` also depends on `lobstah-tasks` and 
 - `lobstah-telegram`: the Telegram Bot API adapter.
 - `lobstah-chat`: cards, commands, sweeps, the sender loop and the poll loop.
 - `lobstah-e2e`: black-box tests against a built binary.
+- `lobstah-tidy`: workspace checks (crate layers, no `mut` bindings). Tests only.
 
 ## One turn
 

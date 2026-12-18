@@ -17,7 +17,7 @@ Add a crate only in the change that uses it. Cargo fails the build on an unused 
 ## Build and test
 
 ```sh
-make check            # fmt-check, lint, test, layers, no-mut, tx-guard (run before every commit)
+make check            # fmt-check, clippy, tests including lobstah-tidy (run before every commit)
 make ci               # check, then cargo deny (skipped when cargo-deny is not installed)
 make install          # cargo install --locked --force --path crates/lobstah
 make e2e              # black-box suite, one test at a time
@@ -30,13 +30,13 @@ One crate per capability in `crates/`, with the binary in `crates/lobstah` (CLI,
 `lobstah-core` holds the pure rules (`no_std`). `lobstah-tasks` holds the use cases and port traits.
 Adapters: `lobstah-database`, `lobstah-tmux`, `lobstah-claude`, `lobstah-rpc`, `lobstah-telegram`.
 `lobstah-delivery` and `lobstah-chat` are platform-neutral: no platform name in any item.
-`make layers` enforces the allowed dependencies in `scripts/domain-rules.sh`. A new package needs a row there.
+`crates/lobstah-tidy/tests/layers.rs` holds the allowed dependencies. A new package needs a row there.
 
 ## Conventions
 
-- No `mut` bindings. `make no-mut` checks this. A rare exception needs `// no-mut: <reason>` on the line or the line above.
+- No `mut` bindings. `lobstah-tidy` checks this. A rare exception needs `// no-mut: <reason>` on the line or the line above.
 - Lint rules are in `Cargo.toml` under `[workspace.lints]`. Write output through `output`, never print.
-- Write transactions start IMMEDIATE through `write_tx` in `lobstah-database`. `make tx-guard` checks this.
+- Write transactions start IMMEDIATE through `write_tx` in `lobstah-database`. Clippy (`clippy.toml`) refuses the other transaction calls.
 - Tests never use the network, the real home directory or a running tmux server. A test directory comes from `crate::testdir`.
 - Test the tmux adapter through its pure argument builders. Every tmux call passes `-L <socket>`.
 - Ids are newtypes. Parse once where text enters. A secret is a `Secret`, with no `Display` and a redacted `Debug`.
