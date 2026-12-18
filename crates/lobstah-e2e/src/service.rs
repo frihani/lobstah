@@ -98,7 +98,7 @@ impl Sandbox {
         opts: &SetupOpts,
         input: Option<&str>,
     ) -> Result<Output, HarnessError> {
-        if args.first() != Some(&"setup") || args.iter().any(|a| ["daemon", "import"].contains(a)) {
+        if args.first() != Some(&"setup") || args.contains(&"daemon") {
             return refuse("setup runs only as `setup` with its own flags");
         }
         let root = self.root();

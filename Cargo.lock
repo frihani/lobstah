@@ -257,7 +257,6 @@ dependencies = [
  "lobstah-core",
  "lobstah-database",
  "lobstah-delivery",
- "lobstah-import",
  "lobstah-rpc",
  "lobstah-tasks",
  "lobstah-telegram",
@@ -311,18 +310,6 @@ dependencies = [
 name = "lobstah-e2e"
 version = "0.1.0"
 dependencies = [
- "serde_json",
-]
-
-[[package]]
-name = "lobstah-import"
-version = "0.1.0"
-dependencies = [
- "lobstah-core",
- "lobstah-database",
- "lobstah-tasks",
- "lobstah-tmux",
- "rusqlite",
  "serde_json",
 ]
 

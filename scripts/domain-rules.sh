@@ -38,7 +38,6 @@ lobstah-database:lobstah-core lobstah-tasks
 lobstah-tmux:lobstah-core lobstah-tasks
 lobstah-claude:lobstah-rpc
 lobstah-rpc:
-lobstah-import:lobstah-core lobstah-tasks lobstah-database lobstah-tmux
 lobstah-e2e:
 '
 

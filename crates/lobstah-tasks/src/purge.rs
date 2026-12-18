@@ -35,22 +35,19 @@ pub struct Purged {
 }
 
 impl Tasks {
-    /// True only when the store says the task has no recorded folder path and was not imported.
+    /// True only when the store says the task has no recorded folder path.
     ///
     /// A read error answers false: a task that cannot be checked is never eligible.
-    fn never_kept_or_imported(&self, id: &TaskId) -> bool {
+    fn never_kept(&self, id: &TaskId) -> bool {
         let Ok(paths) = self.store.task_paths() else { return false };
-        if paths.iter().any(|(p, _)| p == id) {
-            return false;
-        }
-        matches!(self.store.is_imported(id), Ok(false))
+        !paths.iter().any(|(p, _)| p == id)
     }
 
     fn is_empty_initiated(&self, task: &TaskRecord) -> Result<bool, AppError> {
         if !eligible(task, Prompted::No) {
             return Ok(false);
         }
-        if !self.never_kept_or_imported(&task.id) {
+        if !self.never_kept(&task.id) {
             return Ok(false);
         }
         // A starred task is pinned by a person: never purged. A read error counts as starred.

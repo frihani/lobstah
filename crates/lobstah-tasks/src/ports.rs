@@ -153,38 +153,6 @@ pub trait TaskStore: Send + Sync + crate::idle::StoreParts {
     /// Fails with [`AppError::Storage`].
     fn task_paths(&self) -> Result<Vec<(TaskId, String)>, AppError>;
 
-    /// Imported tasks with no planned path, with the path the import recorded. Empty when nothing was imported.
-    ///
-    /// # Errors
-    ///
-    /// Fails with [`AppError::Storage`].
-    fn adopt_candidates(&self) -> Result<Vec<(TaskId, String)>, AppError> {
-        Ok(Vec::new())
-    }
-
-    /// Stores the path of a task that has none, and marks the folder as adopted from an imported database.
-    ///
-    /// # Errors
-    ///
-    /// Fails with [`AppError::NotFound`] when the task is gone or already has a path, or with [`AppError::Storage`].
-    fn adopt_path(&self, _id: &TaskId, _path: &str) -> Result<(), AppError> {
-        Err(AppError::Storage)
-    }
-
-    /// True when the folder of the task was adopted from an imported database. Every store must answer: there is no default.
-    ///
-    /// # Errors
-    ///
-    /// Fails with [`AppError::NotFound`] or [`AppError::Storage`].
-    fn is_adopted(&self, id: &TaskId) -> Result<bool, AppError>;
-
-    /// True when the task came from an import (it has a row in the import history). Every store must answer.
-    ///
-    /// # Errors
-    ///
-    /// Fails with [`AppError::Storage`].
-    fn is_imported(&self, id: &TaskId) -> Result<bool, AppError>;
-
     /// Sets the lifecycle of the task with exactly this id.
     ///
     /// # Errors

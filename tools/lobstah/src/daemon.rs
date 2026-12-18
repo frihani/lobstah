@@ -292,8 +292,6 @@ fn build_tasks(dirs: &Dirs, socket: &Path, exe: &Path) -> io::Result<Tasks> {
         }
         folders::Loaded::Absent | folders::Loaded::Off(_) => tasks,
     };
-    // Imported tasks adopt their folder once at start. It reads the disk only and a failure adopts nothing.
-    tasks.adopt_imported();
     Ok(tasks)
 }
 

@@ -19,7 +19,6 @@ lobstah-tasks ------> lobstah-core <------------/
    ^        ^
    |        |
 lobstah-database   lobstah-tmux           (both: core, tasks)
-lobstah-import: core, tasks, database, tmux
 lobstah-claude ----> lobstah-rpc           (rpc has no dependencies)
 ```
 
@@ -35,7 +34,6 @@ An arrow means "depends on". `lobstah-chat` also depends on `lobstah-tasks` and 
 - `lobstah-delivery`: the platform-neutral `Channel` and `Inbound` traits.
 - `lobstah-telegram`: the Telegram Bot API adapter.
 - `lobstah-chat`: cards, commands, sweeps, the sender loop and the poll loop.
-- `lobstah-import`: one-time import from the earlier Go version.
 - `lobstah-e2e`: black-box tests against a built binary.
 
 ## One turn

@@ -226,7 +226,7 @@ impl Sandbox {
         self.cli_with(&self.bin, args)
     }
 
-    /// Like `cli`, with another binary run in this sandbox. The `import` command needs no daemon.
+    /// Like `cli`, with another binary run in this sandbox.
     pub fn cli_with(&self, bin: &Path, args: &[&str]) -> Result<Output, HarnessError> {
         self.cli_input(bin, args, None)
     }
@@ -239,7 +239,7 @@ impl Sandbox {
     fn cli_input(&self, bin: &Path, args: &[&str], input: Option<&str>) -> Result<Output, HarnessError> {
         check_forbidden(args)?;
         let first = args.first().copied().unwrap_or("");
-        if !["daemon", "version", "import"].contains(&first) {
+        if !["daemon", "version"].contains(&first) {
             if !self.ready.load(Ordering::SeqCst) {
                 return refuse("not ready: no daemon has answered daemon.ping");
             }

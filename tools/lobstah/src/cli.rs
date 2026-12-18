@@ -123,21 +123,6 @@ enum Command {
         #[arg(long)]
         yes: bool,
     },
-    /// Copy tasks and history once from the database of the earlier Go version. Run it with no daemon
-    Import {
-        /// The database file of the Go version (lobstah.db)
-        #[arg(long)]
-        from: PathBuf,
-        /// Report what would be copied and write nothing
-        #[arg(long)]
-        dry_run: bool,
-        /// Skip a task that cannot be imported instead of stopping
-        #[arg(long)]
-        skip_invalid: bool,
-        /// Leave out the Telegram topics and the update offset
-        #[arg(long)]
-        no_chat: bool,
-    },
     /// Install the daemon as a launchd agent (macOS) or a systemd user unit (Linux)
     Setup {
         /// Service label (macOS) or unit name (Linux). Default from `LOBSTAH_SERVICE_LABEL`

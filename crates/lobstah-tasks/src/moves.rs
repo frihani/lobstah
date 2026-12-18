@@ -104,7 +104,6 @@ impl Tasks {
         let facts = Facts {
             enabled: plan.moves.archive,
             has_path: path.is_some(),
-            adopted: self.store.is_adopted(&task.id).unwrap_or(true),
             located: at.is_some(),
             parts_ok: parts.is_ok(),
         };
@@ -165,7 +164,6 @@ impl Tasks {
         let facts = Facts {
             enabled: plan.moves.archive,
             has_path: path.is_some(),
-            adopted: self.store.is_adopted(&task.id).unwrap_or(true),
             // A path that is not in the archive dir is simply not archived: nothing to restore.
             located: true,
             parts_ok: true,
@@ -204,7 +202,6 @@ impl Tasks {
         let facts = Facts {
             enabled: plan.moves.rename,
             has_path: path.is_some(),
-            adopted: self.store.is_adopted(&task.id).unwrap_or(true),
             located: at.is_some(),
             parts_ok: new_name.is_ok(),
         };

@@ -21,12 +21,3 @@ pub(super) fn get(conn: &Connection, id: &TaskId) -> Result<Option<String>, AppE
         Err(_) => Err(AppError::Storage),
     }
 }
-
-/// Writes `starred_at` alone, for the import, which keeps the imported `updated_at`.
-pub(super) fn set_raw(conn: &Connection, id: &TaskId, at: &str) -> Result<(), AppError> {
-    match conn.execute("UPDATE tasks SET starred_at = ?1 WHERE id = ?2", params![at, id.as_str()]) {
-        Ok(0) => Err(AppError::NotFound),
-        Ok(_) => Ok(()),
-        Err(_) => Err(AppError::Storage),
-    }
-}

@@ -17,7 +17,6 @@ lobstah-database = { path = "crates/lobstah-database", version = "0.1.0" }
 lobstah-tmux = { path = "crates/lobstah-tmux", version = "0.1.0" }
 lobstah-rpc = { path = "crates/lobstah-rpc", version = "0.1.0" }
 lobstah-claude = { path = "crates/lobstah-claude", version = "0.1.0" }
-lobstah-import = { path = "crates/lobstah-import", version = "0.1.0" }
 lobstah-telegram = { path = "crates/lobstah-telegram", version = "0.1.0" }
 lobstah-delivery = { path = "crates/lobstah-delivery", version = "0.1.0" }
 serde_json = "=1.0.157"

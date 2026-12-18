@@ -197,18 +197,9 @@ fn cli_refuses_forbidden_commands_before_any_spawn() {
 }
 
 #[test]
-fn cli_import_needs_no_daemon_but_other_commands_do() {
-    let sb = sandbox();
-    // The binary does not exist, so a command past the gate fails to start, and it does not say "not ready".
-    let e = sb.cli(&["import", "--from", "/x"]).unwrap_err().to_string();
-    assert!(!e.contains("not ready"), "{e}");
-    assert!(sb.cli(&["list"]).unwrap_err().to_string().contains("not ready"));
-}
-
-#[test]
 fn cli_with_refuses_a_relative_binary() {
     let sb = sandbox();
-    let e = sb.cli_with(Path::new("lobstah-go"), &["import"]).unwrap_err().to_string();
+    let e = sb.cli_with(Path::new("lobstah"), &["version"]).unwrap_err().to_string();
     assert!(e.contains("absolute"), "{e}");
 }
 

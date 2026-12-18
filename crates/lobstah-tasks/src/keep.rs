@@ -98,24 +98,6 @@ const IN_ARCHIVE: AppError = AppError::InvalidInput(
     "the folder of the task is still in the archive: move it back by hand, no second folder is made",
 );
 
-const GONE: AppError = AppError::InvalidInput(
-    "the folder this task kept from the Go original is gone, so keep makes no new folder: restore it or rename the task",
-);
-
-/// The adopted folder, reported as is. It is never written. A missing folder is an error, not a new plan:
-/// a new folder would split the task from the folder of its imported history.
-fn adopted_folder(
-    disk: &dyn FolderDisk,
-    claimed: &[(lobstah_core::ids::TaskId, String)],
-    id: &lobstah_core::ids::TaskId,
-) -> Result<(String, bool), AppError> {
-    let path = claimed.iter().find(|(i, _)| i == id).map(|(_, p)| p.clone()).ok_or(GONE)?;
-    match disk.probe(&path)? {
-        Probe::Dir => Ok((path, false)),
-        _ => Err(GONE),
-    }
-}
-
 enum Spot {
     Make,
     Mine,
@@ -152,9 +134,6 @@ impl Tasks {
             return Err(ROOT);
         }
         let claimed = self.store.task_paths()?;
-        if self.store.is_adopted(&task.id)? {
-            return adopted_folder(disk.as_ref(), &claimed, &task.id);
-        }
         let stored = claimed.iter().find(|(id, _)| *id == task.id).map(|(_, p)| p.clone());
         let archived = task.lifecycle == lobstah_core::task::Lifecycle::Archived;
         let in_archive = |p: &str| {
@@ -224,10 +203,6 @@ impl Tasks {
     fn try_mark(&self, task: &TaskRecord, done: bool, now: &str) -> Option<()> {
         let plan = self.folders.as_ref()?;
         let disk = plan.disk.as_ref()?;
-        // A folder adopted from an imported database keeps its header. Nothing here edits it.
-        if self.store.is_adopted(&task.id).ok()? {
-            return None;
-        }
         let path = self.store.task_paths().ok()?.into_iter().find(|(id, _)| *id == task.id)?.1;
         direct_child(plan.root(), &path)?;
         if !disk.root_usable(plan.root()) || disk.probe(&path).ok()? != Probe::Dir {

@@ -12,7 +12,6 @@ use crate::delete_cmd;
 use crate::doctor;
 use crate::esc_cmd;
 use crate::find_cmd;
-use crate::importer;
 use crate::keep_cmd;
 use crate::lead_cmd;
 use crate::learn_cmd;
@@ -79,11 +78,6 @@ pub(super) fn execute(
                 let id = result["task_id"].as_str().unwrap_or_default();
                 output::line(out, &format!("Run `lobstah attach {id}` to join the session."))?;
             }
-        }
-        Command::Import { from, dry_run, skip_invalid, no_chat } => {
-            let (mode, invalid, chat) =
-                (importer::mode(*dry_run), importer::on_invalid(*skip_invalid), importer::chat(*no_chat));
-            importer::run(out, &resolve_dirs()?, from, mode, invalid, chat)?;
         }
         Command::Setup { label, dry_run, remove, non_interactive } => {
             let (action, mode) = (setup_run::action(*remove), setup_run::mode(*dry_run));

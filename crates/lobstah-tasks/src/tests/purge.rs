@@ -140,30 +140,3 @@ fn a_recorded_folder_path_keeps_a_new_done_task_out_even_when_the_folder_is_gone
     assert_eq!(out.deleted.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), [b.as_str()]);
     assert_eq!(mem.rows.lock().unwrap().len(), 2);
 }
-
-#[test]
-fn an_imported_new_done_or_archived_task_is_never_offered_or_deleted() {
-    let (mem, _, app) = three();
-    finish(&mem, 0, Lifecycle::Done);
-    finish(&mem, 1, Lifecycle::Archived);
-    finish(&mem, 2, Lifecycle::Done);
-    mem.imported.lock().unwrap().extend([row(&mem, 0).id, row(&mem, 1).id]);
-    let found = app.purge_candidates().unwrap();
-    assert_eq!(found.iter().map(|t| t.slug.as_str()).collect::<Vec<_>>(), ["c"]);
-    let asked = [id(&mem, 0), id(&mem, 1)];
-    let out = app.purge_tasks(&asked).unwrap();
-    assert!(out.deleted.is_empty() && out.failed.is_empty());
-    assert_eq!(out.skipped, asked);
-    assert_eq!(mem.rows.lock().unwrap().len(), 3);
-}
-
-#[test]
-fn a_read_error_on_the_imported_check_makes_the_task_not_eligible() {
-    let (mem, _, app) = three();
-    finish(&mem, 0, Lifecycle::Done);
-    mem.fail_is_imported.store(true, std::sync::atomic::Ordering::SeqCst);
-    assert!(app.purge_candidates().unwrap().is_empty());
-    let out = app.purge_tasks(&[id(&mem, 0)]).unwrap();
-    assert_eq!((out.deleted.len(), out.skipped.len(), out.failed.len()), (0, 1, 0));
-    assert_eq!(mem.rows.lock().unwrap().len(), 3);
-}

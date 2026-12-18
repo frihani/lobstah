@@ -24,24 +24,11 @@ pub struct MemoryStore {
     prompts: Mutex<Vec<(TaskId, String)>>,
     pending: Mutex<Vec<(TaskId, String)>>,
     starred: Mutex<Vec<(TaskId, String)>>,
-    adopted: Mutex<Vec<TaskId>>,
     turns: MemoryTurns,
     reminders: MemoryReminders,
     bets: MemoryBets,
     inputs: MemoryInputs,
     activity: MemoryActivity,
-}
-
-impl MemoryStore {
-    /// Marks the folder of the task as adopted from an imported database, for tests.
-    ///
-    /// # Errors
-    ///
-    /// Fails with [`AppError::Storage`].
-    pub fn set_adopted(&self, id: &TaskId) -> Result<(), AppError> {
-        self.adopted.lock().map_err(|_| AppError::Storage)?.push(id.clone());
-        Ok(())
-    }
 }
 
 impl InputStore for MemoryStore {
@@ -138,17 +125,6 @@ impl TaskStore for MemoryStore {
         paths.retain(|(p, _)| p != id);
         paths.push((id.clone(), path.to_owned()));
         Ok(())
-    }
-
-    fn is_imported(&self, _id: &TaskId) -> Result<bool, AppError> {
-        Ok(false)
-    }
-
-    fn is_adopted(&self, id: &TaskId) -> Result<bool, AppError> {
-        if !self.tasks.lock().map_err(|_| AppError::Storage)?.iter().any(|t| t.id == *id) {
-            return Err(AppError::NotFound);
-        }
-        Ok(self.adopted.lock().map_err(|_| AppError::Storage)?.contains(id))
     }
 
     fn task_paths(&self) -> Result<Vec<(TaskId, String)>, AppError> {

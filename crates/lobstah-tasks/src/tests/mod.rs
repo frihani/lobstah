@@ -42,10 +42,6 @@ struct Mem {
     rows: Arc<Mutex<Vec<TaskRecord>>>,
     provisional: Arc<Mutex<Vec<TaskId>>>,
     paths: Arc<Mutex<Vec<(TaskId, String)>>>,
-    adopted: Arc<Mutex<Vec<TaskId>>>,
-    fail_is_adopted: Arc<std::sync::atomic::AtomicBool>,
-    imported: Arc<Mutex<Vec<TaskId>>>,
-    fail_is_imported: Arc<std::sync::atomic::AtomicBool>,
     replies: Arc<Mutex<Vec<(TaskId, String)>>>,
     prompts: Arc<Mutex<Vec<(TaskId, String)>>>,
     turns: Arc<MemoryTurns>,
@@ -76,13 +72,6 @@ struct Mem {
     /// After this many more `list` calls, the first row is changed once, as another actor would between two reads.
     change_after: Arc<Mutex<Option<Change>>>,
     writes: Arc<AtomicUsize>,
-}
-
-impl Mem {
-    /// Marks the folder of the task as adopted from an imported database.
-    fn set_adopted(&self, id: &TaskId) {
-        self.adopted.lock().unwrap().push(id.clone());
-    }
 }
 
 impl InputStore for Mem {
@@ -255,20 +244,6 @@ impl TaskStore for Mem {
         paths.retain(|(p, _)| p != id);
         paths.push((id.clone(), path.to_owned()));
         Ok(())
-    }
-
-    fn is_adopted(&self, id: &TaskId) -> Result<bool, AppError> {
-        if self.fail_is_adopted.load(Ordering::SeqCst) {
-            return Err(AppError::Storage);
-        }
-        Ok(self.adopted.lock().map_err(|_| AppError::Storage)?.contains(id))
-    }
-
-    fn is_imported(&self, id: &TaskId) -> Result<bool, AppError> {
-        if self.fail_is_imported.load(Ordering::SeqCst) {
-            return Err(AppError::Storage);
-        }
-        Ok(self.imported.lock().map_err(|_| AppError::Storage)?.contains(id))
     }
 
     fn task_paths(&self) -> Result<Vec<(TaskId, String)>, AppError> {

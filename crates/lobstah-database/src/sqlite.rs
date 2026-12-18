@@ -311,22 +311,6 @@ impl TaskStore for SqliteStore {
         star::get(&*self.conn.lock().map_err(|_| AppError::Storage)?, id)
     }
 
-    fn adopt_candidates(&self) -> Result<Vec<(TaskId, String)>, AppError> {
-        adopt::candidates(&*self.conn.lock().map_err(|_| AppError::Storage)?)
-    }
-
-    fn adopt_path(&self, id: &TaskId, path: &str) -> Result<(), AppError> {
-        adopt::adopt(&*self.conn.lock().map_err(|_| AppError::Storage)?, id, path)
-    }
-
-    fn is_adopted(&self, id: &TaskId) -> Result<bool, AppError> {
-        adopt::is_adopted(&*self.conn.lock().map_err(|_| AppError::Storage)?, id)
-    }
-
-    fn is_imported(&self, id: &TaskId) -> Result<bool, AppError> {
-        adopt::is_imported(&*self.conn.lock().map_err(|_| AppError::Storage)?, id)
-    }
-
     fn open_turn(&self, id: &TaskId, prompt: &str, now: &str) -> Result<(), AppError> {
         turns::open(&*self.conn.lock().map_err(|_| AppError::Storage)?, id.as_str(), prompt, now)
     }
@@ -349,14 +333,12 @@ impl TaskStore for SqliteStore {
 }
 
 mod activity;
-mod adopt;
 mod bets;
 mod channel_cards;
 mod channel_cols;
 mod channel_outbox;
 mod channel_state;
 mod channel_surfaces;
-mod import;
 mod inputs;
 mod interactions;
 mod interactions_end;
@@ -374,7 +356,6 @@ mod star;
 mod turns;
 mod write_tx;
 pub use channel_outbox::OUTBOX_CAP_PER_TASK;
-pub use import::{BetImport, ChatImport, HISTORY_TABLES, HistoryTable, ImportSurface, Imported};
 use migrations::MIGRATIONS;
 use owner::{check_owner, check_owner_open, create_private};
 use rows::{COLUMNS, insert_row, row_to_task};

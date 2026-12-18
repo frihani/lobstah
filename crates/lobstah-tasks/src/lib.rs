@@ -1,6 +1,5 @@
 //! Use cases and the port traits that adapters implement.
 
-mod adopt;
 mod attach;
 mod bets;
 mod bets_cases;

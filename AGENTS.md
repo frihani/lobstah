@@ -42,7 +42,6 @@ One library crate per capability in `crates/`, thin tools in `tools/`. Modules s
 - `lobstah-delivery`: the neutral `Channel` and `Inbound` traits. No platform name in any item.
 - `lobstah-telegram`: the Telegram Bot API adapter. It implements the delivery traits.
 - `lobstah-chat`: cards, commands, mirror, sweeps and the sender and poll loops, over the delivery traits.
-- `lobstah-import`: one-time import of the database of the earlier Go version.
 - `lobstah-e2e`: black-box suite that runs any `lobstah` binary in a sandbox. See its README.
 - `lobstah` (`tools/lobstah`): the binary. CLI, daemon and wiring. It uses all of them.
 
@@ -54,10 +53,9 @@ Allowed dependencies. `make layers` checks them and Cargo rejects an undeclared 
 - `lobstah-chat`: core, tasks and delivery. Never an adapter, database or tmux.
 - `lobstah-database`, `lobstah-tmux`: core and tasks.
 - `lobstah-claude`: rpc.
-- `lobstah-import`: core, tasks, database and tmux.
 
 No library crate depends on the tool. A workspace package with no row in `scripts/domain-rules.sh` fails the check.
-`deny.toml` lists which packages may use `lobstah-database`, `lobstah-tmux`, `lobstah-import`, `lobstah-claude` and `lobstah-rpc`.
+`deny.toml` lists which packages may use `lobstah-database`, `lobstah-tmux`, `lobstah-claude` and `lobstah-rpc`.
 
 ## Pattern catalog
 
@@ -106,7 +104,7 @@ Add a row when you add a pattern that others should copy.
 - The daemon is the single writer of state. It listens only on an owner-only Unix socket. No network listener.
 - A Unix socket path is limited to 103 bytes on macOS and 107 on Linux. Keep state paths short.
 - A task command starts a daemon when none answers: it asks the user service first, then spawns a detached daemon.
-  `LOBSTAH_NO_AUTOSTART=1` turns this off. `find`, `maintain`, `doctor`, `hook`, `setup`, `import` and `restart` never start one.
+  `LOBSTAH_NO_AUTOSTART=1` turns this off. `find`, `maintain`, `doctor`, `hook`, `setup` and `restart` never start one.
 - The daemon is started by systemd, launchd, a tmux session or a CLI autostart.
 - Secrets such as a bot token live in their own `0600` file, never in the database or logs. All text sent to Telegram passes redaction.
 - Telegram text is allowed from one user in one chat only. The allowlist runs once per event, before any routing.

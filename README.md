@@ -108,7 +108,7 @@ Behavior:
 
 A `<task>` is a task id, a short id, a slug or part of the title. Many commands take the task of the current terminal when you omit it. Lobstah reads it from `LOBSTAH_TASK_ID`.
 
-An unknown command or flag exits 2. Any other failure prints `lobstah: <message>` and exits 1. Task commands start a daemon when none answers: they ask the user service first, then spawn a detached daemon, and wait up to 5 s. `find`, `maintain`, `doctor`, `hook`, `setup`, `import` and `restart` never start one. Set `LOBSTAH_NO_AUTOSTART=1` to turn this off.
+An unknown command or flag exits 2. Any other failure prints `lobstah: <message>` and exits 1. Task commands start a daemon when none answers: they ask the user service first, then spawn a detached daemon, and wait up to 5 s. `find`, `maintain`, `doctor`, `hook`, `setup` and `restart` never start one. Set `LOBSTAH_NO_AUTOSTART=1` to turn this off.
 
 ### Tasks
 
@@ -125,7 +125,6 @@ lobstah delete [<task...>] [--yes] [--json]   # remove rows and session, keep th
 lobstah purge [--yes] [--json]           # delete finished tasks never prompted, ask first
 lobstah keep [<task...>] [--json]        # make the task folder and task.md, print the path
 lobstah learn -t <type> [-c 1-10] [-s <source>] [--task <task>] <text...>   # append one entry to memory/YYYY-MM-DD.md in the agent workspace
-lobstah import --from <db> [--dry-run] [--skip-invalid] [--no-chat]   # copy tasks and history once from the database of the earlier Go version
 ```
 
 `lobstah lead` starts a planning session that splits the work, delegates it to `worker` agents and has a `reviewer` agent check each result. It needs an agent file named `lead.md` in `~/.claude/agents` or in a `.claude/agents` folder above the current directory. Without it, the command fails. `lobstah setup` writes `lead.md`, `worker.md` and `reviewer.md` to `~/.claude/agents` when they are missing, and never overwrites one. Claude's own default model plans. Set `tasks.lead_model` to name another, or pass `--model` for one task. The worker and reviewer models are set in their own files.
@@ -192,9 +191,8 @@ lobstah runtime --task-id <id> --runtime-id <id> -- <claude...>   # run Claude i
 - In the picker, Ctrl-R renames the row (Enter saves, Esc cancels). Ctrl-D deletes it: the picker shows the turns, the folder and the age, and only a single `y` or `Y` deletes. A task with Claude working in it is refused; use `lobstah delete`. Ctrl-F searches session text through the daemon and shows each match with a snippet; press it again for the title filter.
 - `stop` never asks. `attach` resumes the task later.
 - `esc --restart` also stops and resumes the session, for a session that hangs.
-- `delete` and `purge` keep the task folder. `purge` skips imported tasks and tasks with a folder.
+- `delete` and `purge` keep the task folder. `purge` skips tasks with a folder.
 - `delete --yes` and `delete --json` need a task. Without a terminal and without `--yes`, `delete` and `purge` change nothing.
-- `import` copies into a new `state.db`. It stops when a daemon runs, and it refuses a target that already holds tasks. `--dry-run` writes nothing. `--no-chat` leaves out the Telegram topics and the update offset.
 - A daemon start or stop never kills a tmux session.
 - `sync` never kills or creates a session.
 - The daemon writes `claude-settings.json` in the config directory at start.
