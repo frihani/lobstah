@@ -46,7 +46,7 @@ Read these rules before you change task state, sessions, hooks, the daemon or Te
   when the turn is `WORKING`, `QUESTION` or `PERMISSION`, else `PAUSED` and `RESUMABLE`. It never starts or kills a session,
   never uses `list-sessions`, and changes nothing when tmux cannot run.
 - The task view adds `tmux_alive`, `completed_at` and `recovery` (`NONE`, `RESUMABLE` or `INTERRUPTED_WORK`). `leave` does not clear `recovery`.
-- Service label (`tools/lobstah/src/installed.rs`): `setup` and `doctor` pick the label from `--label`, then `LOBSTAH_SERVICE_LABEL`,
+- Service label (`crates/lobstah/src/installed.rs`): `setup` and `doctor` pick the label from `--label`, then `LOBSTAH_SERVICE_LABEL`,
   then the one installed service found by scanning the service directory, then the default. Two or more installed services
   and no named label make `setup` refuse and `doctor` warn. Never suggest a command that adds a second job.
 - The daemon writes `<config dir>/claude-settings.json` at start with mode 0600. It holds 10 hook events in exec form

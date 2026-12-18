@@ -55,7 +55,7 @@ December.
 ```sh
 git clone https://github.com/frihani/lobstah
 cd lobstah
-make install      # cargo install --locked --force --path tools/lobstah
+make install      # cargo install --locked --force --path crates/lobstah
 lobstah setup     # install and start the daemon service, then offer the Telegram step
 lobstah new       # start a task in this directory and attach
 lobstah doctor    # check this machine

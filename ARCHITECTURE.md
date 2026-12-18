@@ -10,7 +10,7 @@
 ## Crates
 
 ```
-lobstah (tools/lobstah): CLI, daemon, wiring. Uses every crate below.
+lobstah (crates/lobstah): CLI, daemon, wiring. Uses every crate below.
 
 lobstah-chat ----> lobstah-delivery <---- lobstah-telegram
      |                    |                      |

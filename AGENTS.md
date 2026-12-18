@@ -19,14 +19,14 @@ Add a crate only in the change that uses it. Cargo fails the build on an unused 
 ```sh
 make check            # fmt-check, lint, test, layers, no-mut, tx-guard (run before every commit)
 make ci               # check, then cargo deny (skipped when cargo-deny is not installed)
-make install          # cargo install --locked --force --path tools/lobstah
+make install          # cargo install --locked --force --path crates/lobstah
 make e2e              # black-box suite, one test at a time
 make e2e T=<test file name>   # one file of crates/lobstah-e2e/tests
 ```
 
 ## Crates
 
-One library crate per capability in `crates/`, the binary in `tools/lobstah` (CLI, daemon and wiring). Modules stay near 400 lines.
+One crate per capability in `crates/`, with the binary in `crates/lobstah` (CLI, daemon and wiring). Modules stay near 400 lines.
 `lobstah-core` holds the pure rules (`no_std`). `lobstah-tasks` holds the use cases and port traits.
 Adapters: `lobstah-database`, `lobstah-tmux`, `lobstah-claude`, `lobstah-rpc`, `lobstah-telegram`.
 `lobstah-delivery` and `lobstah-chat` are platform-neutral: no platform name in any item.
@@ -40,7 +40,7 @@ Adapters: `lobstah-database`, `lobstah-tmux`, `lobstah-claude`, `lobstah-rpc`, `
 - Tests never use the network, the real home directory or a running tmux server. A test directory comes from `crate::testdir`.
 - Test the tmux adapter through its pure argument builders. Every tmux call passes `-L <socket>`.
 - Ids are newtypes. Parse once where text enters. A secret is a `Secret`, with no `Display` and a redacted `Debug`.
-- Each error enum has `Display` and `Error` impls and a row in `tools/lobstah/tests/errors.rs`.
+- Each error enum has `Display` and `Error` impls and a row in `crates/lobstah/tests/errors.rs`.
 - Comments state the rule or the reason in one line. They do not cite private documents or history.
 
 ## Core invariants

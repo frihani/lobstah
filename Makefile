@@ -19,7 +19,7 @@ no-mut:
 	./scripts/no-mut.sh
 
 tx-guard:
-	@! grep -rnE 'unchecked_transaction\(|\.transaction\(\)' crates/*/src tools/*/src --include='*.rs' --exclude='tests*.rs' || { echo 'Write transactions must start IMMEDIATE: use write_tx in lobstah-database.' >&2; exit 1; }
+	@! grep -rnE 'unchecked_transaction\(|\.transaction\(\)' crates/*/src --include='*.rs' --exclude='tests*.rs' || { echo 'Write transactions must start IMMEDIATE: use write_tx in lobstah-database.' >&2; exit 1; }
 
 check: fmt-check lint test layers no-mut tx-guard
 
@@ -33,7 +33,7 @@ build:
 	cargo build --release --locked --workspace
 
 install:
-	cargo install --locked --force --path tools/lobstah
+	cargo install --locked --force --path crates/lobstah
 
 # Installs, then restarts the running daemon with the binary just installed.
 install-restart: install
