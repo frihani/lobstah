@@ -15,7 +15,7 @@ make e2e T=<test file name>   # one file
 
 ## Conventions
 
-Code rules, the crate layers and the pattern catalog are in [AGENTS.md](AGENTS.md). The design is in [ARCHITECTURE.md](ARCHITECTURE.md).
+Code rules are in [AGENTS.md](AGENTS.md), with the behavior rules and the pattern catalog in [docs/](docs/). The design is in [ARCHITECTURE.md](ARCHITECTURE.md).
 Tests must not use the network, the real home directory or a running tmux server.
 
 ## Commits

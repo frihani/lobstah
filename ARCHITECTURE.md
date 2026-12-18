@@ -23,7 +23,7 @@ lobstah-claude ----> lobstah-rpc           (rpc has no dependencies)
 ```
 
 An arrow means "depends on". `lobstah-chat` also depends on `lobstah-tasks` and `lobstah-core`.
-`make layers` and `deny.toml` enforce the rules. [AGENTS.md](AGENTS.md) lists them.
+`make layers` (from `scripts/domain-rules.sh`) and `deny.toml` enforce the rules.
 
 - `lobstah-core`: task states, hook rules, config parser, neutral chat rules. `no_std`.
 - `lobstah-tasks`: use cases (`Tasks`) and the port traits the adapters implement.
